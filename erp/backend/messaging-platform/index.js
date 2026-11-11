@@ -308,8 +308,25 @@ function createRouter({ verifyToken }) {
             if (typeof req.body?.aiEnabled === 'boolean') update.aiEnabled = req.body.aiEnabled;
             if (typeof req.body?.unread === 'boolean') update.unread = req.body.unread;
             if (typeof req.body?.contactName === 'string') update.contactName = req.body.contactName.trim().slice(0, 120);
+            // Archived: hidden from the inbox until the contact writes again (handleInbound clears it)
+            if (typeof req.body?.archived === 'boolean') Object.assign(update, { archived: req.body.archived, archivedAt: req.body.archived ? new Date().toISOString() : null, ...(req.body.archived ? { unread: false } : {}) });
             if (!Object.keys(update).length) return res.status(400).json({ success: false, error: 'Rien à modifier.' });
-            await core.conversationsRef(req.params.projectId).doc(req.params.convId).set(update, { merge: true });
+            const ref = core.conversationsRef(req.params.projectId).doc(req.params.convId);
+            if (!(await ref.get()).exists) return res.status(404).json({ success: false, error: 'Conversation introuvable.' });
+            await ref.set(update, { merge: true });
+            res.json({ success: true });
+        } catch (e) {
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    // Permanently delete a conversation from the inbox (the contact keeps their own copy)
+    router.delete('/projects/:projectId/conversations/:convId', inboxAuth, async (req, res) => {
+        try {
+            const ref = core.conversationsRef(req.params.projectId).doc(req.params.convId);
+            if (!(await ref.get()).exists) return res.status(404).json({ success: false, error: 'Conversation introuvable.' });
+            await db.recursiveDelete(ref);
+            console.log(`[MP] Conversation ${req.params.convId} deleted in ${req.params.projectId} by ${req.user?.email || req.user?.uid || 'widget'}`);
             res.json({ success: true });
         } catch (e) {
             res.status(500).json({ success: false, error: e.message });

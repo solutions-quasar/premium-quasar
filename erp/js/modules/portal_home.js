@@ -133,7 +133,7 @@ export function renderPortalHome(container, opts) {
         };
         const loading = `<div class="ph-muted">${L('Chargement…', 'Loading…')}</div>`;
         const recent = [
-            ...convs.filter(c => c.channel !== 'voice').slice(0, 5).map(c => ({ type: c.channel, who: c.contactName || c.contactId, text: c.lastMessage, at: c.lastMessageAt, unread: c.unread })),
+            ...convs.filter(c => c.channel !== 'voice' && !c.archived).slice(0, 5).map(c => ({ type: c.channel, who: c.contactName || c.contactId, text: c.lastMessage, at: c.lastMessageAt, unread: c.unread })),
             ...(v?.calls || []).slice(0, 5).map(c => ({ type: 'voice', who: c.caller, text: c.summary || L('Appel répondu', 'Call answered'), at: c.endedAt }))
         ].sort((a, b) => Date.parse(b.at || 0) - Date.parse(a.at || 0)).slice(0, 6);
 

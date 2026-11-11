@@ -1023,14 +1023,18 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     function renderFilters() {
         const el = container.querySelector('#mp-filters');
         if (!el) return;
-        const counts = state.conversations.reduce((a, c) => { a[c.channel] = (a[c.channel] || 0) + 1; return a; }, {});
+        const visible = state.conversations.filter(c => !c.archived);
+        const archived = state.conversations.length - visible.length;
+        if (!archived && state.filter === 'archived') state.filter = 'all';
+        const counts = visible.reduce((a, c) => { a[c.channel] = (a[c.channel] || 0) + 1; return a; }, {});
         const types = [...Object.keys(CHANNELS), 'voice'].filter(t => counts[t]);
-        if (!types.length) { el.style.display = 'none'; return; }
+        if (!types.length && !archived) { el.style.display = 'none'; return; }
         el.style.display = '';
         el.innerHTML = [
-            `<button data-f="all" class="${state.filter === 'all' ? 'on' : ''}">${L('Tous', 'All')} · ${state.conversations.length}</button>`,
+            `<button data-f="all" class="${state.filter === 'all' ? 'on' : ''}">${L('Tous', 'All')} · ${visible.length}</button>`,
             ...types.map(t => { const m = chMeta(t); return `<button data-f="${t}" class="${state.filter === t ? 'on' : ''}" style="${state.filter === t ? `border-color:${m.color}; color:${m.color}; background:${m.color}1a;` : ''}"><span class="material-icons" style="color:${m.color};">${m.icon}</span>${m.label} · ${counts[t]}</button>`; }),
-            `<button data-f="unread" class="${state.filter === 'unread' ? 'on' : ''}">${L('Non lus', 'Unread')}</button>`
+            `<button data-f="unread" class="${state.filter === 'unread' ? 'on' : ''}">${L('Non lus', 'Unread')}</button>`,
+            archived ? `<button data-f="archived" class="${state.filter === 'archived' ? 'on' : ''}"><span class="material-icons">inventory_2</span>${L('Archivées', 'Archived')} · ${archived}</button>` : ''
         ].join('');
         el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.f; renderFilters(); renderConvList(); }));
     }
@@ -1039,8 +1043,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const list = container.querySelector('#mp-conv-list');
         if (!list) return;
         const q = (container.querySelector('#mp-search')?.value || '').toLowerCase();
+        // Archived conversations only show under the "Archived" filter (a new message brings them back)
         const items = state.conversations.filter(c =>
-            (state.filter === 'all' || (state.filter === 'unread' ? c.unread : c.channel === state.filter)) &&
+            (state.filter === 'archived' ? c.archived : !c.archived) &&
+            (state.filter === 'all' || state.filter === 'archived' || (state.filter === 'unread' ? c.unread : c.channel === state.filter)) &&
             (!q || `${c.contactName || ''} ${c.contactId} ${c.lastMessage || ''}`.toLowerCase().includes(q)));
         if (!items.length) {
             list.innerHTML = state.conversations.length
@@ -1158,6 +1164,8 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <div style="display:flex; align-items:center; gap:6px; margin-top:2px; min-width:0;">${channelPill(conv.channel)}<span class="mp-muted" style="font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(conv.contactId)}</span></div>
                 </div>
                 ${conv.optedOut ? `<span class="mp-chip warn"><span class="material-icons">block</span>${L('Désabonné (STOP)', 'Unsubscribed (STOP)')}</span>` : ''}
+                <button class="mp-iconbtn" id="mp-archive" title="${conv.archived ? L('Désarchiver', 'Unarchive') : L('Archiver (masquée jusqu\'au prochain message)', 'Archive (hidden until the next message)')}"><span class="material-icons">${conv.archived ? 'unarchive' : 'archive'}</span></button>
+                <button class="mp-iconbtn danger" id="mp-delete" title="${L('Supprimer la conversation', 'Delete the conversation')}"><span class="material-icons">delete</span></button>
                 ${isCall ? `<a class="btn btn-sm" href="tel:${esc(conv.contactId)}" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; border:1px solid ${ch.color}; color:${ch.color};"><span class="material-icons" style="font-size:1rem;">call</span>${L('Rappeler', 'Call back')}</a>` : ''}
                 <div style="display:${isCall ? 'none' : 'flex'}; align-items:center; gap:8px;">
                     <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;">
@@ -1184,11 +1192,47 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             </div>`;
 
         container.querySelector('.mp-inbox')?.classList.add('has-thread');
-        thread.querySelector('#mp-back').addEventListener('click', () => {
+        const closeThread = () => {
             state.activeConvId = null;
             container.querySelector('.mp-inbox')?.classList.remove('has-thread');
             thread.innerHTML = emptyThread();
             renderConvList();
+        };
+        thread.querySelector('#mp-back').addEventListener('click', closeThread);
+
+        thread.querySelector('#mp-archive').addEventListener('click', async () => {
+            const archive = !conv.archived;
+            try {
+                await api(`/conversations/${encodeURIComponent(convId)}`, { method: 'PATCH', body: { archived: archive } });
+                const c = state.conversations.find(x => x.id === convId);
+                if (c) c.archived = archive;
+                renderFilters();
+                if (archive) closeThread(); else openConversation(convId, true);
+                toast(archive ? L('Conversation archivée. Elle reviendra si le contact écrit de nouveau.', 'Conversation archived. It comes back if the contact writes again.') : L('Conversation désarchivée.', 'Conversation unarchived.'), 'success');
+            } catch (err) { toast(err.message, 'error'); }
+        });
+
+        thread.querySelector('#mp-delete').addEventListener('click', () => {
+            const m = openModal(L('Supprimer la conversation', 'Delete the conversation'), 'delete', `
+                <p style="margin:0 0 10px; line-height:1.5;">${L(`Tout l'historique avec <strong>${esc(name)}</strong> sera supprimé définitivement de la boîte. Le contact garde ses messages de son côté (${esc(ch.label)}).`, `The whole history with <strong>${esc(name)}</strong> will be permanently deleted from the inbox. The contact keeps their own messages (${esc(ch.label)}).`)}</p>
+                <p class="mp-muted" style="margin:0 0 16px; font-size:.85rem;">${L('Pour simplement la ranger, utilisez plutôt Archiver.', 'To just put it away, use Archive instead.')}</p>
+                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                    <button class="btn" data-x>${L('Annuler', 'Cancel')}</button>
+                    <button class="btn" id="mp-del-ok" style="background:#ef4444; border-color:#ef4444; color:#fff;">${L('Supprimer définitivement', 'Delete permanently')}</button>
+                </div>`, 460);
+            m.body.querySelector('[data-x]').addEventListener('click', m.close);
+            m.body.querySelector('#mp-del-ok').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                try {
+                    await api(`/conversations/${encodeURIComponent(convId)}`, { method: 'DELETE' });
+                    m.close();
+                    state.conversations = state.conversations.filter(x => x.id !== convId);
+                    renderFilters();
+                    closeThread();
+                    toast(L('Conversation supprimée.', 'Conversation deleted.'), 'success');
+                } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
+            });
         });
 
         bindTips(thread);

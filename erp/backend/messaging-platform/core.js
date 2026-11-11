@@ -298,6 +298,7 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
         contactName: name || existing.contactName || null,
         unread: true,
         lastCustomerMessageAt: nowIso(),
+        archived: false, // a new message brings an archived conversation back to the inbox
         ...extraFields, // e.g. email thread: subject, gmailThreadId, Message-ID headers
         ...(optOut ? { optedOut: true, aiEnabled: false } : {}),
         ...(snap.exists ? {} : { createdAt: nowIso(), aiEnabled: !optOut })
