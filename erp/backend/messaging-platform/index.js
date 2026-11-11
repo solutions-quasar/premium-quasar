@@ -253,8 +253,15 @@ function createRouter({ verifyToken }) {
     });
 
     // Effective AI state of a conversation: its channel must have an agent and AI replies on.
-    const channelsById = async (projectId) => new Map((await core.listChannels(projectId)).map(c => [c.id, c]));
+    // The project's channels plus its subscription state (a stopped subscription pauses the AI everywhere)
+    const channelsById = async (projectId) => {
+        const [list, service] = await Promise.all([core.listChannels(projectId), require('../billing').serviceStatus(projectId).catch(() => ({ allowed: true }))]);
+        const map = new Map(list.map(c => [c.id, c]));
+        map.service = service;
+        return map;
+    };
     const aiState = (conv, channels) => {
+        if (channels.service && !channels.service.allowed) return { channel: false, reason: 'subscription_inactive' };
         const ch = channels.get(conv.channelId) || [...channels.values()].find(c => c.type === conv.channel);
         if (!ch) return { channel: false, reason: 'no_channel' };
         if (!ch.agentId) return { channel: false, reason: 'no_agent', channelId: ch.id };

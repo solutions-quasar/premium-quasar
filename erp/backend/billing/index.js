@@ -738,6 +738,107 @@ async function voiceStatus(projectId) {
         : { allowed: false, reason: 'voice_option_off' };
 }
 
+// ---------- Service status: what the subscription switches on and off ----------
+// Projects without a subscription keep everything (setup, demos). With one, the AI only works while it runs
+// (active, trial, or a failed payment still in Stripe's retry period); booking needs the 'booking' option.
+
+const RUNNING_STATUSES = ['active', 'trialing', 'past_due'];
+const serviceCache = new Map(); // projectId -> { at, value }
+
+async function serviceStatus(projectId) {
+    const hit = serviceCache.get(projectId);
+    if (hit && Date.now() - hit.at < 60000) return hit.value;
+    const raw = (await db.collection('ai_projects').doc(projectId).get()).data() || {};
+    const billing = withMode(raw).billing || {};
+    let value;
+    if (!billing.subscriptionId) value = { allowed: true, subscribed: false, reason: 'not_subscribed', options: [] };
+    else {
+        // Options the client pays for, plus those the offer always includes
+        const offer = offerOf({ id: projectId, ...withMode(raw) }, await getCatalog());
+        const options = [...new Set([...(billing.options || []), ...offer.options.filter(o => o.mode === 'included').map(o => o.key)])];
+        value = RUNNING_STATUSES.includes(billing.status)
+            ? { allowed: true, subscribed: true, status: billing.status, options }
+            : { allowed: false, subscribed: true, reason: 'subscription_inactive', status: billing.status || null, options };
+    }
+    value.booking = !value.subscribed || (value.allowed && value.options.includes('booking'));
+    serviceCache.set(projectId, { at: Date.now(), value });
+    return value;
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ERP_PROJECT_URL = (id) => `https://solutionsquasar.ca/erp/#ai-agents?projectId=${encodeURIComponent(id)}`;
+
+/** What is still missing for the services the client pays for (shown in the activation email). */
+async function setupChecklist(projectId, raw, options) {
+    const [agents, channels] = await Promise.all([
+        db.collection('ai_agents').where('projectId', '==', projectId).get(),
+        db.collection('mp_channels').where('projectId', '==', projectId).get()
+    ]);
+    const types = new Set(channels.docs.map(d => d.data().type));
+    const offer = offerOf({ id: projectId, ...withMode(raw) }, await getCatalog());
+    const todo = [];
+    if (agents.empty) todo.push('Créer l\'agent IA du client.');
+    if (!channels.size) todo.push('Aucun canal connecté : le client doit connecter ses comptes dans Connect (portail).');
+    if ((options.includes('voice') || includedMinutesFor(offer, options) > 0) && !raw.voice?.vapiPhoneNumberId) todo.push('Option téléphone : relier un numéro dans l\'onglet Téléphone.');
+    if (options.includes('booking') && !raw.googleTokens) todo.push('Option rendez-vous : le client doit connecter Google Agenda.');
+    if (options.includes('sms') && !types.has('sms')) todo.push('Option SMS : acheter le numéro Twilio, l\'enregistrer (A2P si US) et l\'ajouter comme canal SMS.');
+    return { todo, agents };
+}
+
+/**
+ * Called by the Stripe webhook for any subscription event of a client project: syncs the project's
+ * subscription, then acts on the transition (started → agents on + checklist email; stopped → AI paused).
+ */
+async function applySubscriptionEvent(projectId) {
+    const ref = db.collection('ai_projects').doc(projectId);
+    const snap = await ref.get();
+    if (!snap.exists) return { skipped: 'no_project' };
+    const raw = snap.data();
+    const project = { id: projectId, ...withMode(raw) };
+    const before = project.billing?.status || null;
+    const { billing } = await syncProjectSubscription(project, await getCatalog());
+    serviceCache.delete(projectId);
+    const wasOn = RUNNING_STATUSES.includes(before);
+    const isOn = RUNNING_STATUSES.includes(billing.status);
+    const name = raw.name || projectId;
+    const alerts = require('../email-alert-service');
+
+    if (isOn && !wasOn) {
+        const { todo, agents } = await setupChecklist(projectId, raw, billing.options || []);
+        await Promise.all(agents.docs.filter(d => d.data().active !== true).map(d => d.ref.set({ active: true, activatedBy: 'subscription', updatedAt: nowIso() }, { merge: true })));
+        await ref.set({ service: { activatedAt: nowIso(), pausedAt: null } }, { merge: true });
+        console.log(`[Billing] ${projectId} subscription started (${billing.status}): ${agents.size} agent(s) on, ${todo.length} item(s) to do`);
+        await alerts.sendAdminAlertEmail({
+            subject: `Nouvel abonnement : ${name}${todo.length ? ` (${todo.length} chose(s) à faire)` : ''}`,
+            title: `${esc(name)} est abonné`, badgeText: 'Abonnement', badgeColor: '#3ecf8e',
+            details: [
+                { label: 'Statut', value: esc(billing.status) },
+                { label: 'Options', value: esc((billing.options || []).join(', ') || 'aucune') },
+                { label: 'Agents activés', value: String(agents.size) },
+                ...todo.map((t, i) => ({ label: `À faire ${i + 1}`, value: esc(t) }))
+            ],
+            snippet: todo.length ? '' : 'Tout est en place : rien à faire.',
+            ctaUrl: ERP_PROJECT_URL(projectId), ctaText: 'Ouvrir le projet'
+        }).catch(e => console.warn('[Billing] Activation email failed:', e.message));
+        return { transition: 'started', todo };
+    }
+    if (!isOn && wasOn) {
+        await ref.set({ service: { pausedAt: nowIso() } }, { merge: true });
+        console.log(`[Billing] ${projectId} subscription stopped (${billing.status}): AI paused`);
+        await alerts.sendAdminAlertEmail({
+            subject: `Abonnement arrêté : ${name} (IA en pause)`,
+            title: `${esc(name)} : abonnement ${esc(billing.status || 'terminé')}`, badgeText: 'Abonnement', badgeColor: '#ef4444',
+            details: [
+                { label: 'Statut', value: esc(billing.status || 'aucun') },
+                { label: 'Effet', value: 'L\'IA ne répond plus (messages et téléphone). Les messages arrivent toujours dans la boîte du client.' }
+            ],
+            ctaUrl: ERP_PROJECT_URL(projectId), ctaText: 'Ouvrir le projet'
+        }).catch(e => console.warn('[Billing] Pause email failed:', e.message));
+        return { transition: 'stopped' };
+    }
+    return { transition: null, status: billing.status };
+}
+
 // ---------- Overview of all clients (ERP › AI Agents › Pricing and subscriptions) ----------
 
 const ACTIVE_STATUSES = ['active', 'trialing', 'past_due'];
@@ -871,6 +972,6 @@ function mountBilling(app, { verifyToken }) {
     console.log('[Billing] Routes mounted on /api/billing');
 }
 
-module.exports = { mountBilling, recordAiConversation, recordVoiceMinutes, voiceStatus, getCatalog, DEFAULT_CATALOG, STRIPE_TEST_MODE,
+module.exports = { mountBilling, recordAiConversation, recordVoiceMinutes, voiceStatus, serviceStatus, applySubscriptionEvent, getCatalog, DEFAULT_CATALOG, STRIPE_TEST_MODE,
     // for local tests
     _syncCatalog: syncCatalog, _createCheckout: createCheckout, _overview: overview, _refreshOverview: refreshOverview, _projectSummary: projectSummary, _portalSession: portalSession };

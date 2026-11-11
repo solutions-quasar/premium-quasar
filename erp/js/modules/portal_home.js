@@ -108,9 +108,11 @@ export function renderPortalHome(container, opts) {
         const callsThisMonth = (v?.calls || []).filter(c => c.endedAt && Date.parse(c.endedAt) >= monthStart.getTime()).length;
         const hasVoice = !!(v?.agent && v?.allowed !== false);
 
-        // Assistant status line
+        // Assistant status line (a stopped subscription comes first: the AI is paused)
+        const stopped = sub && !['active', 'trialing', 'past_due'].includes(sub.status);
         let status;
-        if (!live.length) status = ['warn', 'pause_circle', L('Votre assistant n\'est pas encore en service. L\'équipe Quasar termine sa configuration.', 'Your assistant is not live yet. The Quasar team is finishing its setup.')];
+        if (stopped) status = ['warn', 'pause_circle', L('Votre abonnement est arrêté : votre assistant est en pause. Les messages de vos clients arrivent toujours dans Messages, et vous pouvez y répondre vous-même.', 'Your subscription has stopped: your assistant is paused. Your customers\x27 messages still arrive in Messages, and you can reply yourself.')];
+        else if (!live.length) status = ['warn', 'pause_circle', L('Votre assistant n\'est pas encore en service. L\'équipe Quasar termine sa configuration.', 'Your assistant is not live yet. The Quasar team is finishing its setup.')];
         else if (state.channels && !aiOn.length && !hasVoice) status = ['warn', 'link_off', L('Votre assistant est prêt, mais aucun canal n\'est encore connecté. Connectez vos comptes dans Connect.', 'Your assistant is ready, but no channel is connected yet. Connect your accounts in Connect.')];
         else {
             const where = [...new Set(aiOn.map(c => chMeta(c.type).name)), ...(hasVoice && v?.phoneNumber ? [L('téléphone', 'phone')] : [])];
@@ -120,6 +122,7 @@ export function renderPortalHome(container, opts) {
 
         // To-do for the client
         const todo = [];
+        if (stopped && sub.status !== 'unpaid') todo.push(['err', 'restart_alt', L('Réactivez votre abonnement pour que votre assistant reprenne.', 'Reactivate your subscription so your assistant resumes.'), 'subscription']);
         if (sub && ['past_due', 'unpaid'].includes(sub.status)) todo.push(['err', 'credit_card_off', L('Votre dernier paiement a échoué : mettez à jour votre carte.', 'Your last payment failed: update your card.'), 'subscription']);
         if (state.channels && !chs.length) todo.push(['', 'add_link', L('Connectez vos comptes (Facebook, Instagram, WhatsApp ou Gmail).', 'Connect your accounts (Facebook, Instagram, WhatsApp or Gmail).'), 'integrations']);
         if (hasVoice && !(v.settings?.alertPhone || v.settings?.alertEmail)) todo.push(['', 'notifications_off', L('Ajoutez un numéro ou un courriel pour être prévenu des messages laissés au téléphone.', 'Add a phone number or email to be told about messages left on the phone.'), 'integrations']);

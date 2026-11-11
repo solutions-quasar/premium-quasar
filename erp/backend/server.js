@@ -1156,6 +1156,22 @@ app.post('/api/stripe-webhook', express.raw({ type: 'application/json' }), async
         }
     }
 
+    // Client projects (AI agents): sync the project's subscription and switch its services on or off
+    if (/^(customer\.subscription\.|invoice\.payment_|checkout\.session\.completed)/.test(event.type)) {
+        try {
+            const obj = event.data.object || {};
+            let projectId = obj.metadata?.projectId || obj.subscription_details?.metadata?.projectId || null;
+            const subId = typeof obj.subscription === 'string' ? obj.subscription : obj.subscription?.id;
+            if (!projectId && subId) projectId = (await stripe.subscriptions.retrieve(subId)).metadata?.projectId || null;
+            if (projectId) {
+                const result = await require('./billing').applySubscriptionEvent(projectId);
+                console.log(`[Stripe webhook] ${event.type} -> project ${projectId}: ${JSON.stringify(result)}`);
+            }
+        } catch (e) {
+            console.error('[Stripe webhook] Project subscription sync failed:', e.message);
+        }
+    }
+
     res.json({ received: true });
 });
 

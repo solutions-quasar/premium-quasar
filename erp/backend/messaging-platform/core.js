@@ -309,6 +309,9 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
     if (!isRealText || optOut) return { recorded: true, replied: false };
     if (channel.aiEnabled === false || existing.aiEnabled === false || existing.optedOut) return { recorded: true, replied: false };
     if (!channel.agentId) return { recorded: true, replied: false, reason: 'no_agent' };
+    // Subscription stopped (canceled, unpaid…): messages still arrive, the AI stays quiet
+    const service = await require('../billing').serviceStatus(projectId).catch(() => ({ allowed: true }));
+    if (!service.allowed) return { recorded: true, replied: false, reason: 'subscription_inactive' };
 
     // Flood guard: no AI reply past 6 customer messages in 2 minutes
     const fresh = await ref.get();

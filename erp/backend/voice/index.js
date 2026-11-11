@@ -121,7 +121,16 @@ async function busyIntervals(calendar, from, to) {
     return (fb.data.calendars?.primary?.busy || []).map(b => ({ start: Date.parse(b.start), end: Date.parse(b.end) }));
 }
 
+// Booking is part of the 'booking' option once the client is subscribed (always on for projects without a subscription)
+const BOOKING_OFF = {
+    success: false,
+    error: 'booking_not_included',
+    message: 'Online booking is not available for this business. Take the caller\x27s name, phone number and preferred day and time, and tell them the team will call back to confirm.'
+};
+const bookingAllowed = async (projectId) => isHouse(projectId) || (await require('../billing').serviceStatus(projectId).catch(() => ({ booking: true }))).booking;
+
 async function clientSlots(projectId, daysAhead = 5) {
+    if (!(await bookingAllowed(projectId))) return BOOKING_OFF;
     const s = await getSettings(projectId);
     const calendar = await clientCalendar(projectId);
     if (!calendar) return CALENDAR_MISSING;
@@ -149,6 +158,7 @@ async function clientSlots(projectId, daysAhead = 5) {
 }
 
 async function clientBook(projectId, args = {}) {
+    if (!(await bookingAllowed(projectId))) return BOOKING_OFF;
     const s = await getSettings(projectId);
     const calendar = await clientCalendar(projectId);
     if (!calendar) return CALENDAR_MISSING;
