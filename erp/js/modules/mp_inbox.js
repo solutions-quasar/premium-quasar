@@ -380,7 +380,8 @@ const STYLES = `
 #mp-root .mp-conv:hover { background:rgba(255,255,255,.03); }
 #mp-root .mp-conv.active { background:rgba(223,165,58,.1); box-shadow:inset 3px 0 0 var(--gold); }
 #mp-root details.mp-tech summary { cursor:pointer; color:var(--text-muted); font-size:.8rem; }
-#mp-root .mp-inbox { display:flex; gap:14px; height:100%; min-height:420px; }
+#mp-root .mp-inbox { display:flex; gap:14px; height:100%; min-height:420px; width:100%; box-sizing:border-box; }
+#mp-root .mp-pane-thread { min-width:0; }
 #mp-root .mp-pane-list { width:340px; flex-shrink:0; }
 #mp-root .mp-back { display:none; }
 @media (max-width: 760px) {
@@ -1032,6 +1033,13 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         try {
             conv = (await api(`/conversations/${encodeURIComponent(convId)}`)).conversation;
         } catch (e) {
+            // The conversation was deleted meanwhile: go back to the empty state instead of a stuck error
+            if (/introuvable|not found|404/i.test(e.message)) {
+                if (state.activeConvId === convId) state.activeConvId = null;
+                thread.innerHTML = emptyThread();
+                container.querySelector('.mp-inbox')?.classList.remove('has-thread');
+                return;
+            }
             if (!silent) thread.innerHTML = `<div class="text-danger" style="padding:1rem;">${esc(e.message)}</div>`;
             return;
         }
