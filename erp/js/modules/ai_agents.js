@@ -381,7 +381,7 @@ window.showProjectTab = async (tab, subTab = null) => {
         const agents = snap.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
         contentEl.innerHTML = tabIntro('messaging') + '<div id="aia-mp" style="height:calc(100% - 60px); min-height:520px;"></div>';
         const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261111');
-        renderProjectMessaging(contentEl.querySelector('#aia-mp'), { projectId, apiBase: API_BASE, getToken: getAuthToken, agents, isStaff: true, initialTab: subTab || 'inbox' });
+        renderProjectMessaging(contentEl.querySelector('#aia-mp'), { projectId, apiBase: API_BASE, getToken: getAuthToken, agents, isStaff: true, initialTab: subTab || 'inbox', realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } } });
     } catch (e) {
         console.error('[Messaging] Load error:', e);
         contentEl.innerHTML = `<div class="text-danger">${mpL('Impossible de charger la messagerie', 'Could not load messaging')} : ${e.message}</div>`;

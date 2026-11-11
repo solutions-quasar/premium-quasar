@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, query, where, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, query, where, getDocs, doc, getDoc, onSnapshot, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { erpAlert } from './services/uiService.js';
 
@@ -330,7 +330,9 @@ const mountMessages = async () => {
             apiBase,
             getToken: () => auth.currentUser.getIdToken(),
             agents: [],
-            isStaff: false
+            isStaff: false,
+            // Real-time: new messages and "AI is typing" show up instantly
+            realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } }
         });
         messagesMounted = true;
     } catch (e) {

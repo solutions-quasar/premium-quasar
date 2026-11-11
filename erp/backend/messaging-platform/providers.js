@@ -167,7 +167,29 @@ async function inspectMetaToken(token) {
     };
 }
 
+/**
+ * Shows "typing…" to the customer while the AI writes its reply (best effort, never throws).
+ * WhatsApp: marks the customer's message as read and shows the indicator (up to 25 s or until we reply).
+ * Messenger / Instagram: sender_action typing_on (cleared by our reply).
+ */
+async function sendTypingIndicator({ channel, contactId, messageId }) {
+    try {
+        if (channel.type === 'whatsapp' && messageId && channel.accessToken && channel.externalId) {
+            await axios.post(`https://graph.facebook.com/${GRAPH_VERSION}/${channel.externalId}/messages`, {
+                messaging_product: 'whatsapp', status: 'read', message_id: messageId, typing_indicator: { type: 'text' }
+            }, { headers: { Authorization: `Bearer ${channel.accessToken}` } });
+        } else if ((channel.type === 'facebook' || channel.type === 'instagram') && channel.accessToken) {
+            await axios.post(`https://${graphHostFor(channel.accessToken)}/${GRAPH_VERSION}/me/messages`, {
+                recipient: { id: contactId }, sender_action: 'typing_on'
+            }, { headers: { Authorization: `Bearer ${channel.accessToken}` } });
+        }
+    } catch (err) {
+        console.warn(`[MP] Typing indicator (${channel.type}) failed:`, err.response?.data?.error?.message || err.message);
+    }
+}
+
 module.exports = {
+    sendTypingIndicator,
     sendMetaDM, sendWhatsApp, sendSms, getMetaProfile, inspectMetaToken,
     sendWhatsAppTemplate, listWhatsAppTemplates, createWhatsAppTemplate
 };

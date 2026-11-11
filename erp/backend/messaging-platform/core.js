@@ -319,14 +319,23 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
         return { recorded: true, replied: false, reason: 'rate_limited' };
     }
 
+    // "Typing…": shown to the customer (WhatsApp / Messenger / Instagram) and in the inbox (aiTyping)
+    // while the AI writes. Cleared with the reply, or right away if no reply goes out.
+    if (!dryRun) {
+        providers.sendTypingIndicator({ channel, contactId, messageId });
+        await ref.set({ aiTyping: nowIso() }, { merge: true }).catch(() => { });
+    }
+    const stopTyping = () => (dryRun ? null : ref.set({ aiTyping: null }, { merge: true }).catch(() => { }));
+
     let reply;
     try {
         reply = await generateReply({ projectId, agentId: channel.agentId, channelType: channel.type, history });
     } catch (e) {
         console.error(`[MP AI] Reply generation failed for ${convId}:`, e.message);
+        await stopTyping();
         return { recorded: true, replied: false, error: e.message };
     }
-    if (!reply) return { recorded: true, replied: false };
+    if (!reply) { await stopTyping(); return { recorded: true, replied: false }; }
 
     let sentId = null;
     if (!dryRun) {
@@ -336,7 +345,7 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
             console.error(`[MP] Send failed on ${convId}:`, e.message);
             await appendMessage(projectId, convId, {
                 role: 'system', author: 'system', content: `Échec de l'envoi de la réponse IA : ${e.message}`, timestamp: nowIso()
-            });
+            }, { aiTyping: null });
             return { recorded: true, replied: false, error: e.message };
         }
     }
@@ -347,7 +356,7 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
         messageId: sentId,
         ...(dryRun ? { dryRun: true } : {}),
         timestamp: nowIso()
-    });
+    }, dryRun ? {} : { aiTyping: null });
     // Billing: count this AI conversation (overage past the plan's quota). Never blocks the reply.
     if (!dryRun) require('../billing').recordAiConversation(projectId, convId);
     return { recorded: true, replied: true, reply };

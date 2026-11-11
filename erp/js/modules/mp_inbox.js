@@ -382,6 +382,11 @@ const STYLES = `
 #mp-root details.mp-tech summary { cursor:pointer; color:var(--text-muted); font-size:.8rem; }
 #mp-root .mp-inbox { display:flex; gap:14px; height:100%; min-height:420px; width:100%; box-sizing:border-box; }
 #mp-root .mp-pane-thread { min-width:0; }
+#mp-root .mp-typing { display:inline-flex; gap:4px; align-items:center; padding:12px 14px; border-radius:14px 14px 4px 14px; background:rgba(223,165,58,.16); border:1px solid rgba(223,165,58,.35); }
+#mp-root .mp-typing i { width:7px; height:7px; border-radius:50%; background:var(--gold); opacity:.35; animation:mpTyping 1.2s infinite ease-in-out; }
+#mp-root .mp-typing i:nth-child(2) { animation-delay:.2s; }
+#mp-root .mp-typing i:nth-child(3) { animation-delay:.4s; }
+@keyframes mpTyping { 0%, 80%, 100% { opacity:.35; transform:translateY(0); } 40% { opacity:1; transform:translateY(-3px); } }
 #mp-root .mp-pane-list { width:340px; flex-shrink:0; }
 #mp-root .mp-back { display:none; }
 @media (max-width: 760px) {
@@ -422,6 +427,7 @@ export function renderProjectMessaging(container, opts) {
     const stopIfDetached = () => {
         if (!document.body.contains(container) || !container.querySelector('#mp-root')) {
             clearInterval(state.poll);
+            stopRealtime?.();
             return true;
         }
         return false;
@@ -941,11 +947,57 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         body.querySelector('#mp-new-msg')?.addEventListener('click', openNewMessage);
         await loadConversations();
         if (state.activeConvId) openConversation(state.activeConvId);
-        state.poll = setInterval(async () => {
-            if (stopIfDetached() || state.tab !== 'inbox') return;
-            await loadConversations(true);
-            if (state.activeConvId) openConversation(state.activeConvId, true);
-        }, 10000);
+        clearInterval(state.poll);
+        // Real time when the page has Firestore (portal, ERP): listeners trigger a refresh as soon as
+        // a conversation changes. Polling stays as a safety net (slow), or fast for the embedded widget.
+        const live = startRealtime();
+        state.poll = setInterval(refreshInbox, live ? 30000 : 4000);
+    }
+
+    async function refreshInbox() {
+        if (stopIfDetached() || state.tab !== 'inbox') return stopRealtime();
+        await loadConversations(true);
+        if (state.activeConvId) openConversation(state.activeConvId, true);
+    }
+
+    // ---------- Real-time (Firestore listeners; optional) ----------
+    // opts.realtime = { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } }
+    let rtTimer = null;
+    const rtRefresh = () => { clearTimeout(rtTimer); rtTimer = setTimeout(refreshInbox, 200); };
+    const listen = (target, onChange) => {
+        let first = true;
+        return state.realtime.fs.onSnapshot(target, () => { if (first) { first = false; return; } onChange(); }, () => { /* blocked or offline: polling covers it */ });
+    };
+    function startRealtime() {
+        stopRealtime();
+        const rt = state.realtime;
+        if (!rt?.db || !rt.fs?.onSnapshot) return false;
+        try {
+            const col = rt.fs.collection(rt.db, 'ai_projects', state.projectId, 'mp_conversations');
+            // Newest conversation changed (new message, AI typing…)
+            state.rtList = listen(rt.fs.query(col, rt.fs.orderBy('lastMessageAt', 'desc'), rt.fs.limit(1)), rtRefresh);
+            watchActiveConversation();
+            return true;
+        } catch (e) {
+            console.warn('[MP] Real-time unavailable, polling instead:', e.message);
+            return false;
+        }
+    }
+    function watchActiveConversation() {
+        state.rtConv?.();
+        state.rtConv = null;
+        const rt = state.realtime;
+        if (!state.rtList || !state.activeConvId) return;
+        try {
+            state.rtConvId = state.activeConvId;
+            state.rtConv = listen(rt.fs.doc(rt.db, 'ai_projects', state.projectId, 'mp_conversations', state.activeConvId), rtRefresh);
+        } catch (_) { /* polling covers it */ }
+    }
+    function stopRealtime() {
+        state.rtList?.();
+        state.rtConv?.();
+        state.rtList = state.rtConv = null;
+        state.rtConvId = null;
     }
 
     function emptyThread() {
@@ -1027,6 +1079,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
 
     async function openConversation(convId, silent = false) {
         state.activeConvId = convId;
+        if (state.rtList && state.rtConvId !== convId) watchActiveConversation();
         const thread = container.querySelector('#mp-thread');
         if (!thread) return;
         let conv;
@@ -1086,6 +1139,15 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     </div>
                 </div>`;
         }).join('');
+        // The AI is writing a reply right now (flag set by the server, cleared with the reply; stale after 90 s)
+        const aiTyping = conv.aiTyping && Date.now() - Date.parse(conv.aiTyping) < 90000;
+        const typingHtml = aiTyping ? `
+                <div style="display:flex; justify-content:flex-end; margin:8px 0;">
+                    <div>
+                        <div class="mp-muted" style="font-size:.7rem; margin:0 4px 3px; text-align:right;">🤖 ${L('L\'IA écrit…', 'AI is typing…')}</div>
+                        <div class="mp-typing"><i></i><i></i><i></i></div>
+                    </div>
+                </div>` : '';
 
         thread.innerHTML = `
             <div data-tip-host style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -1114,7 +1176,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 <span class="material-icons" style="font-size:1rem;">${aiOn ? 'smart_toy' : 'person'}</span>
                 <span style="flex:1;">${aiOn ? L('L\'assistant IA répond automatiquement à ce contact.', 'The AI assistant replies to this contact automatically.') : `<strong>${L('IA désactivée', 'AI is off')}</strong> · ${esc(aiReason)}`}</span>
             </div>`}
-            <div id="mp-msgs" style="flex:1; overflow-y:auto; padding:14px 18px;">${msgs || `<div class="mp-muted" style="font-size:.85rem;">${L('Aucun message.', 'No messages.')}</div>`}</div>
+            <div id="mp-msgs" style="flex:1; overflow-y:auto; padding:14px 18px;">${msgs || (aiTyping ? '' : `<div class="mp-muted" style="font-size:.85rem;">${L('Aucun message.', 'No messages.')}</div>`)}${typingHtml}</div>
             <div data-tip-host style="padding:10px 12px; border-top:1px solid var(--border); display:${isCall ? 'none' : 'flex'}; gap:8px; align-items:flex-end;">
                 ${replyHelp ? `<div style="align-self:center;">${tip(replyHelp)}</div>` : ''}
                 <textarea id="mp-reply" class="form-input" rows="2" style="flex:1; resize:none;" placeholder="${conv.optedOut ? L('Ce contact s\'est désabonné', 'This contact has unsubscribed') : `${L('Répondre via', 'Reply via')} ${ch.label}…`}" ${conv.optedOut ? 'disabled' : ''}></textarea>
