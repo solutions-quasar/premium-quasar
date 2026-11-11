@@ -873,4 +873,4 @@ function mountBilling(app, { verifyToken }) {
 
 module.exports = { mountBilling, recordAiConversation, recordVoiceMinutes, voiceStatus, getCatalog, DEFAULT_CATALOG, STRIPE_TEST_MODE,
     // for local tests
-    _syncCatalog: syncCatalog, _createCheckout: createCheckout, _overview: overview, _refreshOverview: refreshOverview };
+    _syncCatalog: syncCatalog, _createCheckout: createCheckout, _overview: overview, _refreshOverview: refreshOverview, _projectSummary: projectSummary, _portalSession: portalSession };

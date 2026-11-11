@@ -420,44 +420,23 @@ window.switchTab = (tab) => {
     });
 };
 
+// Home: assistant status, this month, recent activity, channels, to-do, subscription (modules/portal_home.js)
 const loadAgents = async () => {
-    const agentList = document.getElementById('agent-list');
-    const q = query(collection(db, "ai_agents"), where("projectId", "==", currentProjectId));
-    const snap = await getDocs(q);
-
-    if (snap.empty) {
-        agentList.innerHTML = `
-            <div class="portal-card" style="grid-column: 1/-1; text-align: center; padding: 4rem 2rem;">
-                <span class="material-icons" style="font-size: 3rem; color: var(--text-dim); opacity: 0.3;">smart_toy</span>
-                <p class="mt-3">No agents are active for your account yet.</p>
-            </div>
-        `;
-        return;
-    }
-
-    let html = '';
-    snap.forEach(doc => {
-        const agent = doc.data();
-        html += `
-            <div class="portal-card">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem;">
-                    <div style="background:rgba(223, 165, 58, 0.1); width:48px; height:48px; border-radius:14px; display:flex; align-items:center; justify-content:center; color:var(--gold);">
-                        <span class="material-icons">graphic_eq</span>
-                    </div>
-                    <span class="status-badge ${agent.active ? 'badge-live' : 'badge-draft'}">${agent.active ? 'Active' : 'Draft'}</span>
-                </div>
-                <div style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem;">${agent.name}</div>
-                <div style="font-size: 0.85rem; color: var(--text-dim); line-height: 1.5; min-height: 3rem;">
-                    ${agent.welcomeMessage || 'Voice Assistant ready to help your customers.'}
-                </div>
-                <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size: 0.7rem; color: var(--text-dim);">Vapi AI Agent</span>
-                    <span class="material-icons" style="font-size: 1.2rem; color: var(--gold);">bolt</span>
-                </div>
-            </div>
-        `;
-    });
-    agentList.innerHTML = html;
+    const home = document.getElementById('tab-dashboard');
+    if (!home) return;
+    let agents = [];
+    try {
+        const snap = await getDocs(query(collection(db, 'ai_agents'), where('projectId', '==', currentProjectId)));
+        agents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (e) { console.warn('[Portal] Agents load error:', e); }
+    try {
+        const { renderPortalHome } = await import('./modules/portal_home.js?v=20261111');
+        renderPortalHome(home, {
+            projectId: currentProjectId, project: projectData, agents, apiBase,
+            getToken: () => auth.currentUser.getIdToken(),
+            go: (tab) => window.switchTab(tab)
+        });
+    } catch (e) { console.error('[Portal] Home load error:', e); }
 };
 
 // 5. GOOGLE INTEGRATION
