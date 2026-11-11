@@ -149,7 +149,19 @@ async function startApp() {
 
         if (user) {
             console.log('Premium Quasar: Session Verified for', user.email);
-            const token = await user.getIdToken();
+            // Only Quasar team accounts (custom claim staff: true) may open the ERP.
+            // Refresh once so a newly granted claim is picked up without signing in again.
+            let idt = await user.getIdTokenResult();
+            if (!idt.claims.staff) idt = await user.getIdTokenResult(true);
+            if (!idt.claims.staff) {
+                hideSplash();
+                await signOut(auth);
+                window.showToast?.(idt.claims.role === 'client'
+                    ? 'Ce compte est un accès client : connectez-vous sur solutionsquasar.ca/portal.'
+                    : 'Ce compte n\'a pas accès à l\'ERP.', 'error');
+                return;
+            }
+            const token = idt.token;
             localStorage.setItem('authToken', token);
 
             // Populate sidebar user profile dynamically

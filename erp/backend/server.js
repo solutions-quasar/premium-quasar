@@ -139,6 +139,8 @@ const verifyToken = async (req, res, next) => {
             throw new Error("Admin SDK not initialized");
         }
         const decodedToken = await admin.auth().verifyIdToken(idToken);
+        const access = tokenAccess(decodedToken, req.originalUrl || req.url);
+        if (!access.ok) return res.status(403).json({ success: false, error: access.error, message: access.error });
         req.user = decodedToken;
         next();
     } catch (error) {
@@ -146,6 +148,22 @@ const verifyToken = async (req, res, next) => {
         return res.status(403).json({ success: false, message: 'Unauthorized: Invalid token' });
     }
 };
+
+/**
+ * Who may call what:
+ * - Quasar team: accounts with the custom claim staff: true (set with scripts/set-staff.js).
+ * - Portal clients (role: 'client'): only the client APIs below; each route then checks the project.
+ * - Anything else (anonymous sign-in, self-created accounts): refused.
+ */
+const CLIENT_API_PREFIXES = ['/api/mp/', '/api/billing/', '/api/voice/'];
+function tokenAccess(token, url) {
+    if (token.firebase?.sign_in_provider === 'anonymous') return { ok: false, error: 'Connexion anonyme refusée.' };
+    if (token.staff === true) return { ok: true };
+    if (token.role === 'client' && token.projectId) {
+        return CLIENT_API_PREFIXES.some(p => String(url).startsWith(p)) ? { ok: true } : { ok: false, error: 'Réservé à l\'équipe Quasar.' };
+    }
+    return { ok: false, error: 'Ce compte n\'a pas accès à l\'ERP.' };
+}
 
 // Routes
 app.get('/', (req, res) => {
@@ -1565,6 +1583,16 @@ app.post('/api/gmail-inbox/sync', verifyToken, async (req, res) => {
 });
 
 // --- CLIENT PORTAL USER MANAGEMENT ---
+
+// Delete a client project and everything attached to it (staff only; refused while a subscription runs)
+app.delete('/api/projects/:projectId', verifyToken, async (req, res) => {
+    try {
+        const result = await require('./project-delete').deleteProject(req.params.projectId, { voiceModule });
+        res.json({ success: true, ...result });
+    } catch (e) {
+        res.status(e.status || 500).json({ success: false, error: e.message, code: e.code });
+    }
+});
 
 app.post('/api/projects/:projectId/portal-user', verifyToken, async (req, res) => {
     const { projectId } = req.params;

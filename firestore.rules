@@ -7,9 +7,10 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.role == 'client';
     }
     
-    // Internal Quasar staff check: authenticated users who are NOT external portal clients
+    // Quasar team: only accounts with the custom claim staff == true (set by erp/backend/scripts/set-staff.js).
+    // Anonymous or self-created accounts get nothing.
     function isStaff() {
-      return request.auth != null && (!('role' in request.auth.token) || request.auth.token.role != 'client');
+      return request.auth != null && request.auth.token.staff == true;
     }
 
     // Public Demos & Mockup Appointments

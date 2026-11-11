@@ -353,7 +353,7 @@ function mountVoice(app, { verifyToken }) {
 }
 
 module.exports = {
-    isHouse, getSettings, findVoiceAgent, clientSlots, clientBook, clientCallNote, recordCall, voiceAllowed, mountVoice,
+    isHouse, getSettings, findVoiceAgent, unlinkNumber, clientSlots, clientBook, clientCallNote, recordCall, voiceAllowed, mountVoice,
     // exported for tests
     _zonedToDate: zonedToDate, _cleanSettings: cleanSettings
 };

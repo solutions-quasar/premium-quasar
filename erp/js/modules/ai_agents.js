@@ -683,9 +683,45 @@ async function renderSettingsTab(host) {
                         </div>
                         <div class="text-xs text-muted mt-2">${mpL('À donner au client : il s\'y connecte avec son courriel et son mot de passe.', 'Give it to the client: they sign in with their email and password.')}</div>
                     </div>
+
+                    <hr style="border:0; border-top:1px solid #333; margin:2rem 0;">
+
+                    <div style="border:1px solid rgba(239,68,68,.4); border-radius:12px; padding:1.25rem; background:rgba(239,68,68,.04);">
+                        <div class="aia-card-title" style="color:#ef4444;">${mpL('Supprimer ce projet', 'Delete this project')}</div>
+                        <div class="aia-help">${mpL('Supprime définitivement le projet, ses agents, ses canaux, ses conversations et l\'accès portail du client. Le numéro de téléphone est détaché (il reste dans votre compte). Impossible tant qu\'un abonnement est en cours : annulez-le d\'abord dans Forfait.', 'Permanently deletes the project, its agents, channels, conversations and the client\'s portal access. The phone number is detached (it stays in your account). Not possible while a subscription is running: cancel it first in Plan.')}</div>
+                        <label class="form-label" style="margin-top:10px;">${mpL('Pour confirmer, tapez le nom du projet :', 'To confirm, type the project name:')} <strong>${String(currentProject?.name || '').replace(/</g, '&lt;')}</strong></label>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                            <input type="text" id="proj-delete-confirm" class="form-input" style="flex:1; min-width:180px;" autocomplete="off">
+                            <button id="btn-delete-project" class="btn" style="background:#ef4444; color:#fff; border-color:#ef4444; white-space:nowrap;" disabled>${mpL('Supprimer définitivement', 'Delete permanently')}</button>
+                        </div>
+                    </div>
                 </div>
         </div>
     `;
+
+    const delInput = document.getElementById('proj-delete-confirm');
+    const delBtn = document.getElementById('btn-delete-project');
+    delInput.oninput = () => { delBtn.disabled = delInput.value.trim() !== String(currentProject?.name || '').trim(); };
+    delBtn.onclick = async () => {
+        const id = activeProjectId;
+        delBtn.disabled = true;
+        delBtn.textContent = mpL('Suppression…', 'Deleting…');
+        try {
+            const res = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await getAuthToken()}` } });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+            window.showToast(mpL('Projet supprimé.', 'Project deleted.'), 'success');
+            projectsCache.delete(id);
+            activeProjectId = null;
+            currentProject = null;
+            history.replaceState(null, '', '#ai-agents');
+            await initAiAgents();
+        } catch (e) {
+            window.showToast(e.message, 'error');
+            delBtn.textContent = mpL('Supprimer définitivement', 'Delete permanently');
+            delInput.oninput();
+        }
+    };
 
     document.getElementById('btn-copy-portal').onclick = () => {
         const url = document.getElementById('proj-portal-url');
