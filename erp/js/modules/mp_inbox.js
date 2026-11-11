@@ -412,6 +412,7 @@ export function renderProjectMessaging(container, opts) {
             body: body ? JSON.stringify(body) : undefined
         });
         const data = await res.json().catch(() => ({}));
+        if (data.code === 'embed_expired') throw new Error(L('Session expirée : rechargez la page.', 'Session expired: reload the page.'));
         if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
         return data;
     };
