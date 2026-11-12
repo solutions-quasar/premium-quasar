@@ -329,6 +329,10 @@
         #portal-app { padding-bottom: var(--safe-bottom) !important; }
         /* The page area fills the width next to the menu (an auto right margin made it shrink to its content) */
         #portal-app > .main-container { align-self: stretch; margin-right: 0 !important; box-sizing: border-box; }
+        /* The ERP stylesheet locks the page (body overflow hidden, main = 100vh): in the portal the page itself scrolls,
+           which is what phones expect (address bar collapses, momentum scrolling) */
+        body { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
+        #portal-app > .main-container { height: auto !important; min-height: 0; overflow: visible; flex: 1 0 auto; }
         /* Burger at the bottom (thumb reach): keep the page content clear of it */
         .main-container { padding-top: calc(1.5rem + env(safe-area-inset-top, 0px)) !important; padding-bottom: calc(88px + var(--safe-bottom)) !important; }
         #tab-messages { height: calc(100dvh - 3rem - 88px - var(--safe-bottom)) !important; }
@@ -635,7 +639,7 @@
         </nav>
     </div>
 
-    <script type="module" src="/erp/js/portal.js?v=6"></script>
+    <script type="module" src="/erp/js/portal.js?v=7"></script>
 </body>
 
 </html>

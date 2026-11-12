@@ -500,6 +500,8 @@ window.switchTab = (tab) => {
 };
 
 function showTab(tab) {
+    // Each screen opens at its top (the page itself scrolls on phones)
+    if (tab !== currentTab) window.scrollTo(0, 0);
     currentTab = tab;
     window.togglePortalMenu(false);
     document.getElementById('tab-dashboard').style.display = tab === 'dashboard' ? 'block' : 'none';
