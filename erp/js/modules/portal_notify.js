@@ -35,7 +35,8 @@ const STYLES = `
 @keyframes pnIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
 #pn-bell { position:fixed; top:14px; right:16px; z-index:1250; width:44px; height:44px; border-radius:50%; background:#14161b; border:1px solid var(--border, #2d3139); color:var(--text-main, #fff); display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,.35); }
 #pn-bell:hover { border-color:var(--gold, #dfa53a); }
-#pn-bell .pn-count { position:absolute; top:-4px; right:-4px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:var(--gold, #dfa53a); color:#000; font-size:.68rem; font-weight:800; display:flex; align-items:center; justify-content:center; }
+/* Notifications count: quieter than the unread-messages count (gold), so the two are not confused */
+#pn-bell .pn-count { position:absolute; top:-3px; right:-3px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#3a3f4a; color:#fff; border:1px solid #14161b; font-size:.62rem; font-weight:700; display:flex; align-items:center; justify-content:center; }
 #pn-panel { position:fixed; top:66px; right:16px; z-index:1260; width:min(380px, calc(100vw - 32px)); max-height:min(560px, calc(100vh - 90px)); display:flex; flex-direction:column; background:#14161b; border:1px solid var(--border, #2d3139); border-radius:16px; box-shadow:0 18px 44px rgba(0,0,0,.55); overflow:hidden; }
 #pn-panel header { display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border, #2d3139); font-weight:700; }
 #pn-panel header a { margin-left:auto; font-size:.78rem; font-weight:600; color:var(--gold, #dfa53a); cursor:pointer; }
@@ -200,6 +201,8 @@ export function initPortalNotify(o) {
                     body: String(c.lastMessage || '').slice(0, 140), action: L('Ouvrir', 'Open'), onAction: () => o.go(`messages/${d.id}`)
                 });
             }
+            // Any change (new message, conversation read): refresh the unread count
+            if (convPrimed) o.onChange?.();
             convPrimed = true;
         }, () => { });
     } catch (_) { /* the inbox badge still refreshes every minute */ }

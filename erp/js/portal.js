@@ -352,6 +352,8 @@ const mountMessages = async () => {
             // Keep the open conversation in the address (refresh and links land on it)
             onConversation: (id) => {
                 viewingConv = id;
+                // Opening a conversation marks it read: update the count right after
+                if (id) setTimeout(refreshUnreadBadge, 900);
                 const r = id ? `messages/${encodeURIComponent(id)}` : 'messages';
                 if (decodeURIComponent(location.hash.slice(1)) !== decodeURIComponent(r)) history.replaceState(null, '', `#${r}`);
             },
@@ -366,24 +368,64 @@ const mountMessages = async () => {
     }
 };
 
-// Unread badge on the Messages tab (refreshed every minute)
-// Tab title without any counter, read once (the counter is always rebuilt from it)
-const BASE_TITLE = document.title.replace(/^(\(\d+\)\s*)+/, '') || 'Solutions Quasar Client Portal';
+// Unread conversations: one number for all channels, shown on "Messages", in the tab title and on the tab icon.
+// Refreshed right away on a new message or when a conversation is read, and every minute as a safety net.
+const portalLang = () => { try { return (localStorage.getItem('erp_lang') || 'en') === 'fr' ? 'fr' : 'en'; } catch (_) { return 'en'; } };
+const FAVICON_URL = '/erp/favicon.svg';
+let faviconImg = null;
+function setTabIcon(n) {
+    const link = document.querySelector('link[rel="icon"]');
+    if (!link) return;
+    if (!n) { link.type = 'image/svg+xml'; link.href = FAVICON_URL; return; }
+    const draw = () => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(faviconImg, 0, 0, 64, 64);
+        // Gold dot with the count, top right (like Gmail or Slack)
+        const label = n > 9 ? '9+' : String(n);
+        ctx.beginPath();
+        ctx.arc(44, 20, 20, 0, Math.PI * 2);
+        ctx.fillStyle = '#dfa53a';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#0b0c10';
+        ctx.stroke();
+        ctx.fillStyle = '#000';
+        ctx.font = `bold ${label.length > 1 ? 22 : 28}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 44, 22);
+        link.type = 'image/png';
+        link.href = c.toDataURL('image/png');
+    };
+    if (faviconImg?.complete) return draw();
+    faviconImg = new Image();
+    faviconImg.onload = draw;
+    faviconImg.src = FAVICON_URL;
+}
+let badgeRefreshing = null;
 const refreshUnreadBadge = async () => {
     const badge = document.getElementById('nav-msg-badge');
     if (!badge || !auth.currentUser || !currentProjectId) return;
-    try {
-        const token = await auth.currentUser.getIdToken();
-        const res = await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/conversations`, { headers: { Authorization: `Bearer ${token}` } });
-        const data = await res.json();
-        // One count for all channels (archived conversations excluded)
-        const n = (data.conversations || []).filter(c => c.unread && !c.archived).length;
-        badge.textContent = n;
-        badge.style.display = n ? '' : 'none';
-        // Unread count in the browser tab title, e.g. "(2) Solutions Quasar Client Portal"
-        document.title = n ? `(${n}) ${BASE_TITLE}` : BASE_TITLE;
-        document.getElementById('menu-fab')?.classList.toggle('has-unread', n > 0);
-    } catch (_) { /* badge is optional */ }
+    if (badgeRefreshing) return badgeRefreshing; // one request at a time
+    badgeRefreshing = (async () => {
+        try {
+            const token = await auth.currentUser.getIdToken();
+            const res = await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/conversations`, { headers: { Authorization: `Bearer ${token}` } });
+            const data = await res.json();
+            // One count for all channels (archived conversations excluded)
+            const n = (data.conversations || []).filter(c => c.unread && !c.archived).length;
+            badge.textContent = n > 99 ? '99+' : n;
+            badge.style.display = n ? '' : 'none';
+            const fr = portalLang() === 'fr';
+            document.title = n ? `(${n}) Messages · Quasar` : (fr ? 'Quasar · Portail client' : 'Quasar · Client portal');
+            setTabIcon(n);
+            document.getElementById('menu-fab')?.classList.toggle('has-unread', n > 0);
+        } catch (_) { /* badge is optional */ }
+        finally { badgeRefreshing = null; }
+    })();
+    return badgeRefreshing;
 };
 let badgeTimer = null;
 
@@ -393,13 +435,14 @@ const startNotifications = async () => {
     if (notifyStarted || !currentProjectId) return;
     notifyStarted = true;
     try {
-        const { initPortalNotify } = await import('./modules/portal_notify.js?v=20261112b');
+        const { initPortalNotify } = await import('./modules/portal_notify.js?v=20261112c');
         initPortalNotify({
             db, fs: { onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc, doc },
             projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
             go: (route) => { location.hash = route; },
             isViewing: (id) => currentTab === 'messages' && viewingConv === id && !document.hidden,
             onMessage: () => refreshUnreadBadge(),
+            onChange: () => refreshUnreadBadge(),
             onEvent: refreshAfterEvent
         });
     } catch (e) {
