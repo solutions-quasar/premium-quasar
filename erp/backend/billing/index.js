@@ -418,7 +418,8 @@ async function projectSummary(projectId, { staff = false } = {}) {
     const offer = offerOf(project, catalog);
     const base = {
         stripe: !!stripe, ready: !!catalog.stripe?.baseProduct,
-        offer: staff ? offer : publicOffer(offer),
+        // Client view: English names/descriptions from the price list when they match (portal in English)
+        offer: staff ? offer : withEnglishNames(publicOffer(offer), catalog),
         ...(staff ? { proposalUrl: project.billingOffer?.proposalId ? `${PUBLIC_BASE}/offer.html?p=${project.billingOffer.proposalId}` : null, presentationDefaults: catalog.presentation } : {})
     };
     if (!stripe) return { ...base, subscription: null, usage: null, invoices: [] };
