@@ -71,6 +71,11 @@ const STYLES = `
 .mpc-steps li.fail { color:#ef4444; }
 @keyframes mpcPulse { 0%,100% { opacity:.3; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
 .mpc-modal { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.8); display:flex; align-items:center; justify-content:center; padding:20px; }
+.mpc-wa-steps { margin:12px 0 0; padding:0; list-style:none; counter-reset:wa; display:flex; flex-direction:column; gap:10px; }
+.mpc-wa-steps li { counter-increment:wa; display:flex; gap:10px; font-size:.86rem; line-height:1.45; }
+.mpc-wa-steps li::before { content:counter(wa); flex-shrink:0; width:24px; height:24px; border-radius:50%; background:rgba(37,211,102,.15); color:#25d366; font-weight:800; font-size:.8rem; display:flex; align-items:center; justify-content:center; }
+.mpc-wa-key { margin-top:14px; padding:12px 14px; border-radius:12px; background:rgba(24,119,242,.1); border:1px solid rgba(24,119,242,.45); font-size:.86rem; line-height:1.45; }
+.mpc-wa-key .fake-btn { display:inline-block; margin-top:8px; padding:7px 14px; border-radius:6px; background:#1877f2; color:#fff; font-weight:700; font-size:.82rem; }
 .mpc-modal > div { width:min(520px, 100%); max-height:90vh; overflow-y:auto; background:var(--bg-card, #121418); border:1px solid rgba(223,165,58,.4); border-radius:14px; padding:18px; }
 .mpc-check { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border, #2d3139); cursor:pointer; }
 `;
@@ -201,7 +206,7 @@ export function renderChannelConnect(container, opts) {
                 L('Notre équipe réserve un numéro local pour vous et l\'enregistre auprès des opérateurs. Comptez quelques jours. Vos clients pourront ensuite vous texter.', 'Our team reserves a local number for you and registers it with the carriers. It takes a few days. Your customers can then text you.'))
         ].join('');
         container.querySelector('#mpc-fb')?.addEventListener('click', connectFacebook);
-        container.querySelector('#mpc-wa')?.addEventListener('click', connectWhatsApp);
+        container.querySelector('#mpc-wa')?.addEventListener('click', explainWhatsApp);
         container.querySelector('#mpc-gmail')?.addEventListener('click', connectGmail);
     }
 
@@ -352,6 +357,43 @@ export function renderChannelConnect(container, opts) {
     }
 
     // ---------- WhatsApp Embedded Signup ----------
+    // What happens in Meta's window, shown before opening it (the last blue button is the one people miss)
+    function explainWhatsApp() {
+        const ov = document.createElement('div');
+        ov.className = 'mpc-modal';
+        ov.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="mpc-wa-title">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span class="material-icons" style="color:#25d366; font-size:1.6rem;">forum</span>
+                <div class="mpc-title" id="mpc-wa-title" style="flex:1;">${L('Connecter WhatsApp : ce qui va se passer', 'Connect WhatsApp: what happens next')}</div>
+            </div>
+            <div class="mpc-dim" style="margin-top:6px;">${L('Une fenêtre de Meta (Facebook) va s\'ouvrir. Comptez 3 à 5 minutes.', 'A Meta (Facebook) window will open. Allow 3 to 5 minutes.')}</div>
+            <ol class="mpc-wa-steps">
+                <li><span>${L('Connectez-vous avec le compte Facebook qui gère votre entreprise.', 'Sign in with the Facebook account that manages your business.')}</span></li>
+                <li><span>${L('Choisissez votre portefeuille d\'entreprise (ou créez-en un), puis votre compte WhatsApp Business, ou laissez Meta en créer un.', 'Pick your business portfolio (or create one), then your WhatsApp Business account, or let Meta create one.')}</span></li>
+                <li><span>${L('Entrez le numéro de téléphone de l\'entreprise et le code reçu par texto ou par appel. Ce numéro ne doit pas être utilisé dans l\'app WhatsApp.', 'Enter the business phone number and the code you get by text or call. This number must not be in use in the WhatsApp app.')}</span></li>
+            </ol>
+            <div class="mpc-wa-key">
+                <strong>${L('Important : à la fin, cliquez sur le bouton bleu de Meta', 'Important: at the end, click Meta\'s blue button')}</strong><br>
+                ${L('Sur le dernier écran (« compte créé »), ne fermez pas la fenêtre avec la croix : cliquez sur le grand bouton bleu, par exemple :', 'On the last screen ("account created"), do not close the window with the X: click the big blue button, for example:')}<br>
+                <span class="fake-btn">${L('Continuer vers la configuration de la fonctionnalité', 'Continue to feature setup')}</span>
+                <span class="mpc-dim" style="display:block; margin-top:8px;">${L('C\'est ce clic qui renvoie la connexion à votre portail. Si Meta ouvre ensuite une page « WhatsApp Manager » dans un nouvel onglet, fermez-la simplement et revenez ici.', 'That click sends the connection back to your portal. If Meta then opens a "WhatsApp Manager" page in a new tab, just close it and come back here.')}</span>
+            </div>
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
+                <button class="mpc-btn ghost" data-cancel>${L('Annuler', 'Cancel')}</button>
+                <button class="mpc-btn" data-ok style="background:#25d366; color:#000;"><span class="material-icons" style="font-size:1.1rem;">open_in_new</span> ${L('J\'ai compris, ouvrir la fenêtre Meta', 'Got it, open the Meta window')}</button>
+            </div>
+        </div>`;
+        // On <body>: inside the portal card, a transformed ancestor would trap the fixed overlay
+        document.querySelectorAll('.mpc-modal').forEach(m => m.remove());
+        document.body.appendChild(ov);
+        const close = () => ov.remove();
+        ov.addEventListener('click', (ev) => { if (ev.target === ov) close(); });
+        ov.querySelector('[data-cancel]').addEventListener('click', close);
+        // Opened straight from this click, so the browser does not block Meta's pop-up
+        ov.querySelector('[data-ok]').addEventListener('click', () => { close(); connectWhatsApp(); });
+        ov.querySelector('[data-ok]').focus();
+    }
+
     function connectWhatsApp() {
         if (!state.fb) { notice('info', L('Facebook se charge encore, réessayez dans un instant.', 'Facebook is still loading, try again in a moment.')); return; }
         notice('', '');
