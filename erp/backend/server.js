@@ -1028,6 +1028,11 @@ app.post('/api/stripe-webhook', express.raw({ type: 'application/json' }), async
         const session = event.data.object;
         const invoiceId = session.metadata ? session.metadata.invoiceId : null;
 
+        // Deposit paid from the public quote page
+        if (session.metadata?.type === 'quote_deposit') {
+            await require('./quotes').depositPaid(session).catch(err => console.error('[Quotes] Deposit webhook failed:', err.message));
+        }
+
         // One-time invoice payment
         if (invoiceId) {
             console.log(`Payment successful for Invoice: ${invoiceId}`);
@@ -5088,6 +5093,7 @@ app.post('/api/stalled-recovery/process-due', verifyToken, async (req, res) => {
 require('./messaging-platform').mountMessagingPlatform(app, { verifyToken, processAiChat });
 require('./billing').mountBilling(app, { verifyToken });
 voiceModule.mountVoice(app, { verifyToken });
+require('./quotes').mountQuotes(app, { verifyToken });
 
 if (require.main === module) {
     app.listen(PORT, () => {

@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <title>Soumission | Solutions Quasar</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <style>
+        :root { --bg: #08090a; --card: #121418; --card2: #171a1f; --border: #2d3139; --gold: #dfa53a; --text: #fff; --dim: #94a3b8; --ok: #3ecf8e; --err: #ef4444; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+        header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+        .brand { font-weight: 800; letter-spacing: -.5px; font-size: 1.15rem; color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+        .brand img { width: 26px; height: 26px; }
+        .brand span { color: var(--gold); }
+        .hdr-r { display: flex; align-items: center; gap: 14px; }
+        .lang a { color: var(--dim); text-decoration: none; font-size: .85rem; margin-left: 8px; }
+        .lang a.on { color: var(--gold); font-weight: 700; }
+        .print { background: none; border: 1px solid var(--border); color: var(--dim); border-radius: 10px; padding: 6px 10px; font-size: .8rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .print .material-icons { font-size: 1rem; }
+        main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+        @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; }
+        .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .eyebrow { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+        h1 { margin: 6px 0 4px; font-size: clamp(1.4rem, 4vw, 1.9rem); letter-spacing: -.5px; }
+        h2 { margin: 0 0 12px; font-size: 1.05rem; }
+        .dim { color: var(--dim); }
+        .meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .85rem; color: var(--dim); margin-top: 8px; }
+        .intro { white-space: pre-line; line-height: 1.6; font-size: .95rem; }
+        .item { padding: 16px 0; border-top: 1px solid var(--border); display: flex; gap: 14px; }
+        .item:first-of-type { border-top: 0; padding-top: 4px; }
+        .item-main { flex: 1; min-width: 0; }
+        .item-title { font-weight: 700; font-size: .98rem; }
+        .item ul { margin: 8px 0 0; padding-left: 18px; color: var(--dim); font-size: .86rem; line-height: 1.55; }
+        .item p { margin: 6px 0 0; color: var(--dim); font-size: .86rem; line-height: 1.55; white-space: pre-line; }
+        .item-price { text-align: right; white-space: nowrap; }
+        .item-price strong { display: block; font-size: 1rem; }
+        .item-price small { color: var(--dim); font-size: .75rem; }
+        .item.opt { opacity: .95; }
+        .opt-tag { display: inline-block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--gold); background: rgba(223,165,58,.12); border: 1px solid rgba(223,165,58,.35); padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
+        .switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; margin-top: 2px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .switch span { position: absolute; inset: 0; background: #2d3139; border-radius: 999px; transition: .2s; cursor: pointer; }
+        .switch span::before { content: ''; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+        .switch input:checked + span { background: var(--gold); }
+        .switch input:checked + span::before { transform: translateX(18px); }
+        .switch input:disabled + span { opacity: .5; cursor: default; }
+        .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+        .block h3 { margin: 0 0 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+        .block div { white-space: pre-line; font-size: .88rem; line-height: 1.6; }
+        .sum { position: sticky; top: 16px; }
+        .line { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; padding: 4px 0; }
+        .line.dim { color: var(--dim); }
+        .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; }
+        .total strong { font-size: 1.6rem; color: var(--gold); }
+        .deposit { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(223,165,58,.08); border: 1px solid rgba(223,165,58,.3); font-size: .86rem; display: flex; justify-content: space-between; gap: 10px; }
+        label.f { display: block; font-size: .8rem; font-weight: 600; color: var(--dim); margin: 16px 0 6px; }
+        input[type=text], textarea { width: 100%; background: #0d0f12; color: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px; font: inherit; font-size: .95rem; }
+        input[type=text]:focus, textarea:focus { outline: none; border-color: var(--gold); }
+        .sig { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 1.5rem; min-height: 36px; color: #e9d5a7; margin-top: 6px; }
+        .check { display: flex; gap: 10px; align-items: flex-start; font-size: .82rem; line-height: 1.45; color: var(--dim); margin: 14px 0; cursor: pointer; }
+        .check input { margin-top: 3px; accent-color: var(--gold); width: 16px; height: 16px; flex-shrink: 0; }
+        .btn { width: 100%; border: 0; border-radius: 14px; min-height: 52px; font-weight: 800; font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: #000; text-decoration: none; }
+        .btn:disabled { opacity: .5; cursor: default; }
+        .btn.ghost { background: none; color: var(--dim); border: 1px solid var(--border); min-height: 44px; font-weight: 600; font-size: .88rem; margin-top: 10px; }
+        .note { border-radius: 14px; padding: 14px; font-size: .9rem; line-height: 1.5; display: flex; gap: 10px; align-items: flex-start; }
+        .note .material-icons { font-size: 1.3rem; }
+        .note.ok { background: rgba(62,207,142,.1); border: 1px solid rgba(62,207,142,.4); color: #b7f5d8; }
+        .note.ok .material-icons { color: var(--ok); }
+        .note.err { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.4); color: #fecaca; }
+        .note.warn { background: rgba(245,165,36,.1); border: 1px solid rgba(245,165,36,.4); color: #fde4b8; }
+        .q { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: .85rem; text-decoration: none; margin-top: 14px; }
+        .secure { text-align: center; color: var(--dim); font-size: .74rem; margin-top: 12px; }
+        .loading { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 80px 0; }
+        footer { text-align: center; color: var(--dim); font-size: .75rem; padding: 20px; }
+        footer a { color: var(--dim); }
+        @media print {
+            :root { --bg: #fff; --card: #fff; --border: #ddd; --text: #111; --dim: #555; --gold: #b7791f; }
+            header .hdr-r, .sum form, .noprint, footer { display: none !important; }
+            body, .brand { color: #111; }
+            main { display: block; padding: 0; }
+            .card { border: 0; padding: 10px 0; }
+            .sum { position: static; }
+            .intro, .block div { color: #111; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="brand" href="/"><img src="/favicon.svg" alt="">Solutions <span>Quasar</span></a>
+        <div class="hdr-r">
+            <button class="print" id="print"><span class="material-icons">picture_as_pdf</span><span id="print-t">PDF</span></button>
+            <div class="lang"><a href="#" data-lang="fr">FR</a><a href="#" data-lang="en">EN</a></div>
+        </div>
+    </header>
+    <main id="app"><div class="loading">…</div></main>
+    <footer>Solutions Quasar Inc. · <a href="/privacy.html">Confidentialité / Privacy</a> · <a href="/terms.html">Conditions / Terms</a></footer>
+    <script>
+    (() => {
+        const params = new URLSearchParams(location.search);
+        const token = params.get('q') || '';
+        const apiBase = /^(localhost|127.0.0.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
+        const app = document.getElementById('app');
+        let lang = params.get('lang');
+        let q = null;
+        const picked = new Set();
+        let declining = false, busy = false, error = '', signer = '', agree = false;
+
+        const L = (fr, en) => (lang === 'en' ? en : fr);
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const money = (n) => new Intl.NumberFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD' }).format(Number(n) || 0);
+        const day = (iso) => iso ? new Date(String(iso).length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+        const r2 = (n) => Math.round(n * 100) / 100;
+
+        function totals() {
+            const keep = q.acceptance ? new Set(q.acceptance.selected) : picked;
+            const subtotal = r2(q.items.filter(i => !i.optional || keep.has(i.index)).reduce((n, i) => n + i.total, 0));
+            const taxes = q.taxes.map(t => ({ ...t, amount: r2(subtotal * t.rate / 100) }));
+            const total = r2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
+            return { subtotal, taxes, total, deposit: r2(total * (q.depositPercent || 0) / 100) };
+        }
+
+        // "- point" lines become a list, other lines stay as text
+        function details(text) {
+            const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+            if (!lines.length) return '';
+            const bullets = lines.filter(l => /^[-•·*]\s+/.test(l));
+            if (bullets.length >= lines.length / 2) return `<ul>${lines.map(l => `<li>${esc(l.replace(/^[-•·*]\s+/, ''))}</li>`).join('')}</ul>`;
+            return `<p>${esc(lines.join('\n'))}</p>`;
+        }
+
+        function itemHtml(i) {
+            const open = q.status === 'open' && !q.expired;
+            const on = q.acceptance ? q.acceptance.selected.includes(i.index) : picked.has(i.index);
+            const priceTxt = i.qty !== 1 ? `<small>${i.qty} × ${money(i.price)}</small>` : '';
+            return `<div class="item ${i.optional ? 'opt' : ''}">
+                ${i.optional ? `<label class="switch noprint" title="${L('Ajouter cette option', 'Add this option')}"><input type="checkbox" data-opt="${i.index}" ${on ? 'checked' : ''} ${open ? '' : 'disabled'}><span></span></label>` : ''}
+                <div class="item-main">
+                    <div class="item-title">${esc(i.title)}${i.optional ? `<span class="opt-tag">${L('Option', 'Option')}</span>` : ''}</div>
+                    ${details(i.details)}
+                </div>
+                <div class="item-price"><strong>${money(i.total)}</strong>${priceTxt}</div>
+            </div>`;
+        }
+
+        function summaryHtml() {
+            const t = totals();
+            const paidBack = params.get('paid');
+            let action = '';
+            if (q.status === 'accepted') {
+                action = `<div class="note ok"><span class="material-icons">verified</span><div>${L(`Soumission acceptée par <b>${esc(q.acceptance.name)}</b> le ${day(q.acceptance.at)}. Merci de votre confiance !`, `Quote accepted by <b>${esc(q.acceptance.name)}</b> on ${day(q.acceptance.at)}. Thank you for your trust!`)}</div></div>`;
+                if (q.depositPaid || paidBack === '1') action += `<div class="note ok" style="margin-top:10px;"><span class="material-icons">payments</span><div>${L('Acompte reçu. Nous vous contactons très bientôt pour démarrer.', 'Deposit received. We will contact you very soon to get started.')}</div></div>`;
+                else if (t.deposit > 0) action += `<button class="btn" id="pay" style="margin-top:12px;"><span class="material-icons">lock</span>${L(`Payer l'acompte · ${money(q.acceptance.deposit ?? t.deposit)}`, `Pay the deposit · ${money(q.acceptance.deposit ?? t.deposit)}`)}</button>`;
+            } else if (q.status === 'declined') {
+                action = `<div class="note err"><span class="material-icons">block</span><div>${L('Vous avez refusé cette soumission. Écrivez-nous si vous souhaitez en discuter ou l\'ajuster.', 'You declined this quote. Write to us if you want to talk about it or adjust it.')}</div></div>`;
+            } else if (q.expired) {
+                action = `<div class="note warn"><span class="material-icons">schedule</span><div>${L('Cette soumission a expiré. Écrivez-nous pour la renouveler.', 'This quote has expired. Write to us to renew it.')}</div></div>`;
+            } else if (declining) {
+                action = `<form id="decline-f">
+                    <label class="f">${L('Pouvez-vous nous dire pourquoi ? (facultatif)', 'Can you tell us why? (optional)')}</label>
+                    <textarea id="reason" rows="3" placeholder="${L('Budget, délais, autre fournisseur…', 'Budget, timing, other provider…')}"></textarea>
+                    ${error ? `<div class="note err" style="margin-top:10px;">${esc(error)}</div>` : ''}
+                    <button class="btn" type="submit" style="margin-top:12px; background:#2d3139; color:#fff;" ${busy ? 'disabled' : ''}>${L('Refuser la soumission', 'Decline the quote')}</button>
+                    <button class="btn ghost" type="button" id="back">${L('Retour', 'Back')}</button>
+                </form>`;
+            } else {
+                action = `<form id="accept-f">
+                    <label class="f" for="name">${L('Votre nom complet (signature)', 'Your full name (signature)')}</label>
+                    <input type="text" id="name" autocomplete="name" value="${esc(signer)}" placeholder="${esc(q.client.name || '')}">
+                    <div class="sig" id="sig">${esc(signer)}</div>
+                    <label class="check"><input type="checkbox" id="agree" ${agree ? 'checked' : ''}><span>${L(`J'accepte cette soumission, ses conditions et les <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">conditions d'utilisation</a>.${t.deposit > 0 ? ` Un acompte de ${q.depositPercent} % est payable maintenant.` : ''}`, `I accept this quote, its conditions and the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">terms of service</a>.${t.deposit > 0 ? ` A ${q.depositPercent}% deposit is payable now.` : ''}`)}</span></label>
+                    ${error ? `<div class="note err" style="margin-bottom:10px;">${esc(error)}</div>` : ''}
+                    <button class="btn" type="submit" ${busy ? 'disabled' : ''}><span class="material-icons">${t.deposit > 0 ? 'lock' : 'check_circle'}</span>${t.deposit > 0 ? L(`Accepter et payer l'acompte`, 'Accept and pay the deposit') : L('Accepter la soumission', 'Accept the quote')}</button>
+                    <button class="btn ghost" type="button" id="decline">${L('Refuser', 'Decline')}</button>
+                </form>
+                ${t.deposit > 0 ? `<div class="secure"><span class="material-icons" style="font-size:.9rem; vertical-align:text-bottom;">verified_user</span> ${L('Paiement sécurisé par Stripe.', 'Secure payment by Stripe.')}</div>` : ''}`;
+            }
+            return `<div class="card sum">
+                <h2>${L('Récapitulatif', 'Summary')}</h2>
+                <div class="line"><span>${L('Sous-total', 'Subtotal')}</span><span>${money(t.subtotal)}</span></div>
+                ${t.taxes.map(x => `<div class="line dim"><span>${esc(x.name)} (${String(x.rate).replace('.', lang === 'en' ? '.' : ',')} %)</span><span>${money(x.amount)}</span></div>`).join('')}
+                <div class="total"><span>${L('Total', 'Total')}</span><strong>${money(t.total)}</strong></div>
+                ${t.deposit > 0 && q.status !== 'declined' ? `<div class="deposit"><span>${L(`Acompte (${q.depositPercent} %) à l'acceptation`, `Deposit (${q.depositPercent}%) on acceptance`)}</span><strong>${money(t.deposit)}</strong></div>` : ''}
+                ${q.items.some(i => i.optional) && q.status === 'open' ? `<div class="dim" style="font-size:.78rem; margin-top:8px;">${L('Activez les options qui vous intéressent : le total se met à jour.', 'Turn on the options you want: the total updates.')}</div>` : ''}
+                <div style="margin-top:16px;">${action}</div>
+                <a class="q noprint" href="mailto:${esc(q.company.email)}?subject=${encodeURIComponent(`${L('Question sur la soumission', 'Question about quote')} ${q.number}`)}"><span class="material-icons" style="font-size:1.1rem;">help_outline</span>${L('Une question ? Écrivez-nous', 'A question? Write to us')}</a>
+            </div>`;
+        }
+
+        function render() {
+            const s = q.scope || {};
+            const blocks = [[L('Ce qui est inclus', 'What is included'), s.included], [L('Non inclus', 'Not included'), s.excluded], [L('Hypothèses', 'Assumptions'), s.assumptions]].filter(([, v]) => v && v.trim());
+            const main = q.items.filter(i => !i.optional), opts = q.items.filter(i => i.optional);
+            app.innerHTML = `
+                <div class="stack">
+                    <div class="card">
+                        <div class="eyebrow">${L('Soumission', 'Quote')} ${esc(q.number)}</div>
+                        <h1>${esc(q.client.company || q.client.name || '')}</h1>
+                        <div class="meta">
+                            ${q.date ? `<span>${L('Date', 'Date')} : ${day(q.date)}</span>` : ''}
+                            ${q.validUntil ? `<span>${L('Valide jusqu\'au', 'Valid until')} : ${day(q.validUntil)}</span>` : ''}
+                            <span>${esc(q.company.name)}</span>
+                        </div>
+                        ${q.intro ? `<div class="intro" style="margin-top:16px;">${esc(q.intro)}</div>` : ''}
+                    </div>
+                    <div class="card">
+                        <h2>${L('Ce que nous proposons', 'What we propose')}</h2>
+                        ${main.map(itemHtml).join('')}
+                    </div>
+                    ${opts.length ? `<div class="card"><h2>${L('Options', 'Options')}</h2>${opts.map(itemHtml).join('')}</div>` : ''}
+                    ${blocks.length ? `<div class="card"><div class="cols">${blocks.map(([h, v]) => `<div class="block"><h3>${h}</h3><div>${esc(v)}</div></div>`).join('')}</div></div>` : ''}
+                    ${q.timeline ? `<div class="card block"><h3>${L('Échéancier', 'Timeline')}</h3><div>${esc(q.timeline)}</div></div>` : ''}
+                    ${q.notes ? `<div class="card block"><h3>${L('Conditions', 'Conditions')}</h3><div>${esc(q.notes)}</div></div>` : ''}
+                    <div class="dim" style="font-size:.75rem; line-height:1.6;">${esc(q.company.name)} · ${esc(q.company.address)} · ${esc(q.company.email)}${q.taxes.filter(t => t.number).map(t => ` · ${esc(t.name)} ${esc(t.number)}`).join('')}</div>
+                </div>
+                ${summaryHtml()}`;
+            bind();
+        }
+
+        function bind() {
+            app.querySelectorAll('[data-opt]').forEach(i => i.addEventListener('change', () => { i.checked ? picked.add(+i.dataset.opt) : picked.delete(+i.dataset.opt); render(); }));
+            const name = app.querySelector('#name');
+            if (name) name.addEventListener('input', () => { signer = name.value; app.querySelector('#sig').textContent = signer; });
+            const ag = app.querySelector('#agree');
+            if (ag) ag.addEventListener('change', () => { agree = ag.checked; });
+            app.querySelector('#decline')?.addEventListener('click', () => { declining = true; error = ''; render(); });
+            app.querySelector('#back')?.addEventListener('click', () => { declining = false; error = ''; render(); });
+            app.querySelector('#accept-f')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                error = '';
+                if (signer.trim().length < 2) { error = L('Écrivez votre nom complet pour signer.', 'Type your full name to sign.'); return render(); }
+                if (!agree) { error = L('Cochez la case pour confirmer votre acceptation.', 'Check the box to confirm your acceptance.'); return render(); }
+                busy = true; render();
+                try {
+                    const r = await call(`/accept`, { name: signer.trim(), selected: [...picked], acceptTerms: true });
+                    if (r.depositUrl) { location.href = r.depositUrl; return; }
+                    q = r.view;
+                } catch (err) { error = err.message; }
+                busy = false; render();
+            });
+            app.querySelector('#decline-f')?.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                busy = true; render();
+                try { await call(`/decline`, { reason: (app.querySelector('#reason')?.value || '').trim() }); await load(false); }
+                catch (err) { error = err.message; }
+                busy = false; declining = false; render();
+            });
+            app.querySelector('#pay')?.addEventListener('click', async (e) => {
+                e.currentTarget.disabled = true;
+                try { const r = await call(`/deposit`, {}); location.href = r.depositUrl; }
+                catch (err) { error = err.message; render(); }
+            });
+        }
+
+        async function call(path, body) {
+            const res = await fetch(`${apiBase}/api/quotes/public/${encodeURIComponent(token)}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
+            return data;
+        }
+
+        async function load(track = true) {
+            const preview = params.get('preview') === '1' || !track;
+            const res = await fetch(`${apiBase}/api/quotes/public/${encodeURIComponent(token)}${preview ? '?preview=1' : ''}`);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
+            q = data.quote;
+        }
+
+        function setLang() {
+            document.documentElement.lang = lang;
+            document.title = `${L('Soumission', 'Quote')} ${q?.number || ''} | Solutions Quasar`;
+            document.getElementById('print-t').textContent = L('Télécharger', 'Download');
+            document.querySelectorAll('[data-lang]').forEach(a => a.classList.toggle('on', a.dataset.lang === lang));
+        }
+        document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); lang = a.dataset.lang; setLang(); if (q) render(); }));
+        document.getElementById('print').addEventListener('click', () => window.print());
+
+        (async () => {
+            try {
+                await load();
+                lang = lang === 'en' || lang === 'fr' ? lang : q.lang;
+                setLang();
+                render();
+            } catch (e) {
+                lang = lang || ((navigator.language || 'fr').startsWith('en') ? 'en' : 'fr');
+                setLang();
+                app.innerHTML = `<div class="loading"><span class="material-icons" style="font-size:2.5rem;">description</span><br><br>${L('Soumission introuvable. Vérifiez le lien reçu par courriel.', 'Quote not found. Check the link in your email.')}</div>`;
+            }
+        })();
+    })();
+    </script>
+</body>
+</html>

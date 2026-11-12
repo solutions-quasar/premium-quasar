@@ -35,6 +35,7 @@ exports.sequenceWorker = onSchedule({
     await messagingPlatform.syncAllEmailChannels().catch(err => console.error("[Cron MP Gmail Error]", err.message));
     // Appointment reminders of client projects (SMS, email or WhatsApp)
     await require("./reminders").processDue().catch(err => console.error("[Cron Reminders Error]", err.message));
+    await require("./quotes").processFollowups().catch(err => console.error("[Cron Quote Follow-ups Error]", err.message));
 });
 
 // Daily check of client channels (Messenger, Instagram, WhatsApp, Gmail): tells the client and the team
