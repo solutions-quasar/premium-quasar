@@ -371,6 +371,7 @@ export function renderChannelConnect(container, opts) {
                 <li><span>${L('Connectez-vous avec le compte Facebook qui gère votre entreprise.', 'Sign in with the Facebook account that manages your business.')}</span></li>
                 <li><span>${L('Choisissez votre portefeuille d\'entreprise (ou créez-en un), puis votre compte WhatsApp Business, ou laissez Meta en créer un.', 'Pick your business portfolio (or create one), then your WhatsApp Business account, or let Meta create one.')}</span></li>
                 <li><span>${L('Entrez le numéro de téléphone de l\'entreprise et le code reçu par texto ou par appel. Ce numéro ne doit pas être utilisé dans l\'app WhatsApp.', 'Enter the business phone number and the code you get by text or call. This number must not be in use in the WhatsApp app.')}</span></li>
+                <li><span>${L('Sur le dernier écran, deux cases « Améliorez votre expérience » sont déjà cochées. Elles servent seulement à la publicité de Meta et ne changent rien à votre portail : vous pouvez les décocher, sauf si vous faites des publicités « clic vers WhatsApp ».', 'On the last screen, two "Improve your experience" boxes are already checked. They are only for Meta\'s advertising and change nothing in your portal: you can uncheck them, unless you run "click to WhatsApp" ads.')}</span></li>
             </ol>
             <div class="mpc-wa-key">
                 <strong>${L('Important : à la fin, cliquez sur le bouton bleu de Meta', 'Important: at the end, click Meta\'s blue button')}</strong><br>
