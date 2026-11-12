@@ -7,8 +7,68 @@ const FROM_EMAIL = process.env.EMAIL_FROM && !process.env.EMAIL_FROM.includes('r
     ? process.env.EMAIL_FROM
     : 'info@solutionsquasar.ca';
 
+const escText = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
 /**
- * Sends a premium luxury dark-themed email notification to the administrator
+ * Minimal, mobile-first layout: one column, light card, short label, title, plain text,
+ * details stacked (label above value), one full-width button. Reads well in Gmail, Apple Mail
+ * and Outlook, light or dark mode. `title` and detail values may contain simple HTML (already
+ * escaped by callers); `snippet` is plain text (escaped here, line breaks kept).
+ */
+function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl, ctaText }) {
+    const text = String(snippet || '').trim().replace(/^[ \t]+/gm, '');
+    const preheader = escText(text.replace(/\s+/g, ' ').slice(0, 110));
+    const snippetHtml = text
+        ? `<p style="margin:0 0 20px; font-size:16px; line-height:1.6; color:#3f3f46;">${escText(text).replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>')}</p>`
+        : '';
+    const detailsHtml = details.length ? `
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 24px; border-top:1px solid #ececec;">
+            ${details.map(d => `<tr><td style="padding:12px 0; border-bottom:1px solid #ececec;">
+                <div style="font-size:12px; color:#8a8a93; margin-bottom:3px;">${d.label}</div>
+                <div style="font-size:15px; color:#18181b; font-weight:600; line-height:1.4; word-break:break-word;">${d.value}</div>
+            </td></tr>`).join('')}
+        </table>` : '';
+    const button = ctaUrl ? `
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td align="center">
+            <a href="${ctaUrl}" target="_blank" style="display:block; max-width:320px; background:#18181b; color:#ffffff; font-size:15px; font-weight:600; text-decoration:none; padding:14px 20px; border-radius:10px; text-align:center;">${ctaText}</a>
+        </td></tr></table>` : '';
+
+    return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${escText(String(title).replace(/<[^>]+>/g, ''))}</title>
+</head>
+<body style="margin:0; padding:0; background:#f4f4f5; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-text-size-adjust:100%;">
+<div style="display:none; max-height:0; overflow:hidden; opacity:0;">${preheader}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#f4f4f5;"><tr><td align="center" style="padding:24px 12px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:520px;">
+        <tr><td style="padding:0 4px 14px; font-size:13px; font-weight:700; letter-spacing:.4px; color:#18181b;">
+            <span style="color:#c99a2e;">✦</span> Solutions Quasar
+        </td></tr>
+        <tr><td style="background:#ffffff; border-radius:14px; padding:28px 24px; border:1px solid #e7e7ea;">
+            <div style="font-size:12px; font-weight:600; color:#71717a; margin-bottom:10px;">
+                <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${badgeColor}; margin-right:6px; vertical-align:middle;"></span>${escText(badgeText)}
+            </div>
+            <h1 style="margin:0 0 14px; font-size:22px; line-height:1.3; font-weight:700; color:#18181b;">${title}</h1>
+            ${snippetHtml}
+            ${detailsHtml}
+            ${button}
+        </td></tr>
+        <tr><td style="padding:16px 4px 0; text-align:center; font-size:12px; line-height:1.5; color:#a1a1aa;">
+            Solutions Quasar · <a href="https://solutionsquasar.ca" style="color:#a1a1aa; text-decoration:underline;">solutionsquasar.ca</a>
+        </td></tr>
+    </table>
+</td></tr></table>
+</body>
+</html>`;
+}
+
+/**
+ * Sends a notification email (team alerts and client notifications share this layout).
  */
 async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://quasar-erp-b26d5.web.app/#sms', ctaText = "Ouvrir l'ERP" }) {
     if (!resend) {
@@ -17,76 +77,7 @@ async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Qua
     }
 
     const recipient = to || 'benjamin@solutionsquasar.ca';
-
-    const detailsHtml = details.map(d => `
-        <tr style="border-bottom: 1px solid rgba(255,255,255,0.06);">
-            <td style="padding: 10px 0; color: #94A3B8; font-size: 13px; width: 35%; font-weight: 500;">${d.label}</td>
-            <td style="padding: 10px 0; color: #F8FAFC; font-size: 14px; font-weight: 600;">${d.value}</td>
-        </tr>
-    `).join('');
-
-    const snippetHtml = snippet ? `
-        <div style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid ${badgeColor}; border-radius: 8px; padding: 14px 16px; margin: 18px 0; font-family: monospace; font-size: 13px; color: #E2E8F0; line-height: 1.5; white-space: pre-wrap;">
-            ${snippet}
-        </div>
-    ` : '';
-
-    const htmlBody = `
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    </head>
-    <body style="margin: 0; padding: 0; background-color: #090B0F; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #F8FAFC;">
-        <center style="width: 100%; padding: 40px 10px;">
-            <table cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 580px; background-color: #12151B; border: 1px solid rgba(255,255,255,0.08); border-top: 3px solid #DFAB3A; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-                <!-- Header -->
-                <tr>
-                    <td style="padding: 28px 32px 20px 32px; border-bottom: 1px solid rgba(255,255,255,0.05); display: flex; justify-content: space-between; align-items: center;">
-                        <div>
-                            <div style="font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #DFAB3A;">✦ SOLUTIONS QUASAR INC.</div>
-                            <div style="font-size: 18px; font-weight: 700; color: #FFFFFF; margin-top: 4px;">Système d'Alertes IA</div>
-                        </div>
-                        <span style="background: rgba(223,171,58,0.12); border: 1px solid rgba(223,171,58,0.3); color: #DFAB3A; font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 6px; text-transform: uppercase;">
-                            ${badgeText}
-                        </span>
-                    </td>
-                </tr>
-
-                <!-- Content -->
-                <tr>
-                    <td style="padding: 30px 32px;">
-                        <h2 style="margin: 0 0 12px 0; font-size: 18px; font-weight: 700; color: #F8FAFC; line-height: 1.4;">
-                            ${title}
-                        </h2>
-
-                        ${snippetHtml}
-
-                        <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-top: 14px; margin-bottom: 24px;">
-                            ${detailsHtml}
-                        </table>
-
-                        <!-- CTA Button -->
-                        <div style="text-align: center; margin-top: 28px;">
-                            <a href="${ctaUrl}" target="_blank" style="background: #DFAB3A; color: #090B0F; font-weight: 700; font-size: 14px; text-decoration: none; padding: 12px 28px; border-radius: 8px; display: inline-block; box-shadow: 0 4px 14px rgba(223,171,58,0.35);">
-                                ${ctaText} →
-                            </a>
-                        </div>
-                    </td>
-                </tr>
-
-                <!-- Footer -->
-                <tr>
-                    <td style="padding: 16px 32px; background-color: #0D1016; border-top: 1px solid rgba(255,255,255,0.05); text-align: center; font-size: 11px; color: #64748B;">
-                        Notification directe expédiée par Solutions Quasar Inc. • <a href="https://quasar-erp-b26d5.web.app" style="color: #94A3B8; text-decoration: none;">Accès ERP</a>
-                    </td>
-                </tr>
-            </table>
-        </center>
-    </body>
-    </html>
-    `;
+    const htmlBody = renderAlertHtml({ title, badgeText, badgeColor, details, snippet, ctaUrl, ctaText });
 
     try {
         const result = await resend.emails.send({
@@ -105,5 +96,6 @@ async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Qua
 
 module.exports = {
     sendAdminAlertEmail,
+    renderAlertHtml,
     FROM_EMAIL
 };
