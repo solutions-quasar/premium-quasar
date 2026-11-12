@@ -40,6 +40,13 @@ service cloud.firestore {
       allow read: if isStaff() || (isClient() && request.auth.token.projectId == projectId);
       allow write: if isStaff();
     }
+    // Client portal feed (written by the server): the project's client reads it and may only mark items read
+    match /ai_projects/{projectId}/portal_events/{eventId} {
+      allow read: if isStaff() || (isClient() && request.auth.token.projectId == projectId);
+      allow update: if (isStaff() || (isClient() && request.auth.token.projectId == projectId))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isStaff();
+    }
     match /ai_invitations/{token} {
       allow read, write: if isStaff();
     }

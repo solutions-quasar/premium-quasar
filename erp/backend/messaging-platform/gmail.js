@@ -233,4 +233,10 @@ async function sendEmail({ channel, to, text, conv = {} }) {
     return data.id;
 }
 
-module.exports = { getAuthUrl, handleCallback, syncChannel, sendEmail, redirectUri };
+/** Health check: the stored Gmail access still works (throws otherwise). */
+async function checkAccess(channel) {
+    const { data } = await gmailFor(channel).users.getProfile({ userId: 'me' });
+    return data.emailAddress;
+}
+
+module.exports = { getAuthUrl, handleCallback, syncChannel, sendEmail, redirectUri, checkAccess };

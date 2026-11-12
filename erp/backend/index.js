@@ -34,3 +34,14 @@ exports.sequenceWorker = onSchedule({
     // Client Messaging Platform: Gmail channels of client projects (separate from the Quasar Gmail inbox above)
     await messagingPlatform.syncAllEmailChannels().catch(err => console.error("[Cron MP Gmail Error]", err.message));
 });
+
+// Daily check of client channels (Messenger, Instagram, WhatsApp, Gmail): tells the client and the team
+// when an access stops working, and again when it works again
+exports.channelHealth = onSchedule({
+    schedule: "every day 07:00",
+    timeZone: "America/Toronto",
+    timeoutSeconds: 300,
+    memory: "512MiB"
+}, async () => {
+    await require("./messaging-platform/health").checkAllChannels().catch(err => console.error("[Cron Channel Health Error]", err.message));
+});

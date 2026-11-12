@@ -186,10 +186,26 @@ export async function initAiAgents() {
                             window.openAgentModal(agentJson);
                         }
                     }
+                    // #ai-agents?projectId=…&tab=messaging&conv=… reopens the same tab (and conversation)
+                    const urlTab = params.get('tab');
+                    if (!gmailResult && urlTab && urlTab !== 'agents' && PROJECT_TABS()[urlTab]) {
+                        pendingConvId = params.get('conv') || null;
+                        window.showProjectTab(urlTab);
+                    }
                 }
             }
         } catch (e) { console.error("[DeepLink] Error:", e); }
     }
+}
+
+// Address of the open project, tab and conversation (refresh and shared links land on the same screen)
+let pendingConvId = null;
+function setProjectUrl({ tab = null, conv = null } = {}) {
+    if (!activeProjectId || !window.history.replaceState) return;
+    const q = new URLSearchParams({ projectId: activeProjectId });
+    if (tab && tab !== 'agents') q.set('tab', tab);
+    if (conv) q.set('conv', conv);
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#ai-agents?${q}`);
 }
 
 // --- PROJECT LOGIC ---
@@ -296,7 +312,7 @@ window.selectProject = async (id, json) => {
 // Final prompt of an agent on the client Messaging Platform (platform rules + agent + tools + channel)
 window.agent_showPromptPreview = async (agentId) => {
     if (!activeProjectId || !agentId) return;
-    const { showPromptPreview } = await import('./mp_inbox.js?v=20261111');
+    const { showPromptPreview } = await import('./mp_inbox.js?v=20261112');
     showPromptPreview({ apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, channel: 'sms' });
 };
 
@@ -312,7 +328,7 @@ window.agent_openPromptGenerator = async (agentId) => {
     }
     if (!initialBrief.businessName && currentProject?.clientName) initialBrief.businessName = currentProject.name || '';
     if (!initialBrief.agentName) initialBrief.agentName = document.getElementById('ag-name')?.value || '';
-    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261111');
+    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261112');
     openPromptGenerator({
         apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, initialBrief,
         onUse: (text) => {
@@ -337,6 +353,7 @@ window.showProjectTab = async (tab, subTab = null) => {
     if (!activeProjectId) return;
     if (!PROJECT_TABS()[tab]) tab = 'agents';
     currentProjectTab = tab;
+    setProjectUrl({ tab, conv: tab === 'messaging' ? pendingConvId : null });
     Object.keys(PROJECT_TABS()).forEach(t => {
         const b = document.getElementById(`ai-tab-${t}`);
         if (b) {
@@ -380,8 +397,14 @@ window.showProjectTab = async (tab, subTab = null) => {
         if (projectId !== activeProjectId || currentProjectTab !== 'messaging') return; // changed while loading
         const agents = snap.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
         contentEl.innerHTML = tabIntro('messaging') + '<div id="aia-mp" style="height:calc(100% - 60px); min-height:520px;"></div>';
-        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261111');
-        renderProjectMessaging(contentEl.querySelector('#aia-mp'), { projectId, apiBase: API_BASE, getToken: getAuthToken, agents, isStaff: true, initialTab: subTab || 'inbox', realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } } });
+        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261112');
+        const initialConvId = pendingConvId;
+        pendingConvId = null;
+        renderProjectMessaging(contentEl.querySelector('#aia-mp'), {
+            projectId, apiBase: API_BASE, getToken: getAuthToken, agents, isStaff: true, initialTab: subTab || 'inbox', initialConvId,
+            realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } },
+            onConversation: (conv) => { if (activeProjectId === projectId && currentProjectTab === 'messaging') setProjectUrl({ tab: 'messaging', conv }); }
+        });
     } catch (e) {
         console.error('[Messaging] Load error:', e);
         contentEl.innerHTML = `<div class="text-danger">${mpL('Impossible de charger la messagerie', 'Could not load messaging')} : ${e.message}</div>`;

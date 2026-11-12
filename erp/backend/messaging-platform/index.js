@@ -21,6 +21,8 @@ const { db } = require('../firebase-admin');
 const gmail = require('./gmail');
 const connect = require('./connect');
 const embed = require('./embed');
+const events = require('../portal-events');
+const webPush = require('../web-push');
 
 // Local dev uses http://localhost:<port>; production uses the public hosting URL
 function serverUrlFor(req) {
@@ -381,7 +383,9 @@ function createRouter({ verifyToken }) {
 
     router.delete('/projects/:projectId/channels/:channelId', staff, async (req, res) => {
         try {
+            const gone = await core.getChannelById(req.params.channelId);
             await core.deleteChannel(req.params.projectId, req.params.channelId);
+            if (gone) events.channelDisconnected(req.params.projectId, { type: gone.type, label: gone.label || gone.externalId }).catch(() => { });
             res.json({ success: true });
         } catch (e) {
             res.status(400).json({ success: false, error: e.message });
@@ -479,6 +483,7 @@ function createRouter({ verifyToken }) {
                 pageIds: Array.isArray(pageIds) ? pageIds.map(String) : [],
                 instagramIds: Array.isArray(instagramIds) ? instagramIds.map(String) : []
             });
+            for (const r of results.filter(x => x.ok)) events.channelConnected(req.params.projectId, { type: r.type, label: r.name }).catch(() => { });
             res.json({ success: true, results });
         } catch (e) {
             res.status(400).json({ success: false, error: e.message });
@@ -488,7 +493,9 @@ function createRouter({ verifyToken }) {
     router.post('/projects/:projectId/connect/whatsapp', auth, async (req, res) => {
         try {
             const { code, wabaId, phoneNumberId } = req.body || {};
-            res.json({ success: true, ...(await connect.connectWhatsApp({ projectId: req.params.projectId, code, wabaId, phoneNumberId })) });
+            const result = await connect.connectWhatsApp({ projectId: req.params.projectId, code, wabaId, phoneNumberId });
+            events.channelConnected(req.params.projectId, { type: 'whatsapp', label: result.channel?.label || null }).catch(() => { });
+            res.json({ success: true, ...result });
         } catch (e) {
             res.status(400).json({ success: false, error: e.message });
         }
@@ -526,7 +533,9 @@ function createRouter({ verifyToken }) {
 
     router.delete('/projects/:projectId/connect/channels/:channelId', auth, async (req, res) => {
         try {
+            const gone = await core.getChannelById(req.params.channelId);
             await core.deleteChannel(req.params.projectId, req.params.channelId);
+            if (gone) events.channelDisconnected(req.params.projectId, { type: gone.type, label: gone.label || gone.externalId }).catch(() => { });
             res.json({ success: true });
         } catch (e) {
             res.status(400).json({ success: false, error: e.message });
@@ -545,11 +554,31 @@ function createRouter({ verifyToken }) {
             if (req.query.error) throw new Error(`Google : ${req.query.error}`);
             const r = await gmail.handleCallback({ code: req.query.code, state: req.query.state, serverUrl: serverUrlFor(req) });
             returnTo = r.returnTo;
+            await events.channelConnected(r.projectId, { type: 'email', label: r.email }).catch(() => { });
             res.redirect(back(returnTo, `gmail=connected&email=${encodeURIComponent(r.email)}`));
         } catch (e) {
             console.error('[MP Gmail] Callback error:', e.message);
             res.redirect(back(returnTo, `gmail=error&message=${encodeURIComponent(e.message)}`));
         }
+    });
+
+    // ----- Portal: browser notifications and preferences -----
+    router.get('/push-key', (req, res) => res.json({ success: true, publicKey: webPush.publicKey() }));
+    router.post('/projects/:projectId/push', auth, async (req, res) => {
+        try { await webPush.subscribe(req.params.projectId, req.body?.subscription, req.user); res.json({ success: true }); }
+        catch (e) { res.status(400).json({ success: false, error: e.message }); }
+    });
+    router.delete('/projects/:projectId/push', auth, async (req, res) => {
+        await webPush.unsubscribe(req.params.projectId, req.body?.endpoint);
+        res.json({ success: true });
+    });
+    // Language of the client's emails and notifications (the portal sends the one it displays)
+    router.post('/projects/:projectId/portal/prefs', auth, async (req, res) => {
+        try {
+            const lang = req.body?.lang === 'en' ? 'en' : 'fr';
+            await db.collection('ai_projects').doc(req.params.projectId).set({ portalLang: lang }, { merge: true });
+            res.json({ success: true, lang });
+        } catch (e) { res.status(500).json({ success: false, error: e.message }); }
     });
 
     // ----- Platform rules (layer 1, shared by all client agents) -----

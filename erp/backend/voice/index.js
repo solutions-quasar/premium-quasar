@@ -193,6 +193,7 @@ async function clientBook(projectId, args = {}) {
         details: [{ label: 'Caller', value: name }, { label: 'Phone', value: phone || '-' }, { label: 'When', value: slotLabel(start, s.timeZone) }],
         snippet: args.notes || ''
     });
+    require('../portal-events').appointmentBooked(projectId, { name, when: slotLabel(start, s.timeZone) }).catch(() => { });
     return { success: true, message: `Appointment booked for ${slotLabel(start, s.timeZone)}.` };
 }
 
@@ -212,6 +213,7 @@ async function clientCallNote(projectId, args = {}) {
             role: 'user', author: 'user', content: lines, messageId: `note_${args.callId || Date.now()}_${Date.now()}`, timestamp: nowIso()
         }, { projectId, channel: 'voice', channelId: null, contactId: args.phoneNumber || args.callerPhone || 'Hidden number', contactName: args.callerName || undefined, unread: true, lastCustomerMessageAt: nowIso() });
     } catch (e) { console.warn('[Voice] Message not saved in inbox:', e.message); }
+    require('../portal-events').voiceMessage(projectId, { caller }).catch(() => { });
     const sent = await notifyClient(projectId, {
         subject: `Phone message from ${caller}`,
         title: `Message from ${caller}`,

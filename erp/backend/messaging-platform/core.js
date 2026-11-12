@@ -304,6 +304,15 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
         ...(snap.exists ? {} : { createdAt: nowIso(), aiEnabled: !optOut })
     });
     console.log(`[MP] ${channel.type} message recorded for project ${projectId} (${convId})`);
+    // Browser notification on the client's devices (one per conversation, replaced by the next message)
+    if (!dryRun && isRealText) {
+        require('../web-push').sendToProject(projectId, {
+            title: name || existing.contactName || String(contactId),
+            body: String(text).slice(0, 160),
+            url: `https://solutionsquasar.ca/portal#messages/${encodeURIComponent(convId)}`,
+            tag: convId
+        }).catch(() => { });
+    }
 
     // AI reply gates
     if (!isRealText || optOut) return { recorded: true, replied: false };

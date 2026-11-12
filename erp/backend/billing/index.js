@@ -820,6 +820,7 @@ async function applySubscriptionEvent(projectId) {
             snippet: todo.length ? '' : 'Tout est en place : rien à faire.',
             ctaUrl: ERP_PROJECT_URL(projectId), ctaText: 'Ouvrir le projet'
         }).catch(e => console.warn('[Billing] Activation email failed:', e.message));
+        await require('../portal-events').subscriptionStarted(projectId).catch(() => { });
         return { transition: 'started', todo };
     }
     if (!isOn && wasOn) {
@@ -834,6 +835,7 @@ async function applySubscriptionEvent(projectId) {
             ],
             ctaUrl: ERP_PROJECT_URL(projectId), ctaText: 'Ouvrir le projet'
         }).catch(e => console.warn('[Billing] Pause email failed:', e.message));
+        await require('../portal-events').subscriptionStopped(projectId, { status: billing.status }).catch(() => { });
         return { transition: 'stopped' };
     }
     return { transition: null, status: billing.status };

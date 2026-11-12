@@ -1165,6 +1165,7 @@ app.post('/api/stripe-webhook', express.raw({ type: 'application/json' }), async
             if (!projectId && subId) projectId = (await stripe.subscriptions.retrieve(subId)).metadata?.projectId || null;
             if (projectId) {
                 const result = await require('./billing').applySubscriptionEvent(projectId);
+                if (event.type === 'invoice.payment_failed') await require('./portal-events').paymentFailed(projectId).catch(() => { });
                 console.log(`[Stripe webhook] ${event.type} -> project ${projectId}: ${JSON.stringify(result)}`);
             }
         } catch (e) {

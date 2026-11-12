@@ -406,7 +406,7 @@ const STYLES = `
  */
 export function renderProjectMessaging(container, opts) {
     const state = {
-        ...opts, tab: opts.initialTab || 'inbox', conversations: [], channels: [], activeConvId: null, poll: null,
+        ...opts, tab: opts.initialTab || 'inbox', conversations: [], channels: [], activeConvId: opts.initialConvId || null, poll: null,
         filter: 'all', wizard: null // { step: 'type'|'form'|'done', type, editing, saved }
     };
 
@@ -1084,6 +1084,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     }
 
     async function openConversation(convId, silent = false) {
+        if (!silent && state.activeConvId !== convId) state.onConversation?.(convId);
         state.activeConvId = convId;
         if (state.rtList && state.rtConvId !== convId) watchActiveConversation();
         const thread = container.querySelector('#mp-thread');
@@ -1094,7 +1095,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         } catch (e) {
             // The conversation was deleted meanwhile: go back to the empty state instead of a stuck error
             if (/introuvable|not found|404/i.test(e.message)) {
-                if (state.activeConvId === convId) state.activeConvId = null;
+                if (state.activeConvId === convId) { state.activeConvId = null; state.onConversation?.(null); }
                 thread.innerHTML = emptyThread();
                 container.querySelector('.mp-inbox')?.classList.remove('has-thread');
                 return;
@@ -1195,6 +1196,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         container.querySelector('.mp-inbox')?.classList.add('has-thread');
         const closeThread = () => {
             state.activeConvId = null;
+            state.onConversation?.(null);
             container.querySelector('.mp-inbox')?.classList.remove('has-thread');
             thread.innerHTML = emptyThread();
             renderConvList();
@@ -1676,9 +1678,18 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     const onLang = () => {
         window.removeEventListener('languageChanged', onLang);
         clearInterval(state.poll);
+        stopRealtime();
         if (document.body.contains(container) && container.querySelector('#mp-root')) {
-            renderProjectMessaging(container, { ...opts, initialTab: state.tab });
+            renderProjectMessaging(container, { ...opts, initialTab: state.tab, initialConvId: state.activeConvId });
         }
     };
     window.addEventListener('languageChanged', onLang);
+    // Controller for the host page (deep links: open a conversation from the address bar or a notification)
+    return {
+        open(convId) {
+            if (!convId) return;
+            if (state.tab !== 'inbox') { state.activeConvId = convId; state.tab = 'inbox'; render(); }
+            else openConversation(convId);
+        }
+    };
 }
