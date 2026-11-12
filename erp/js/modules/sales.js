@@ -462,7 +462,18 @@ async function loadSalesList() {
                     
                     <div style="text-align:right;">
                         <div class="text-gold" style="font-weight:bold; font-size:1.1rem; margin-bottom:4px;">${total}</div>
-                        <span class="badge-status status-${data.status.toLowerCase()}">${data.status}</span>
+                        ${currentTab === 'quotes' ? (() => {
+                            // Where the quote stands, from the online page tracking
+                            const [cls, label] = data.declined ? ['rejected', QL('Refusée', 'Declined')]
+                                : data.depositPaidAt ? ['paid', QL('Acompte payé', 'Deposit paid')]
+                                : data.acceptance || data.status === 'Accepted' ? ['accepted', QL('Acceptée', 'Accepted')]
+                                : data.views?.count ? ['sent', QL(`Ouverte ${data.views.count}×`, `Opened ${data.views.count}×`)]
+                                : data.sentAt || data.status === 'Sent' ? ['sent', QL('Envoyée', 'Sent')]
+                                : data.status === 'Rejected' ? ['rejected', QL('Refusée', 'Declined')]
+                                : data.status === 'Paid' ? ['paid', QL('Payée', 'Paid')]
+                                : ['draft', QL('Brouillon', 'Draft')];
+                            return `<span class="badge-status status-${cls}">${label}</span>`;
+                        })() : `<span class="badge-status status-${String(data.status || 'Draft').toLowerCase()}">${data.status || 'Draft'}</span>`}
                     </div>
                 </div>
             `;
@@ -607,6 +618,24 @@ window.applySnippet = (index, key) => {
 
 
 window.openSalesEditor = (data) => {
+    // Quotes: the new editor (document view + AI assistant + online sending). Invoices keep the editor below.
+    if (currentTab === 'quotes') {
+        let host = document.getElementById('global-sales-modal-host');
+        if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
+        const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
+        import('./quote_editor.js?v=20261112a').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+            host,
+            onClose: () => { host.innerHTML = ''; loadSalesList(); },
+            onOpenInvoice: async (inv) => {
+                host.innerHTML = '';
+                window.switchSalesTab('invoices');
+                let data = inv;
+                if (!inv.number) { const snap = await getDoc(doc(db, 'invoices', inv.id)); if (!snap.exists()) return; data = { ...snap.data(), id: inv.id }; }
+                window.openSalesEditor(encodeURIComponent(JSON.stringify(data)).replace(/'/g, "%27"));
+            }
+        }));
+        return;
+    }
     let item = {};
     const isNew = data === 'new';
 

@@ -10,7 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 const STYLES = `
-.qa { width:min(460px, 100vw); flex-shrink:0; height:100vh; display:flex; flex-direction:column; background:var(--bg-card, #121418); border-left:1px solid var(--border, #2d3139); }
+.qa { width:min(440px, 100vw); flex-shrink:0; height:100%; min-height:0; display:flex; flex-direction:column; background:var(--bg-card, #121418); border-left:1px solid var(--border, #2d3139); }
 .qa-head { padding:14px 16px 0; border-bottom:1px solid var(--border, #2d3139); }
 .qa-title { display:flex; align-items:center; gap:10px; }
 .qa-title .material-icons { color:var(--gold, #dfa53a); }
@@ -170,7 +170,7 @@ export function openQuoteAssistant(o) {
         input.addEventListener('input', grow);
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(input.value); } });
         el.querySelector('.qa-send').addEventListener('click', () => send(input.value));
-        el.querySelector('[data-close]').addEventListener('click', closeQuoteAssistant);
+        el.querySelector('[data-close]').addEventListener('click', () => { closeQuoteAssistant(); o.onClose?.(); });
         el.querySelector('[data-new]')?.addEventListener('click', () => { if (busy) return; st.aiChat = []; st.ai = {}; o.state.aiChat = st.aiChat; o.state.ai = st.ai; render(); });
         el.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; render(); }));
         el.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { tab = b.dataset.goto; render(); }));
@@ -210,6 +210,7 @@ export function openQuoteAssistant(o) {
         o.state.aiChat = st.aiChat; o.state.ai = st.ai;
         busy = false; status = '';
         render();
+        o.onChange?.(); // the chat and analysis are saved with the quote
     }
 
     render();
