@@ -368,10 +368,13 @@ window.showProjectTab = async (tab, subTab = null) => {
         return renderSettingsTab(contentEl.querySelector('#aia-settings'));
     }
     if (tab === 'voice') {
-        contentEl.innerHTML = tabIntro('voice') + '<div id="vc-project"></div>';
+        contentEl.innerHTML = tabIntro('voice') + '<div id="vc-project"></div><div id="rm-project" style="margin-top:16px;"></div>';
         try {
             const { renderVoice } = await import('./voice_ui.js?v=20261111');
             renderVoice(contentEl.querySelector('#vc-project'), { projectId: activeProjectId, apiBase: API_BASE, getToken: getAuthToken, isStaff: true });
+            // Appointment reminders (SMS, email, WhatsApp) for the appointments the assistant books
+            const { renderReminders } = await import('./reminders_ui.js?v=20261112');
+            renderReminders(contentEl.querySelector('#rm-project'), { projectId: activeProjectId, apiBase: API_BASE, getToken: getAuthToken, isStaff: true });
         } catch (e) {
             contentEl.innerHTML = `<div class="text-danger">${e.message}</div>`;
         }

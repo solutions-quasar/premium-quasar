@@ -33,6 +33,8 @@ exports.sequenceWorker = onSchedule({
     await gmailInbox.syncInbox().catch(err => console.error("[Cron Gmail Inbox Error]", err.message));
     // Client Messaging Platform: Gmail channels of client projects (separate from the Quasar Gmail inbox above)
     await messagingPlatform.syncAllEmailChannels().catch(err => console.error("[Cron MP Gmail Error]", err.message));
+    // Appointment reminders of client projects (SMS, email or WhatsApp)
+    await require("./reminders").processDue().catch(err => console.error("[Cron Reminders Error]", err.message));
 });
 
 // Daily check of client channels (Messenger, Instagram, WhatsApp, Gmail): tells the client and the team

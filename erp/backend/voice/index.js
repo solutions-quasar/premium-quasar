@@ -185,7 +185,10 @@ async function clientBook(projectId, args = {}) {
             ...(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { attendees: [{ email }] } : {})
         }
     });
-    await projectRef(projectId).collection('voice_appointments').add({ name, phone, email, notes: args.notes || '', start: start.toISOString(), end: end.toISOString(), eventId: event.data.id || null, createdAt: nowIso() });
+    const apptRef = await projectRef(projectId).collection('voice_appointments').add({ name, phone, email, notes: args.notes || '', start: start.toISOString(), end: end.toISOString(), eventId: event.data.id || null, createdAt: nowIso() });
+    // Automatic reminders (SMS, email or WhatsApp) before the appointment
+    require('../reminders').scheduleForAppointment(projectId, { id: apptRef.id, name, phone, email, start: start.toISOString(), timeZone: s.timeZone })
+        .catch(e => console.warn('[Voice] Reminders not scheduled:', e.message));
     notifyClient(projectId, {
         subject: `New appointment: ${name}`,
         title: `${name} booked ${slotLabel(start, s.timeZone)}`,

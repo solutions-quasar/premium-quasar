@@ -451,6 +451,11 @@ const mountConnect = async () => {
         try {
             const { renderVoice } = await import('./modules/voice_ui.js?v=20261111');
             renderVoice(voiceEl, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
+            // Appointment reminders, right under the phone assistant
+            let rmEl = document.getElementById('reminders-root');
+            if (!rmEl) { rmEl = document.createElement('div'); rmEl.id = 'reminders-root'; rmEl.style.marginBottom = '1.5rem'; voiceEl.after(rmEl); }
+            const { renderReminders } = await import('./modules/reminders_ui.js?v=20261112');
+            renderReminders(rmEl, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
         } catch (e) { console.error('[Portal] Voice load error:', e); }
     }
 };

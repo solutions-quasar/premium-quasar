@@ -477,6 +477,11 @@ async function createWhatsAppTemplate(projectId, chId, input) {
     if (!name) throw new Error('Nom du modèle requis (lettres minuscules, chiffres, _).');
     const body = String(input.body || '').trim();
     if (!body) throw new Error('Texte du modèle requis.');
+    // Meta's rules, checked here so the error is clear (Meta's own message is cryptic)
+    if (/\{\{\s*[^\d\s}][^}]*\}\}/.test(body)) throw new Error('Variables : utilisez {{1}}, {{2}}… (pas de noms comme {{name}}).');
+    if (/^\s*\{\{\d+\}\}/.test(body) || /\{\{\d+\}\}\s*$/.test(body)) throw new Error('Le texte ne peut pas commencer ni finir par une variable : ajoutez quelques mots avant ou après (ex. « … le {{2}}. À bientôt ! »).');
+    const nums = (body.match(/\{\{(\d+)\}\}/g) || []).map(v => Number(v.replace(/\D/g, '')));
+    if (nums.some((n, i) => n !== i + 1)) throw new Error('Numérotez les variables dans l\'ordre : {{1}}, puis {{2}}, puis {{3}}…');
     const category = ['UTILITY', 'MARKETING', 'AUTHENTICATION'].includes(input.category) ? input.category : 'UTILITY';
     const varCount = (body.match(/\{\{\d+\}\}/g) || []).length;
     const examples = (input.examples || []).slice(0, varCount);

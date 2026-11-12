@@ -562,6 +562,26 @@ function createRouter({ verifyToken }) {
         }
     });
 
+    // ----- Appointment reminders (settings, recent sends, test) -----
+    const reminders = require('../reminders');
+    router.get('/projects/:projectId/reminders', auth, async (req, res) => {
+        try {
+            const [settings, log, pending] = await Promise.all([reminders.getSettings(req.params.projectId), reminders.recentLog(req.params.projectId), reminders.pending(req.params.projectId)]);
+            res.json({ success: true, settings, log, pending });
+        } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+    });
+    router.put('/projects/:projectId/reminders', auth, async (req, res) => {
+        try { res.json({ success: true, settings: await reminders.saveSettings(req.params.projectId, req.body || {}) }); }
+        catch (e) { res.status(400).json({ success: false, error: e.message }); }
+    });
+    router.post('/projects/:projectId/reminders/test', auth, async (req, res) => {
+        try {
+            const { phone, email } = req.body || {};
+            if (!phone && !email) return res.status(400).json({ success: false, error: 'Numéro ou courriel requis pour le test.' });
+            res.json({ success: true, ...(await reminders.sendTest(req.params.projectId, { phone, email })) });
+        } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+    });
+
     // ----- Portal: browser notifications and preferences -----
     router.get('/push-key', (req, res) => res.json({ success: true, publicKey: webPush.publicKey() }));
     router.post('/projects/:projectId/push', auth, async (req, res) => {

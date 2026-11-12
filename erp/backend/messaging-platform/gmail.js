@@ -214,7 +214,8 @@ async function sendEmail({ channel, to, text, conv = {} }) {
     if (!channel.gmailTokens) throw new Error('Gmail n\'est pas connecté pour ce canal.');
     const gmail = gmailFor(channel);
     const base = conv.subject || '';
-    const subject = /^re\s*:/i.test(base) ? base : `Re: ${base}`.trim();
+    // conv.newSubject: a new message (e.g. an automatic reminder), not a reply in a thread
+    const subject = conv.newSubject || (/^re\s*:/i.test(base) ? base : `Re: ${base}`.trim());
     const lines = [
         `From: ${channel.externalId}`,
         `To: ${to}`,
