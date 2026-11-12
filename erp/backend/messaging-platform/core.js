@@ -173,7 +173,7 @@ async function appendMessage(projectId, convId, message, fields = {}) {
 
 // ---------- AI ----------
 
-async function generateReply({ projectId, agentId, channelType, history }) {
+async function generateReply({ projectId, agentId, channelType, history, contact = {} }) {
     const agentSnap = await db.collection('ai_agents').doc(agentId).get();
     if (!agentSnap.exists) throw new Error(`Agent ${agentId} introuvable.`);
     const agent = agentSnap.data();
@@ -205,13 +205,104 @@ async function generateReply({ projectId, agentId, channelType, history }) {
 
     if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY manquant.');
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
-    const { full } = await buildPrompt({ agent, channelType, fullAgent: false, timeZone: project.timeZone });
-    const completion = await openai.chat.completions.create({
-        model: agent.knowledgeBase?.model || agent.model || 'gpt-4o-mini',
-        temperature: 0.3,
-        messages: [{ role: 'system', content: full }, ...messages]
-    });
-    return completion.choices[0]?.message?.content || null;
+    const booking = await bookingTools({ projectId, project, channelType, contact });
+    const { full } = await buildPrompt({ agent, channelType, fullAgent: false, timeZone: project.voice?.timeZone || project.timeZone, booking });
+    const model = agent.knowledgeBase?.model || agent.model || 'gpt-4o-mini';
+    const convo = [{ role: 'system', content: full }, ...messages];
+    // Tool loop: slots → (customer says yes in a later message) → booking. A few rounds at most.
+    for (let round = 0; round < 4; round++) {
+        const completion = await openai.chat.completions.create({
+            model, temperature: 0.3, messages: convo,
+            ...(booking ? { tools: booking.definitions, tool_choice: 'auto' } : {})
+        });
+        const msg = completion.choices[0]?.message;
+        if (!msg) return null;
+        if (!booking || !msg.tool_calls?.length) return msg.content || null;
+        convo.push(msg);
+        for (const call of msg.tool_calls) {
+            let result;
+            try {
+                result = await booking.run(call.function?.name, JSON.parse(call.function?.arguments || '{}'));
+            } catch (e) {
+                console.warn(`[MP AI] Booking tool ${call.function?.name} failed for ${projectId}:`, e.message);
+                result = { success: false, error: 'tool_failed', message: 'The calendar could not be reached. Tell the customer the team will contact them to confirm a time.' };
+            }
+            convo.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
+        }
+    }
+    return null;
+}
+
+/**
+ * Appointment tools for the messaging agent (same calendar logic as the phone agent).
+ * Offered only when the client's Google Calendar is connected and booking is part of their service.
+ */
+async function bookingTools({ projectId, project, channelType, contact = {} }) {
+    const voice = require('../voice');
+    if (voice.isHouse(projectId) || !project.googleTokens?.refresh_token) return null;
+    const service = await require('../billing').serviceStatus(projectId).catch(() => ({ booking: true }));
+    if (!service.booking) return null;
+
+    const id = String(contact.contactId || '');
+    const knownPhone = (channelType === 'sms' || channelType === 'whatsapp') && /^\+?\d{7,15}$/.test(id) ? (id.startsWith('+') ? id : `+${id}`) : '';
+    const knownEmail = channelType === 'email' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(id) ? id : '';
+    const definitions = [
+        {
+            type: 'function',
+            function: {
+                name: 'get_available_slots',
+                description: 'Lists the open appointment times in the business calendar for the coming days.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        fromDate: { type: 'string', description: 'First day to look at, YYYY-MM-DD (business time zone), when the customer asks for a specific day or week. Omit for "as soon as possible".' },
+                        daysAhead: { type: 'integer', description: 'How many days to look at from that day (1-14). Default 5; use 1 for a single day.' }
+                    }
+                }
+            }
+        },
+        {
+            type: 'function',
+            function: {
+                name: 'book_appointment',
+                description: 'Books an appointment. Only call it after the customer clearly confirmed this exact time.',
+                parameters: {
+                    type: 'object',
+                    properties: {
+                        appointmentTime: { type: 'string', description: 'The exact "start" value of a slot returned by get_available_slots (ISO 8601).' },
+                        customerName: { type: 'string', description: 'Full name of the customer.' },
+                        customerPhone: { type: 'string', description: 'Phone number, if the customer gave one.' },
+                        customerEmail: { type: 'string', description: 'Email address, if the customer gave one.' },
+                        notes: { type: 'string', description: 'Reason for the appointment, in a few words.' }
+                    },
+                    required: ['appointmentTime', 'customerName']
+                }
+            }
+        }
+    ];
+    let booked = false;
+    const run = async (name, args = {}) => {
+        if (name === 'get_available_slots') {
+            const r = await voice.clientSlots(projectId, args.daysAhead || 5, args.fromDate || null);
+            return r.success ? { ...r, message: r.slots.length ? 'Offer 2 or 3 of these times, in the customer\'s language.' : r.message } : r;
+        }
+        if (name === 'book_appointment') {
+            if (booked) return { success: false, error: 'already_booked', message: 'An appointment was already booked in this reply.' };
+            const r = await voice.clientBook(projectId, {
+                appointmentTime: args.appointmentTime,
+                prospectName: args.customerName || contact.contactName || 'Customer',
+                prospectPhone: String(args.customerPhone || knownPhone || '').trim(),
+                prospectEmail: String(args.customerEmail || knownEmail || '').trim(),
+                notes: args.notes || '',
+                source: channelType,
+                convId: contact.convId || null
+            });
+            if (r.success) booked = true;
+            return r;
+        }
+        return { success: false, error: 'unknown_tool' };
+    };
+    return { definitions, run, askPhone: !knownPhone && !knownEmail };
 }
 
 /** Final prompt an agent receives on a channel, for the ERP preview. */
@@ -342,7 +433,7 @@ async function handleInbound({ channel, contactId, text, isRealText = true, mess
 
     let reply;
     try {
-        reply = await generateReply({ projectId, agentId: channel.agentId, channelType: channel.type, history });
+        reply = await generateReply({ projectId, agentId: channel.agentId, channelType: channel.type, history, contact: { contactId: String(contactId), contactName: name || existing.contactName || null, convId } });
     } catch (e) {
         console.error(`[MP AI] Reply generation failed for ${convId}:`, e.message);
         await stopTyping();

@@ -129,15 +129,21 @@ const BOOKING_OFF = {
 };
 const bookingAllowed = async (projectId) => isHouse(projectId) || (await require('../billing').serviceStatus(projectId).catch(() => ({ booking: true }))).booking;
 
-async function clientSlots(projectId, daysAhead = 5) {
+/** fromDate (optional, YYYY-MM-DD in the business time zone): first day to look at, e.g. "next Saturday". */
+async function clientSlots(projectId, daysAhead = 5, fromDate = null) {
     if (!(await bookingAllowed(projectId))) return BOOKING_OFF;
     const s = await getSettings(projectId);
     const calendar = await clientCalendar(projectId);
     if (!calendar) return CALENDAR_MISSING;
     const days = Math.min(14, Math.max(1, Number(daysAhead) || 5));
-    const now = Date.now();
+    let now = Date.now();
     const earliest = now + s.minNoticeHours * 3600e3;
-    const busy = await busyIntervals(calendar, new Date(now), new Date(now + (days + 1) * 86400e3));
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fromDate || ''));
+    if (m) {
+        const from = zonedToDate(+m[1], +m[2], +m[3], 0, 0, s.timeZone).getTime();
+        if (from > now && from < now + 60 * 86400e3) now = from;
+    }
+    const busy = await busyIntervals(calendar, new Date(Math.min(now, earliest)), new Date(now + (days + 1) * 86400e3));
     const slotMs = s.slotMinutes * 60e3;
     const slots = [];
     for (let i = 0; i <= days && slots.length < 12; i++) {
@@ -165,6 +171,15 @@ async function clientBook(projectId, args = {}) {
     const start = new Date(args.appointmentTime);
     if (isNaN(start)) return { success: false, error: 'invalid_time', message: 'The time is not valid. Use one of the times returned by get_available_slots.' };
     if (start.getTime() < Date.now() + s.minNoticeHours * 3600e3) return { success: false, error: 'too_soon', message: 'This time is too soon. Offer another time.' };
+    // Must fall within the business's booking days and hours
+    {
+        const day = localParts(start.getTime(), s.timeZone);
+        const hm = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: s.timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).formatToParts(start).map(x => [x.type, x.value]));
+        const min = (+hm.hour % 24) * 60 + +hm.minute;
+        if (!s.days.includes(day.dow) || min < s.startHour * 60 || min + s.slotMinutes > s.endHour * 60) {
+            return { success: false, error: 'outside_hours', message: 'This time is outside the booking hours. Use one of the times returned by get_available_slots.' };
+        }
+    }
     const end = new Date(start.getTime() + s.slotMinutes * 60e3);
     // Re-check the slot right before booking (someone may have taken it during the call)
     const busy = await busyIntervals(calendar, start, end);
@@ -173,19 +188,22 @@ async function clientBook(projectId, args = {}) {
     const name = String(args.prospectName || 'Caller').slice(0, 100);
     const phone = String(args.prospectPhone || args.phoneNumber || '').slice(0, 30);
     const email = String(args.prospectEmail || '').trim();
-    const description = [`Booked by the phone assistant.`, phone && `Phone: ${phone}`, email && `Email: ${email}`, args.notes && `Notes: ${String(args.notes).slice(0, 1000)}`].filter(Boolean).join('\n');
+    // source: 'phone' (voice agent) or the messaging channel ('whatsapp', 'facebook', 'instagram', 'sms', 'email')
+    const source = String(args.source || 'phone');
+    const via = source === 'phone' ? 'phone' : ({ whatsapp: 'WhatsApp', facebook: 'Messenger', instagram: 'Instagram', sms: 'SMS', email: 'email' }[source] || 'messages');
+    const description = [source === 'phone' ? `Booked by the phone assistant.` : `Booked by the messaging assistant (${via}).`, phone && `Phone: ${phone}`, email && `Email: ${email}`, args.notes && `Notes: ${String(args.notes).slice(0, 1000)}`].filter(Boolean).join('\n');
     const event = await calendar.events.insert({
         calendarId: 'primary',
         sendUpdates: /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? 'all' : 'none',
         requestBody: {
-            summary: `${name} (phone booking)`,
+            summary: `${name} (${via} booking)`,
             description,
             start: { dateTime: start.toISOString(), timeZone: s.timeZone },
             end: { dateTime: end.toISOString(), timeZone: s.timeZone },
             ...(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { attendees: [{ email }] } : {})
         }
     });
-    const apptRef = await projectRef(projectId).collection('voice_appointments').add({ name, phone, email, notes: args.notes || '', start: start.toISOString(), end: end.toISOString(), eventId: event.data.id || null, createdAt: nowIso() });
+    const apptRef = await projectRef(projectId).collection('voice_appointments').add({ name, phone, email, notes: args.notes || '', source, ...(args.convId ? { convId: String(args.convId) } : {}), start: start.toISOString(), end: end.toISOString(), eventId: event.data.id || null, createdAt: nowIso() });
     // Automatic reminders (SMS, email or WhatsApp) before the appointment
     require('../reminders').scheduleForAppointment(projectId, { id: apptRef.id, name, phone, email, start: start.toISOString(), timeZone: s.timeZone })
         .catch(e => console.warn('[Voice] Reminders not scheduled:', e.message));

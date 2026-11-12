@@ -65,7 +65,16 @@ async function setPlatformRules(rules, user) {
 
 // ---------- Tools (layer 3) ----------
 
-function toolsLayer({ fullAgent, agent }) {
+function toolsLayer({ fullAgent, agent, booking }) {
+    if (!fullAgent && booking) {
+        return `[OUTILS]
+Tu as deux outils de prise de rendez-vous, reliés à l'agenda réel de l'entreprise :
+- get_available_slots : donne les créneaux libres (heures d'ouverture, durée et délai déjà appliqués).
+- book_appointment : réserve un créneau dans l'agenda.
+Déroulement : quand le client veut un rendez-vous, appelle get_available_slots et propose 2 ou 3 créneaux (en tenant compte du jour ou du moment qu'il demande). Demande son nom s'il ne l'a pas donné${booking.askPhone ? ', et un numéro de téléphone ou un courriel pour les rappels' : ''}. Résume le créneau choisi et attends un « oui » clair avant d'appeler book_appointment, avec exactement la valeur « start » d'un créneau retourné. Les résultats des outils ne restent pas d'un message à l'autre : quand le client confirme, rappelle d'abord get_available_slots (avec fromDate = le jour choisi) pour retrouver la valeur « start » exacte.
+N'annonce jamais un créneau libre ou une réservation que les outils n'ont pas confirmés. Si un outil répond une erreur (agenda non connecté, option non incluse, créneau pris), suis son message : propose un autre créneau ou indique que l'équipe recontactera le client pour confirmer.
+Tu ne peux ni modifier ni annuler un rendez-vous : pour ça, indique que l'équipe s'en occupera.`;
+    }
     if (!fullAgent) {
         return `[OUTILS]
 Tu n'as accès à aucun outil : tu ne peux pas consulter d'agenda, réserver, créer de commande ni modifier de dossier.
@@ -99,16 +108,16 @@ Date et heure actuelles : ${date}, ${time} (${timeZone}).`;
  *   context = layers 1, 3, 4 (passed as clientContext to the full agent)
  *   full    = what the model receives in prompt-only mode
  */
-async function buildPrompt({ agent, channelType, fullAgent, timeZone }) {
+async function buildPrompt({ agent, channelType, fullAgent, timeZone, booking = null }) {
     const { rules } = await getPlatformRules();
     const base = (agent.knowledgeBase?.prompt || agent.prompt || 'Tu es l\'assistant de l\'entreprise.').trim();
     const layer1 = `[RÈGLES DE LA PLATEFORME — prioritaires]\n${rules}`;
-    const layer3 = toolsLayer({ fullAgent, agent });
+    const layer3 = toolsLayer({ fullAgent, agent, booking });
     const layer4 = channelLayer(channelType, timeZone);
     // Final reminder: small models follow the end of the prompt most closely
     const reminder = `[RAPPEL FINAL]
 Langue : réponds dans la langue du DERNIER message du client, même s'il ne fait qu'un mot (« hello », « hi », « thanks » = anglais ; « bonjour », « salut », « merci » = français), quelle que soit la langue de tes instructions. Si le client change de langue, change avec lui. En cas de doute, réponds en anglais.
-Avant chaque réponse, vérifie : chaque fait (horaire, prix, disponibilité, délai, adresse, service) est-il écrit mot pour mot dans les instructions ci-dessus ? Sinon, ne le donne pas : dis que tu vas vérifier avec l'équipe ou propose qu'un membre de l'équipe recontacte le client. Une demande de « donner les horaires » ou de « proposer un rendez-vous » ne t'autorise jamais à inventer.`;
+Avant chaque réponse, vérifie : chaque fait (horaire, prix, disponibilité, délai, adresse, service) est-il écrit mot pour mot dans les instructions ci-dessus ? Sinon, ne le donne pas : dis que tu vas vérifier avec l'équipe ou propose qu'un membre de l'équipe recontacte le client. Une demande de « donner les horaires » ou de « proposer un rendez-vous » ne t'autorise jamais à inventer.${booking ? ' Exception : les créneaux et réservations confirmés par tes outils de rendez-vous sont des faits fiables.' : ''}`;
     const full = [layer1, `[INSTRUCTIONS DE L'AGENT]\n${base}`, layer3, layer4, reminder].join('\n\n');
     const context = '\n\n' + [layer1, layer3, layer4, reminder].join('\n\n');
     return { base, context, full, layers: { rules: layer1, agent: base, tools: layer3, channel: layer4 } };
