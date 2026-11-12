@@ -146,7 +146,9 @@ function cleanCatalog(input, previous) {
     const options = (Array.isArray(input.options) ? input.options : []).map(o => ({
         key: str(o.key, 40).toLowerCase().replace(/[^a-z0-9_]/g, '_') || `opt_${Math.random().toString(36).slice(2, 7)}`,
         name: str(o.name, 120), description: str(o.description), nameEn: str(o.nameEn, 120), descriptionEn: str(o.descriptionEn),
-        monthly: num(o.monthly), extraConversations: Math.round(num(o.extraConversations)), includedMinutes: Math.round(num(o.includedMinutes))
+        monthly: num(o.monthly), extraConversations: Math.round(num(o.extraConversations)), includedMinutes: Math.round(num(o.includedMinutes)),
+        // The client may add/remove it alone (portal). Off by default: premium service, the team makes the changes
+        selfService: o.selfService === true
     })).filter(o => o.name);
     if (new Set(options.map(o => o.key)).size !== options.length) throw new Error('Deux options ont la même clé.');
     return {
@@ -419,7 +421,11 @@ async function projectSummary(projectId, { staff = false } = {}) {
     const base = {
         stripe: !!stripe, ready: !!catalog.stripe?.baseProduct,
         // Client view: English names/descriptions from the price list when they match (portal in English)
-        offer: staff ? offer : withEnglishNames(publicOffer(offer), catalog),
+        offer: staff ? offer : (() => {
+            const pub = withEnglishNames(publicOffer(offer), catalog);
+            // Tells the portal which add-ons the client may change alone (none by default)
+            return { ...pub, options: pub.options.map(o => ({ ...o, selfService: !!catalog.options.find(c => c.key === o.key)?.selfService })) };
+        })(),
         ...(staff ? { proposalUrl: project.billingOffer?.proposalId ? `${PUBLIC_BASE}/offer.html?p=${project.billingOffer.proposalId}` : null, presentationDefaults: catalog.presentation } : {})
     };
     if (!stripe) return { ...base, subscription: null, usage: null, invoices: [] };
@@ -555,9 +561,12 @@ async function createCheckout(projectId, { options = [], withSetup = true, retur
     return { url: session.url };
 }
 
-async function setOption(projectId, key, enabled) {
+async function setOption(projectId, key, enabled, { staff = true } = {}) {
     requireStripe();
     const [project, catalog] = await Promise.all([getProject(projectId), getCatalog()]);
+    if (!staff && !catalog.options.find(o => o.key === key)?.selfService) {
+        throw new Error('Pour ajouter ou retirer une option, envoyez une demande à l\'équipe Quasar : elle s\'occupe de tout.');
+    }
     const offer = offerOf(project, catalog);
     const opt = offer.options.find(o => o.key === key && o.mode === 'optional');
     const product = catalog.stripe?.options?.[key]?.product;
@@ -964,12 +973,42 @@ function mountBilling(app, { verifyToken }) {
     // Staff + the project's client
     router.get('/projects/:projectId', verifyToken, projectAccess, handle(async (req) => projectSummary(req.params.projectId, { staff: isStaff(req) })));
     router.post('/projects/:projectId/checkout', verifyToken, projectAccess, handle(async (req) => createCheckout(req.params.projectId, {
-        options: Array.isArray(req.body?.options) ? req.body.options.map(String) : [],
+        // A client checking out from the portal can only pick self-service add-ons
+        options: Array.isArray(req.body?.options) ? await (async () => {
+            const picked = req.body.options.map(String);
+            if (isStaff(req)) return picked;
+            const self = new Set((await getCatalog()).options.filter(o => o.selfService).map(o => o.key));
+            return picked.filter(k => self.has(k));
+        })() : [],
         withSetup: isStaff(req) ? req.body?.withSetup !== false : true,
         returnTo: req.body?.returnTo, user: req.user
     })));
-    router.post('/projects/:projectId/options', verifyToken, projectAccess, handle(async (req) => setOption(req.params.projectId, String(req.body?.key || ''), req.body?.enabled === true)));
+    router.post('/projects/:projectId/options', verifyToken, projectAccess, handle(async (req) => setOption(req.params.projectId, String(req.body?.key || ''), req.body?.enabled === true, { staff: isStaff(req) })));
     router.post('/projects/:projectId/portal', verifyToken, projectAccess, handle(async (req) => portalSession(req.params.projectId, req.body?.returnTo)));
+    // The client asks the team to add or remove add-ons (or anything else about the plan)
+    router.post('/projects/:projectId/change-request', verifyToken, projectAccess, handle(async (req) => {
+        const add = (Array.isArray(req.body?.add) ? req.body.add : []).map(String).slice(0, 10);
+        const remove = (Array.isArray(req.body?.remove) ? req.body.remove : []).map(String).slice(0, 10);
+        const message = String(req.body?.message || '').trim().slice(0, 1500);
+        if (!add.length && !remove.length && !message) throw new Error('Indiquez ce que vous souhaitez changer.');
+        const catalog = await getCatalog();
+        const name = (k) => catalog.options.find(o => o.key === k)?.name || k;
+        const ref = await db.collection('ai_projects').doc(req.params.projectId).collection('change_requests').add({
+            add, remove, message, by: req.user?.email || null, status: 'open', createdAt: nowIso()
+        });
+        await require('../portal-events').emit(req.params.projectId, {
+            type: 'change_request', level: 'info', tab: 'subscription', emailTeam: true, push: false,
+            title: { fr: 'Demande de changement envoyée', en: 'Change request sent' },
+            body: { fr: 'L\'équipe Quasar a reçu votre demande et s\'en occupe. Vous serez prévenu dès que c\'est fait.', en: 'The Quasar team got your request and is on it. You will be told as soon as it is done.' },
+            details: [
+                ...(add.length ? [{ label: { fr: 'Ajouter', en: 'Add' }, value: add.map(name).join(', ') }] : []),
+                ...(remove.length ? [{ label: { fr: 'Retirer', en: 'Remove' }, value: remove.map(name).join(', ') }] : []),
+                ...(message ? [{ label: { fr: 'Message', en: 'Message' }, value: message }] : []),
+                { label: { fr: 'Par', en: 'By' }, value: req.user?.email || '—' }
+            ]
+        }).catch(e => console.warn('[Billing] Change request event failed:', e.message));
+        return { id: ref.id };
+    }));
 
     app.use('/api/billing', router);
     console.log('[Billing] Routes mounted on /api/billing');

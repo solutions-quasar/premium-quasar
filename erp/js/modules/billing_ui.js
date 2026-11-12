@@ -128,7 +128,7 @@ function totals(offer, chosen) {
     return { monthly, once, included, minutes, pct, discounted: off(monthly), first: off(monthly + once) };
 }
 
-function offerHtml(offer, chosen, { cta, staffExtra = '' } = {}) {
+function offerHtml(offer, chosen, { cta, staffExtra = '', locked = () => false } = {}) {
     const t = totals(offer, chosen);
     const d = offer.discount || {};
     const discountLabel = d.percent ? (d.months ? L(`-${d.percent} % pendant ${d.months} mois`, `-${d.percent}% for ${d.months} months`) : L(`-${d.percent} % en permanence`, `-${d.percent}% ongoing`)) : '';
@@ -151,12 +151,18 @@ function offerHtml(offer, chosen, { cta, staffExtra = '' } = {}) {
         ${optional.length ? `
         <div class="bl-card">
             <div class="bl-title" style="margin-bottom:6px;">${L('Options', 'Add-ons')}</div>
-            ${optional.map(o => `
+            ${optional.map(o => locked(o) ? `
+                <div class="bl-opt">
+                    <span class="bl-chip off" style="flex-shrink:0;">${L('Sur demande', 'On request')}</span>
+                    <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">${esc(tx(o, 'description'))}</span>${minutesLine(o)}</span>
+                    <strong style="white-space:nowrap;">+${money(o.monthly)}</strong>
+                </div>` : `
                 <label class="bl-opt" style="cursor:pointer;">
                     <span class="bl-switch"><input type="checkbox" data-pick="${esc(o.key)}" ${chosen.has(o.key) ? 'checked' : ''}><span></span></span>
                     <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">${esc(tx(o, 'description'))}</span>${minutesLine(o)}</span>
                     <strong style="white-space:nowrap;">+${money(o.monthly)}</strong>
                 </label>`).join('')}
+            ${optional.some(locked) ? `<div class="bl-dim" style="margin-top:8px;">${L('Ces options sont mises en place par l\'équipe Quasar. Demandez-les avec le bouton « Demander un changement ».', 'These add-ons are set up by the Quasar team. Ask for them with the "Request a change" button.')}</div>` : ''}
         </div>` : ''}
         <div class="bl-card">
             ${staffExtra}
@@ -246,7 +252,60 @@ export function renderProjectBilling(container, opts) {
         const offer = state.withSetup ? d.offer : { ...d.offer, setupFee: 0, customItems: d.offer.customItems.filter(i => i.type === 'monthly') };
         return offerHtml(offer, state.picked, {
             staffExtra,
+            locked: (o) => !opts.isStaff && !o.selfService,
             cta: `<button class="bl-btn" id="bl-subscribe"><span class="material-icons">lock</span> ${opts.isStaff ? L('Ouvrir le paiement', 'Open checkout') : L('S\'abonner', 'Subscribe')}</button>`
+        }) + requestCard(d);
+    }
+
+    // Premium service: the client asks, the Quasar team does it
+    function requestCard(d) {
+        if (opts.isStaff) return '';
+        return `<div class="bl-card"><div class="bl-row" style="gap:12px;">
+            <span class="material-icons" style="color:var(--gold, #dfa53a); font-size:1.6rem;">support_agent</span>
+            <div style="flex:1; min-width:200px;"><div class="bl-title" style="font-size:1rem;">${L('Un changement à votre forfait ?', 'A change to your plan?')}</div>
+                <div class="bl-dim">${L('Ajouter ou retirer une option, plus de conversations, une question : l\'équipe Quasar s\'occupe de tout pour vous.', 'Add or remove an add-on, more conversations, a question: the Quasar team takes care of everything for you.')}</div></div>
+            <button class="bl-btn ghost" id="bl-request"><span class="material-icons">edit_note</span> ${L('Demander un changement', 'Request a change')}</button>
+        </div></div>`;
+    }
+
+    function openRequest(d) {
+        const s = d.subscription;
+        const optional = d.offer.options.filter(o => o.mode === 'optional');
+        const active = new Set((s && s.status !== 'canceled') ? (s.options || []) : [...state.picked]);
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px;';
+        ov.innerHTML = `<div class="bl-card" style="width:min(520px,100%); max-height:90vh; overflow-y:auto; margin:0;">
+            <div class="bl-title">${L('Demander un changement', 'Request a change')}</div>
+            <div class="bl-dim" style="margin:4px 0 12px;">${L('Cochez les options souhaitées. L\'équipe Quasar fait la mise en place et ajuste votre abonnement : rien n\'est facturé avant que ce soit prêt.', 'Check the add-ons you want. The Quasar team sets them up and adjusts your subscription: nothing is billed before it is ready.')}</div>
+            ${optional.map(o => `<label class="bl-opt" style="cursor:pointer;"><span class="bl-switch"><input type="checkbox" data-want="${esc(o.key)}" ${active.has(o.key) ? 'checked' : ''}><span></span></span>
+                <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">+${money(o.monthly)}/${L('mois', 'mo')}</span></span></label>`).join('')}
+            <textarea id="bl-req-msg" rows="3" placeholder="${L('Précisions (facultatif)', 'Details (optional)')}" style="width:100%; box-sizing:border-box; margin-top:12px; background:var(--bg-dark, #0d0f12); color:inherit; border:1px solid var(--border, #2d3139); border-radius:8px; padding:10px; font:inherit;"></textarea>
+            <div id="bl-req-err"></div>
+            <div class="bl-row" style="justify-content:flex-end; margin-top:12px;">
+                <button class="bl-btn ghost" data-x>${L('Annuler', 'Cancel')}</button>
+                <button class="bl-btn" id="bl-req-send"><span class="material-icons">send</span> ${L('Envoyer la demande', 'Send the request')}</button>
+            </div></div>`;
+        document.body.appendChild(ov);
+        const close = () => ov.remove();
+        ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+        ov.querySelector('[data-x]').addEventListener('click', close);
+        ov.querySelector('#bl-req-send').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const want = new Set([...ov.querySelectorAll('[data-want]:checked')].map(i => i.dataset.want));
+            const add = optional.map(o => o.key).filter(k => want.has(k) && !active.has(k));
+            const remove = optional.map(o => o.key).filter(k => !want.has(k) && active.has(k));
+            const message = ov.querySelector('#bl-req-msg').value.trim();
+            if (!add.length && !remove.length && !message) { ov.querySelector('#bl-req-err').innerHTML = `<div class="bl-note err" style="margin-top:10px;">${L('Cochez ou décochez une option, ou écrivez un message.', 'Check or uncheck an add-on, or write a message.')}</div>`; return; }
+            btn.disabled = true;
+            try {
+                await call(`/projects/${opts.projectId}/change-request`, { method: 'POST', body: { add, remove, message } });
+                close();
+                notice('ok', L('Demande envoyée. L\'équipe Quasar s\'en occupe et vous prévient dès que c\'est fait.', 'Request sent. The Quasar team is on it and will tell you as soon as it is done.'));
+                container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (err) {
+                btn.disabled = false;
+                ov.querySelector('#bl-req-err').innerHTML = `<div class="bl-note err" style="margin-top:10px;">${esc(err.message)}</div>`;
+            }
         });
     }
 
@@ -285,13 +344,16 @@ export function renderProjectBilling(container, opts) {
             </div>
             ${optional.length ? `
             <div class="bl-card">
-                <div class="bl-row" data-tip-host style="margin-bottom:6px;"><div class="bl-title" style="flex:1;">${L('Options', 'Add-ons')}</div>${tip(L('Ajoutez ou retirez une option à tout moment. Le montant est ajusté au prorata sur votre prochaine facture.', 'Add or remove an add-on at any time. The amount is prorated on your next invoice.'))}</div>
+                <div class="bl-row" data-tip-host style="margin-bottom:6px;"><div class="bl-title" style="flex:1;">${L('Options', 'Add-ons')}</div>${tip(opts.isStaff ? L('Ajoutez ou retirez une option pour ce client. Le montant est ajusté au prorata sur sa prochaine facture.', 'Add or remove an add-on for this client. The amount is prorated on their next invoice.') : L('Pour ajouter ou retirer une option, utilisez « Demander un changement » : l\'équipe Quasar s\'occupe de la mise en place et de votre abonnement.', 'To add or remove an add-on, use "Request a change": the Quasar team handles the setup and your subscription.'))}</div>
                 ${optional.map(x => `
                     <div class="bl-opt">
                         <span style="flex:1; min-width:0;"><strong>${esc(tx(x, 'name'))}</strong><br><span class="bl-dim">${esc(tx(x, 'description'))} · ${money(x.monthly)}/${L('mois', 'mo')}${x.includedMinutes ? ` · ${L(`${x.includedMinutes} min incluses`, `${x.includedMinutes} min included`)}` : ''}</span></span>
-                        <label class="bl-switch"><input type="checkbox" data-opt="${esc(x.key)}" ${s.options.includes(x.key) ? 'checked' : ''}><span></span></label>
+                        ${opts.isStaff || x.selfService
+                            ? `<label class="bl-switch"><input type="checkbox" data-opt="${esc(x.key)}" ${s.options.includes(x.key) ? 'checked' : ''}><span></span></label>`
+                            : `<span class="bl-chip ${s.options.includes(x.key) ? 'ok' : 'off'}">${s.options.includes(x.key) ? L('Actif', 'Active') : L('Sur demande', 'On request')}</span>`}
                     </div>`).join('')}
             </div>` : ''}
+            ${requestCard(d)}
             <div class="bl-card">
                 <div class="bl-title" style="margin-bottom:6px;">${L('Factures', 'Invoices')}</div>
                 ${d.invoices.length ? d.invoices.map(i => `
@@ -305,6 +367,7 @@ export function renderProjectBilling(container, opts) {
     }
 
     function bind(d) {
+        container.querySelector('#bl-request')?.addEventListener('click', () => openRequest(d));
         container.querySelectorAll('[data-pick]').forEach(i => i.addEventListener('change', () => {
             i.checked ? state.picked.add(i.dataset.pick) : state.picked.delete(i.dataset.pick);
             render();
@@ -979,7 +1042,8 @@ export function renderCatalogEditor(container, opts) {
                 options: [...form.querySelectorAll('[data-option]')].map(r => ({
                     key: r.querySelector('[name=key]').value, name: r.querySelector('[name=name]').value, description: r.querySelector('[name=description]').value,
                     nameEn: r.querySelector('[name=nameEn]').value, descriptionEn: r.querySelector('[name=descriptionEn]').value,
-                    monthly: r.querySelector('[name=monthly]').value, extraConversations: r.querySelector('[name=extra]').value, includedMinutes: r.querySelector('[name=minutes]').value
+                    monthly: r.querySelector('[name=monthly]').value, extraConversations: r.querySelector('[name=extra]').value, includedMinutes: r.querySelector('[name=minutes]').value,
+                    selfService: r.querySelector('[name=selfService]').checked
                 }))
             };
             const btns = form.querySelectorAll('button[type=submit]');
@@ -1008,6 +1072,8 @@ export function renderCatalogEditor(container, opts) {
                     <label class="bl-field" style="grid-column:1/-1;">${L('Description', 'Description')}<input class="bl-input" name="description" value="${esc(o.description)}"></label>
                     <label class="bl-field">${L('Nom en anglais', 'English name')}<input class="bl-input" name="nameEn" value="${esc(o.nameEn || '')}"></label>
                     <label class="bl-field" style="grid-column:span 2;">${L('Description en anglais', 'English description')}<input class="bl-input" name="descriptionEn" value="${esc(o.descriptionEn || '')}"></label>
+                    <label class="bl-row" style="grid-column:1/-1; cursor:pointer; gap:10px;"><span class="bl-switch"><input type="checkbox" name="selfService" ${o.selfService ? 'checked' : ''}><span></span></span>
+                        <span><strong>${L('Libre-service', 'Self-service')}</strong> <span class="bl-dim">${L('· le client peut l\'ajouter ou la retirer lui-même dans son portail. Désactivé : il envoie une demande à l\'équipe.', '· the client can add or remove it alone in their portal. Off: they send a request to the team.')}</span></span></label>
                 </div>
                 <button type="button" class="bl-btn ghost" data-remove style="min-height:40px;" title="${L('Retirer', 'Remove')}"><span class="material-icons">delete_outline</span></button>
             </div>`;
