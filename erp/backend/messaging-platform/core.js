@@ -512,6 +512,7 @@ async function syncAllEmailChannels() {
 
 module.exports = {
     appendMessage, // also used by the voice module to log phone calls (channel "voice")
+    _generateReply: generateReply, // for local tests
     startOutbound,
     listWhatsAppTemplates,
     createWhatsAppTemplate,

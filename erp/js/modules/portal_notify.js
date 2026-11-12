@@ -55,7 +55,17 @@ const STYLES = `
 .pn-switch span::before { content:''; position:absolute; width:14px; height:14px; left:3px; top:3px; background:#fff; border-radius:50%; transition:.2s; }
 .pn-switch input:checked + span { background:var(--gold, #dfa53a); }
 .pn-switch input:checked + span::before { transform:translateX(16px); }
-@media (max-width: 760px) { #pn-bell { top:12px; right:12px; } #pn-panel { top:62px; right:12px; } #pn-toasts { top:64px; right:12px; } }
+/* Out of the page content: next to the menu button (phones, tablets), in the sidebar corner (desktop) */
+@media (max-width: 1023px) {
+  #pn-bell { top:auto; right:auto; bottom:calc(18px + env(safe-area-inset-bottom, 0px)); left:72px; }
+  #pn-panel { top:auto; right:auto; bottom:calc(74px + env(safe-area-inset-bottom, 0px)); left:12px; max-height:min(560px, calc(100vh - 110px)); }
+  #pn-toasts { top:12px; right:12px; }
+}
+@media (min-width: 1024px) {
+  #pn-bell { top:16px; right:auto; left:190px; width:40px; height:40px; box-shadow:none; }
+  #pn-panel { top:14px; right:auto; left:256px; }
+  .portal-drawer .drawer-head { padding-right:54px; }
+}
 `;
 
 /**

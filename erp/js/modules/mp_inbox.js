@@ -1126,7 +1126,8 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             : conv.ai?.reason === 'subscription_inactive' ? (state.isStaff ? L('L\x27abonnement de ce client est arrêté : l\x27IA est en pause sur tous ses canaux. Elle reprend dès que l\x27abonnement est réactivé.', 'This client\x27s subscription has stopped: the AI is paused on all channels. It resumes as soon as the subscription is active again.') : L('Votre abonnement est arrêté : l\x27assistant IA est en pause. Réactivez-le dans Abonnement.', 'Your subscription has stopped: the AI assistant is paused. Reactivate it in Subscription.'))
             : conv.ai?.reason === 'no_agent' ? (state.isStaff ? L('Aucun agent n\'est assigné à ce canal : choisissez-en un dans l\'onglet Canaux.', 'No agent is assigned to this channel: pick one in the Channels tab.') : L('Aucun assistant IA n\'est encore configuré pour ce canal. L\'équipe Quasar s\'en occupe.', 'No AI assistant is set up for this channel yet. The Quasar team takes care of it.'))
             : conv.ai?.reason === 'channel_off' ? L(`Les réponses IA sont désactivées pour tout le canal ${ch.label}. Activez-les ${whereToEnable}.`, `AI replies are turned off for the whole ${ch.label} channel. Turn them on ${whereToEnable}.`)
-            : L('Vous avez désactivé l\'IA pour ce contact : vous répondez vous-même.', 'You turned AI off for this contact: you reply yourself.');
+            : L('IA en pause pour ce contact seulement : vous lui répondez vous-même. Le canal garde l\'IA active pour les autres contacts.', 'AI paused for this contact only: you reply to them yourself. The channel keeps AI on for other contacts.');
+        const contactPaused = aiChannelOn && conv.aiEnabled === false && !conv.optedOut;
         const replyHelp = {
             facebook: L('Répondez librement dans les 24 h qui suivent le dernier message du client. Après 24 h, Meta bloque les messages libres.', 'Reply freely within 24 h of the customer\'s last message. After 24 h, Meta blocks free-form messages.'),
             instagram: L('Répondez librement dans les 24 h qui suivent le dernier message du client. Après 24 h, Meta bloque les messages libres.', 'Reply freely within 24 h of the customer\'s last message. After 24 h, Meta blocks free-form messages.'),
@@ -1161,20 +1162,23 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             <div data-tip-host style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                 <button class="mp-iconbtn mp-back" id="mp-back" title="${L('Retour aux conversations', 'Back to conversations')}"><span class="material-icons">arrow_back</span></button>
                 <div class="mp-avatar" style="border:2px solid ${ch.color}; background:${ch.color}1f;">${esc(initials(name))}<span class="mp-dot" style="background:${ch.color};"><span class="material-icons">${ch.icon}</span></span></div>
-                <div style="flex:1; min-width:0;">
+                <div style="flex:1 1 180px; min-width:0;">
                     <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(name)}</div>
                     <div style="display:flex; align-items:center; gap:6px; margin-top:2px; min-width:0;">${channelPill(conv.channel)}<span class="mp-muted" style="font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(conv.contactId)}</span></div>
                 </div>
                 ${conv.optedOut ? `<span class="mp-chip warn"><span class="material-icons">block</span>${L('Désabonné (STOP)', 'Unsubscribed (STOP)')}</span>` : ''}
-                <button class="mp-iconbtn" id="mp-archive" title="${conv.archived ? L('Désarchiver', 'Unarchive') : L('Archiver (masquée jusqu\'au prochain message)', 'Archive (hidden until the next message)')}"><span class="material-icons">${conv.archived ? 'unarchive' : 'archive'}</span></button>
-                <button class="mp-iconbtn danger" id="mp-delete" title="${L('Supprimer la conversation', 'Delete the conversation')}"><span class="material-icons">delete</span></button>
-                ${isCall ? `<a class="btn btn-sm" href="tel:${esc(conv.contactId)}" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; border:1px solid ${ch.color}; color:${ch.color};"><span class="material-icons" style="font-size:1rem;">call</span>${L('Rappeler', 'Call back')}</a>` : ''}
-                <div style="display:${isCall ? 'none' : 'flex'}; align-items:center; gap:8px;">
-                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;">
-                        <span class="mp-muted">${L('Réponse IA', 'AI reply')}</span>
-                        <span class="mp-switch"><input type="checkbox" id="mp-ai-toggle" ${conv.aiEnabled !== false && aiChannelOn ? 'checked' : ''} ${conv.optedOut || !aiChannelOn ? 'disabled' : ''}><span></span></span>
-                    </label>
-                    ${tip(L('Activé : votre assistant IA répond automatiquement aux nouveaux messages de ce contact. Désactivé : vous répondez vous-même. Vous pouvez reprendre la main à tout moment.', 'On: your AI assistant automatically replies to new messages from this contact. Off: you reply yourself. You can take over at any time.'))}
+                <!-- Actions stay together: on a narrow screen they move as one row under the name -->
+                <div style="display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
+                    ${isCall ? `<a class="btn btn-sm" href="tel:${esc(conv.contactId)}" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; border:1px solid ${ch.color}; color:${ch.color};"><span class="material-icons" style="font-size:1rem;">call</span>${L('Rappeler', 'Call back')}</a>` : ''}
+                    <div style="display:${isCall ? 'none' : 'flex'}; align-items:center; gap:8px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;">
+                            <span class="mp-muted">${L('IA pour ce contact', 'AI for this contact')}</span>
+                            <span class="mp-switch"><input type="checkbox" id="mp-ai-toggle" ${conv.aiEnabled !== false && aiChannelOn ? 'checked' : ''} ${conv.optedOut || !aiChannelOn ? 'disabled' : ''}><span></span></span>
+                        </label>
+                        ${tip(L('Activé : votre assistant IA répond automatiquement aux nouveaux messages de ce contact. Désactivé : vous répondez vous-même. Ce réglage ne concerne que ce contact : l\'IA du canal reste active pour les autres.', 'On: your AI assistant automatically replies to new messages from this contact. Off: you reply yourself. This only affects this contact: the channel\'s AI stays on for everyone else.'))}
+                    </div>
+                    <button class="mp-iconbtn" id="mp-archive" title="${conv.archived ? L('Désarchiver', 'Unarchive') : L('Archiver (masquée jusqu\'au prochain message)', 'Archive (hidden until the next message)')}"><span class="material-icons">${conv.archived ? 'unarchive' : 'archive'}</span></button>
+                    <button class="mp-iconbtn danger" id="mp-delete" title="${L('Supprimer la conversation', 'Delete the conversation')}"><span class="material-icons">delete</span></button>
                 </div>
             </div>
             ${isCall ? `
@@ -1182,9 +1186,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 <span class="material-icons" style="font-size:1rem;">support_agent</span>
                 <span style="flex:1;">${L('Appels répondus par votre assistant téléphonique : un résumé par appel.', 'Calls answered by your phone assistant: one summary per call.')}</span>
             </div>` : `
-            <div style="display:flex; align-items:center; gap:8px; padding:8px 16px; font-size:.78rem; border-bottom:1px solid var(--border); background:${aiOn ? 'rgba(62,207,142,.07)' : 'rgba(245,165,36,.08)'}; color:${aiOn ? '#3ecf8e' : '#f5a524'};">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 16px; font-size:.78rem; border-bottom:1px solid var(--border); background:${aiOn ? 'rgba(62,207,142,.07)' : 'rgba(245,165,36,.08)'}; color:${aiOn ? '#3ecf8e' : '#f5a524'};">
                 <span class="material-icons" style="font-size:1rem;">${aiOn ? 'smart_toy' : 'person'}</span>
-                <span style="flex:1;">${aiOn ? L('L\'assistant IA répond automatiquement à ce contact.', 'The AI assistant replies to this contact automatically.') : `<strong>${L('IA désactivée', 'AI is off')}</strong> · ${esc(aiReason)}`}</span>
+                <span style="flex:1 1 220px; min-width:0;">${aiOn ? L('L\'assistant IA répond automatiquement à ce contact.', 'The AI assistant replies to this contact automatically.') : `<strong>${contactPaused ? L('IA en pause', 'AI paused') : L('IA désactivée', 'AI is off')}</strong> · ${esc(aiReason)}`}</span>
+                ${contactPaused ? `<button class="btn btn-sm" id="mp-ai-resume" style="border:1px solid #f5a524; color:#f5a524; background:transparent; white-space:nowrap; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:.95rem;">smart_toy</span>${L('Réactiver l\'IA', 'Turn AI back on')}</button>` : ''}
             </div>`}
             <div id="mp-msgs" style="flex:1; overflow-y:auto; padding:14px 18px;">${msgs || (aiTyping ? '' : `<div class="mp-muted" style="font-size:.85rem;">${L('Aucun message.', 'No messages.')}</div>`)}${typingHtml}</div>
             <div data-tip-host style="padding:10px 12px; border-top:1px solid var(--border); display:${isCall ? 'none' : 'flex'}; gap:8px; align-items:flex-end;">
@@ -1246,6 +1251,14 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const reply = thread.querySelector('#mp-reply');
         reply.value = draft;
 
+        // "Turn AI back on" in the banner = the contact switch
+        thread.querySelector('#mp-ai-resume')?.addEventListener('click', () => {
+            const t = thread.querySelector('#mp-ai-toggle');
+            if (!t || t.disabled) return;
+            t.checked = true;
+            t.dispatchEvent(new Event('change'));
+        });
+
         thread.querySelector('#mp-ai-toggle').addEventListener('change', async (e) => {
             try {
                 await api(`/conversations/${encodeURIComponent(convId)}`, { method: 'PATCH', body: { aiEnabled: e.target.checked } });
@@ -1290,6 +1303,9 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         body.innerHTML = `<div class="mp-muted">${L('Chargement des canaux…', 'Loading channels…')}</div>`;
         try { await loadChannels(); }
         catch (e) { body.innerHTML = `<div class="text-danger">${esc(e.message)}</div>`; return; }
+        // Contacts with AI paused, per channel (shown under the channel switch)
+        if (!state.conversations.length) await loadConversations(true).catch(() => { });
+        const pausedOn = (c) => state.conversations.filter(v => v.aiEnabled === false && !v.optedOut && (v.channelId === c.id || (!v.channelId && v.channel === c.type))).length;
 
         if (!state.channels.length) {
             body.innerHTML = `
@@ -1328,7 +1344,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                         <div class="mp-col-opt"><span class="mp-chip ${c.active ? 'ok' : 'off'}">${c.active ? L('Actif', 'Active') : L('En pause', 'Paused')}</span></div>
                         <label class="mp-col-opt" style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;" title="${L('L\'agent répond automatiquement aux messages de ce canal', 'The agent automatically replies to messages on this channel')}">
                             <span class="mp-switch"><input type="checkbox" class="mp-quick-ai" ${c.aiEnabled ? 'checked' : ''} ${agent ? '' : 'disabled'}><span></span></span>
-                            <span class="mp-muted">${c.aiEnabled ? L('Activée', 'On') : L('Désactivée', 'Off')}</span>
+                            <span class="mp-muted">${c.aiEnabled ? L('Activée', 'On') : L('Désactivée', 'Off')}${c.aiEnabled && pausedOn(c) ? `<br><span style="color:#f5a524; font-size:.72rem;" title="${L('Contacts pour qui l\'IA est en pause dans la boîte de réception', 'Contacts with AI paused in the inbox')}">${pausedOn(c)} ${L('contact(s) en pause', 'contact(s) paused')}</span>` : ''}</span>
                         </label>
                         <div class="mp-actions">
                             ${smsUrl ? `<button class="mp-iconbtn mp-copy-btn" data-copy="${esc(smsUrl)}" title="${L('Copier le webhook Twilio (« A message comes in », HTTP POST)', 'Copy the Twilio webhook ("A message comes in", HTTP POST)')}"><span class="material-icons">link</span></button>` : ''}
@@ -1354,7 +1370,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <button class="btn btn-primary" id="mp-add"><span class="material-icons" style="font-size:1.1rem; vertical-align:text-bottom;">add</span> ${L('Connecter un canal', 'Connect a channel')}</button>
                 </div>
                 <div class="mp-list">
-                    <div class="mp-list-head"><div>${L('Canal', 'Channel')}</div><div>Agent</div><div>${L('Connexion', 'Connection')}</div><div>${L('Statut', 'Status')}</div><div>${L('Réponses IA', 'AI replies')}</div><div style="text-align:right;">Actions</div></div>
+                    <div class="mp-list-head"><div>${L('Canal', 'Channel')}</div><div>Agent</div><div>${L('Connexion', 'Connection')}</div><div>${L('Statut', 'Status')}</div><div>${L('IA du canal', 'Channel AI')}</div><div style="text-align:right;">Actions</div></div>
                     ${cards}
                 </div>
                 <details class="mp-tech" style="margin-top:20px;">

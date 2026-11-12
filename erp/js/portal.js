@@ -341,7 +341,7 @@ const mountMessages = async () => {
     const el = document.getElementById('tab-messages');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261112');
+        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261112b');
         inbox = renderProjectMessaging(el, {
             projectId: currentProjectId,
             apiBase,
@@ -390,7 +390,7 @@ const startNotifications = async () => {
     if (notifyStarted || !currentProjectId) return;
     notifyStarted = true;
     try {
-        const { initPortalNotify } = await import('./modules/portal_notify.js?v=20261112');
+        const { initPortalNotify } = await import('./modules/portal_notify.js?v=20261112b');
         initPortalNotify({
             db, fs: { onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc, doc },
             projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
