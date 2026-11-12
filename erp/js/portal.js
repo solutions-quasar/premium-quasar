@@ -59,6 +59,12 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 const showLoginOrSetup = async () => {
+    // Signed out: a clean address. A screen asked for (link from an email or a notification) is kept
+    // for after sign-in.
+    if (location.hash.length > 1) {
+        try { sessionStorage.setItem('portal_after_login', location.hash); } catch (_) { }
+        history.replaceState(null, '', location.pathname + location.search);
+    }
     const urlParams = new URLSearchParams(window.location.search);
     const inviteToken = urlParams.get('invite');
 
@@ -316,6 +322,12 @@ const showDashboard = async () => {
     const qs = new URLSearchParams(window.location.search);
     if (qs.has('gmail')) history.replaceState(null, '', '#connect');
     else if (qs.has('billing')) history.replaceState(null, '', '#subscription');
+    // Back to the screen asked for before sign-in, if any
+    try {
+        const wanted = sessionStorage.getItem('portal_after_login');
+        sessionStorage.removeItem('portal_after_login');
+        if (wanted && location.hash.length <= 1) history.replaceState(null, '', wanted);
+    } catch (_) { }
     applyRoute();
     startNotifications();
     savePortalLang();
@@ -532,6 +544,9 @@ window.connectGoogle = async () => {
 };
 
 window.logout = () => {
+    // Leaving on purpose: no screen to come back to
+    try { sessionStorage.removeItem('portal_after_login'); } catch (_) { }
+    history.replaceState(null, '', location.pathname);
     signOut(auth).then(() => window.location.reload());
 };
 
