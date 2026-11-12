@@ -427,7 +427,7 @@ const mountConnect = async () => {
     if (!el || !currentProjectId) return;
     connectMounted = true;
     try {
-        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261111');
+        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261112');
         renderChannelConnect(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken() });
     } catch (e) {
         connectMounted = false;
