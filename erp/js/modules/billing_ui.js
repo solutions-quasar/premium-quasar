@@ -14,6 +14,8 @@ const date = (iso) => iso ? new Date(iso).toLocaleDateString(isEn() ? 'en-CA' : 
 
 export const STYLES = `
 .bl { display:flex; flex-direction:column; gap:14px; max-width:860px; }
+.bl > #bl-body { display:flex; flex-direction:column; gap:16px; }
+.bl > #bl-body > .bl-status { margin-bottom:0; }
 .bl-card { background:var(--bg-card, #121418); border:1px solid var(--border, #2d3139); border-radius:16px; padding:16px; }
 .bl-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .bl-title { font-weight:700; font-size:1.05rem; }

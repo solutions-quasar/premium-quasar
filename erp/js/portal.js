@@ -471,7 +471,7 @@ const mountBilling = async () => {
     const el = document.getElementById('billing-root');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectBilling } = await import('./modules/billing_ui.js?v=20261112');
+        const { renderProjectBilling } = await import('./modules/billing_ui.js?v=20261112d');
         renderProjectBilling(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
     } catch (e) {
         console.error('[Portal] Billing load error:', e);
