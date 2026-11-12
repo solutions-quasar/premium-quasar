@@ -47,6 +47,9 @@ const PUBLIC_BASE = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 
 const DEFAULT_CATALOG = {
     currency: 'cad',
+    // 'erp': rates from the ERP tax rules (Sales › Settings), applied as fixed Stripe tax rates (billing/taxes.js)
+    // 'stripe': Stripe Tax computes the tax from the customer's address · 'none': no tax
+    taxMode: 'erp',
     automaticTax: false,
     base: {
         name: 'Agent IA Quasar',
@@ -121,8 +124,11 @@ async function getCatalog() {
     const snap = await CATALOG_REF().get();
     if (!snap.exists) return { ...DEFAULT_CATALOG, isDefault: true };
     const c = snap.data();
-    return { ...DEFAULT_CATALOG, ...c, base: { ...DEFAULT_CATALOG.base, ...c.base }, setupFee: { ...DEFAULT_CATALOG.setupFee, ...c.setupFee }, overage: { ...DEFAULT_CATALOG.overage, ...c.overage }, minuteOverage: { ...DEFAULT_CATALOG.minuteOverage, ...c.minuteOverage }, presentation: { ...DEFAULT_CATALOG.presentation, ...(c.presentation || {}) }, stripe: c[STRIPE_FIELD] || {} };
+    return { ...DEFAULT_CATALOG, ...c, base: { ...DEFAULT_CATALOG.base, ...c.base }, setupFee: { ...DEFAULT_CATALOG.setupFee, ...c.setupFee }, overage: { ...DEFAULT_CATALOG.overage, ...c.overage }, minuteOverage: { ...DEFAULT_CATALOG.minuteOverage, ...c.minuteOverage }, presentation: { ...DEFAULT_CATALOG.presentation, ...(c.presentation || {}) }, stripe: c[STRIPE_FIELD] || {},
+        // Catalogs saved before tax modes existed: Stripe Tax if it was on, else the ERP rules
+        taxMode: TAX_MODES.includes(c.taxMode) ? c.taxMode : (c.automaticTax ? 'stripe' : 'erp') };
 }
+const TAX_MODES = ['erp', 'stripe', 'none'];
 
 /** Lines typed in a textarea (or an array) → trimmed non-empty lines. */
 const toLines = (v, max = 12) => (Array.isArray(v) ? v : String(v || '').split('\n')).map(s => String(s).trim().replace(/^[-•·✓*]\s*/, '').slice(0, 200)).filter(Boolean).slice(0, max);
@@ -153,7 +159,8 @@ function cleanCatalog(input, previous) {
     if (new Set(options.map(o => o.key)).size !== options.length) throw new Error('Deux options ont la même clé.');
     return {
         currency: 'cad',
-        automaticTax: !!input.automaticTax,
+        taxMode: TAX_MODES.includes(input.taxMode) ? input.taxMode : (input.automaticTax ? 'stripe' : (previous.taxMode || 'erp')),
+        automaticTax: input.taxMode ? input.taxMode === 'stripe' : !!input.automaticTax,
         base: { name: str(input.base?.name, 120) || DEFAULT_CATALOG.base.name, description: str(input.base?.description), nameEn: str(input.base?.nameEn, 120), descriptionEn: str(input.base?.descriptionEn), monthly: num(input.base?.monthly), includedConversations: Math.round(num(input.base?.includedConversations)) },
         setupFee: { name: str(input.setupFee?.name, 120) || DEFAULT_CATALOG.setupFee.name, description: str(input.setupFee?.description), amount: num(input.setupFee?.amount) },
         overage: { name: str(input.overage?.name, 120) || DEFAULT_CATALOG.overage.name, unitPrice: num(input.overage?.unitPrice) },
@@ -416,10 +423,14 @@ const publicOffer = (offer) => ({
 });
 
 async function projectSummary(projectId, { staff = false } = {}) {
-    const [project, catalog] = await Promise.all([getProject(projectId), getCatalog()]);
+    const [project, catalog, taxRules] = await Promise.all([getProject(projectId), getCatalog(), taxes.rules()]);
     const offer = offerOf(project, catalog);
+    const tax = await taxes.forProject(project, taxRules);
     const base = {
         stripe: !!stripe, ready: !!catalog.stripe?.baseProduct,
+        tax: staff
+            ? { ...taxes.publicTax(catalog.taxMode, tax), mode: catalog.taxMode, source: tax.source, override: project.taxProvince || '', provinces: taxRules.map(r => r.province) }
+            : taxes.publicTax(catalog.taxMode, tax),
         // Client view: English names/descriptions from the price list when they match (portal in English)
         offer: staff ? offer : (() => {
             const pub = withEnglishNames(publicOffer(offer), catalog);
@@ -518,6 +529,40 @@ async function couponFor(projectId, offer) {
     return coupon.id;
 }
 
+// ---------- Taxes (ERP rules → fixed Stripe tax rates) ----------
+
+const taxes = require('./taxes');
+
+/** Stripe tax rate ids for the project (ERP mode), [] when exempt / no rule / other modes. */
+async function taxRateIdsFor(project, catalog, tax = null) {
+    if (catalog.taxMode !== 'erp') return [];
+    const t = tax || await taxes.forProject(project);
+    return taxes.stripeRateIds({ stripe, catalogRef: CATALOG_REF(), stripeField: STRIPE_FIELD, cached: catalog.stripe?.taxRates || {} }, t);
+}
+
+/** Puts the project's current taxes on its live subscription (next invoices). */
+async function applyTaxesToSubscription(projectId) {
+    requireStripe();
+    const [project, catalog] = await Promise.all([getProject(projectId), getCatalog()]);
+    if (catalog.taxMode !== 'erp') return { applied: false, reason: 'tax_mode_' + catalog.taxMode };
+    const { sub } = await syncProjectSubscription(project, catalog);
+    if (!sub || !['active', 'trialing', 'past_due', 'unpaid'].includes(sub.status)) return { applied: false, reason: 'no_subscription' };
+    const ids = await taxRateIdsFor(project, catalog);
+    await stripe.subscriptions.update(sub.id, { default_tax_rates: ids.length ? ids : '' });
+    return { applied: true, rates: ids.length };
+}
+
+/** Staff: tax province of a project ('' = follow the CRM client, 'EXEMPT' = no tax, or a rule's province). */
+async function setTaxProvince(projectId, province) {
+    const value = String(province || '').trim();
+    if (value && value !== taxes.EXEMPT && !(await taxes.rules()).some(r => r.province.toLowerCase() === value.toLowerCase())) {
+        throw new Error("Province inconnue : ajoutez-la d'abord dans Ventes › Paramètres › Règles de taxes.");
+    }
+    await db.collection('ai_projects').doc(projectId).set({ taxProvince: value || FieldValue.delete() }, { merge: true });
+    const applied = stripe ? await applyTaxesToSubscription(projectId).catch(e => ({ applied: false, error: e.message })) : { applied: false };
+    return { tax: await taxes.forProject(await getProject(projectId)), subscription: applied };
+}
+
 async function createCheckout(projectId, { options = [], withSetup = true, returnTo, user, termsAcceptedAt = null }) {
     requireStripe();
     const [project, catalog] = await Promise.all([getProject(projectId), getCatalog()]);
@@ -542,16 +587,19 @@ async function createCheckout(projectId, { options = [], withSetup = true, retur
         ...(withSetup && offer.setupFee > 0 ? [ids.setupProduct ? line(ids.setupProduct, offer.setupFee, false) : lineNamed(catalog.setupFee.name, '', offer.setupFee, false)] : [])
     ];
     const coupon = await couponFor(projectId, offer);
+    // ERP taxes: on the subscription (every monthly invoice, metered usage included) and on one-time lines
+    const taxRates = await taxRateIdsFor(project, catalog);
+    if (taxRates.length) line_items.forEach(li => { if (li.price_data && !li.price_data.recurring) li.tax_rates = taxRates; });
     const back = returnTo && allowedReturn(returnTo) ? returnTo.split('#')[0] : `${PUBLIC_BASE}/portal.html`;
     const sep = back.includes('?') ? '&' : '?';
     const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
         customer,
         line_items,
-        subscription_data: { metadata: { projectId, source: 'quasar_ai_agents', ...(termsAcceptedAt ? { termsAcceptedAt } : {}) } },
+        subscription_data: { metadata: { projectId, source: 'quasar_ai_agents', ...(termsAcceptedAt ? { termsAcceptedAt } : {}) }, ...(taxRates.length ? { default_tax_rates: taxRates } : {}) },
         metadata: { projectId, type: 'ai_agent_subscription' },
-        automatic_tax: { enabled: !!catalog.automaticTax },
-        ...(catalog.automaticTax ? { customer_update: { address: 'auto' } } : {}),
+        automatic_tax: { enabled: catalog.taxMode === 'stripe' },
+        ...(catalog.taxMode === 'stripe' ? { customer_update: { address: 'auto' } } : {}),
         billing_address_collection: 'required',
         ...(coupon ? { discounts: [{ coupon }] } : { allow_promotion_codes: true }),
         locale: 'auto',
@@ -637,6 +685,7 @@ async function proposal(proposalId) {
         includes: offer.includes?.length ? { fr: offer.includes, en: offer.includes } : { fr: pres.includes, en: pres.includesEn },
         setupIncludes: offer.setupIncludes?.length ? { fr: offer.setupIncludes, en: offer.setupIncludes } : { fr: pres.setupIncludes, en: pres.setupIncludesEn },
         offer: withEnglishNames(publicOffer(offer), catalog),
+        tax: taxes.publicTax(catalog.taxMode, await taxes.forProject(project)),
         subscribed
     };
 }
@@ -824,6 +873,7 @@ async function applySubscriptionEvent(projectId) {
             details: [
                 { label: 'Statut', value: esc(billing.status) },
                 { label: 'Options', value: esc((billing.options || []).join(', ') || 'aucune') },
+                { label: 'Taxes', value: await taxes.forProject(project).then(t => t.exempt ? 'Exempté (hors Canada)' : t.province ? `${esc(t.province)} : ${esc(t.label)}` : "⚠️ Aucune province de taxe : à régler dans l'ERP").catch(() => '—') },
                 { label: 'Agents activés', value: String(agents.size) },
                 ...todo.map((t, i) => ({ label: `À faire ${i + 1}`, value: esc(t) }))
             ],
@@ -965,6 +1015,7 @@ function mountBilling(app, { verifyToken }) {
     router.put('/catalog', verifyToken, staff, handle(async (req) => ({ catalog: await saveCatalog(req.body || {}, req.user) })));
     router.post('/catalog/sync', verifyToken, staff, handle(async () => ({ catalog: await syncCatalog() })));
     router.put('/projects/:projectId/offer', verifyToken, staff, handle(async (req) => ({ offer: await saveOffer(req.params.projectId, req.body || {}, req.user) })));
+    router.put('/projects/:projectId/tax', verifyToken, staff, handle(async (req) => setTaxProvince(req.params.projectId, req.body?.province)));
     router.delete('/projects/:projectId/offer', verifyToken, staff, handle(async (req) => {
         await db.collection('ai_projects').doc(req.params.projectId).update({ billingOffer: FieldValue.delete() });
         return {};
@@ -1016,4 +1067,4 @@ function mountBilling(app, { verifyToken }) {
 
 module.exports = { mountBilling, recordAiConversation, recordVoiceMinutes, voiceStatus, serviceStatus, applySubscriptionEvent, getCatalog, DEFAULT_CATALOG, STRIPE_TEST_MODE,
     // for local tests
-    _syncCatalog: syncCatalog, _createCheckout: createCheckout, _overview: overview, _refreshOverview: refreshOverview, _projectSummary: projectSummary, _portalSession: portalSession };
+    _syncCatalog: syncCatalog, _createCheckout: createCheckout, _overview: overview, _refreshOverview: refreshOverview, _projectSummary: projectSummary, _portalSession: portalSession, _setTaxProvince: setTaxProvince, _applyTaxesToSubscription: applyTaxesToSubscription };

@@ -384,7 +384,7 @@ window.showProjectTab = async (tab, subTab = null) => {
         // This client's offer and subscription only; the shared price list lives in "Pricing and subscriptions"
         contentEl.innerHTML = tabIntro('billing') + `<div style="text-align:right; margin:-4px 0 10px;"><a href="#" class="text-sm" style="color:var(--gold);" onclick="event.preventDefault(); window.agent_openPricing('catalog');">${mpL('Modifier la grille commune', 'Edit the shared price list')} →</a></div><div id="bl-project"></div>`;
         try {
-            const { renderProjectBilling } = await import('./billing_ui.js?v=20261112d');
+            const { renderProjectBilling } = await import('./billing_ui.js?v=20261112t');
             renderProjectBilling(contentEl.querySelector('#bl-project'), { projectId: activeProjectId, apiBase: API_BASE, getToken: getAuthToken, isStaff: true });
         } catch (e) {
             contentEl.innerHTML = `<div class="text-danger">${e.message}</div>`;
@@ -428,7 +428,7 @@ window.agent_openPricing = async (tab = 'overview') => {
     const contentEl = document.getElementById('ai-agent-content');
     contentEl.innerHTML = `<div class="text-muted">${mpL('Chargement…', 'Loading…')}</div>`;
     try {
-        const { renderBillingOverview } = await import('./billing_ui.js?v=20261112d');
+        const { renderBillingOverview } = await import('./billing_ui.js?v=20261112t');
         if (currentProjectTab !== 'pricing') return;
         renderBillingOverview(contentEl, {
             apiBase: API_BASE, getToken: getAuthToken, initialTab: tab, embedded: true, onTabChange: (t) => { pricingTab = t; },
