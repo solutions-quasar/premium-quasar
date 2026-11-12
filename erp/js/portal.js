@@ -367,6 +367,8 @@ const mountMessages = async () => {
 };
 
 // Unread badge on the Messages tab (refreshed every minute)
+// Tab title without any counter, read once (the counter is always rebuilt from it)
+const BASE_TITLE = document.title.replace(/^(\(\d+\)\s*)+/, '') || 'Solutions Quasar Client Portal';
 const refreshUnreadBadge = async () => {
     const badge = document.getElementById('nav-msg-badge');
     if (!badge || !auth.currentUser || !currentProjectId) return;
@@ -374,11 +376,12 @@ const refreshUnreadBadge = async () => {
         const token = await auth.currentUser.getIdToken();
         const res = await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/conversations`, { headers: { Authorization: `Bearer ${token}` } });
         const data = await res.json();
-        const n = (data.conversations || []).filter(c => c.unread).length;
+        // One count for all channels (archived conversations excluded)
+        const n = (data.conversations || []).filter(c => c.unread && !c.archived).length;
         badge.textContent = n;
         badge.style.display = n ? '' : 'none';
         // Unread count in the browser tab title, e.g. "(2) Solutions Quasar Client Portal"
-        document.title = `${n ? `(${n}) ` : ''}${document.title.replace(/^(d+)s*/, '')}`;
+        document.title = n ? `(${n}) ${BASE_TITLE}` : BASE_TITLE;
         document.getElementById('menu-fab')?.classList.toggle('has-unread', n > 0);
     } catch (_) { /* badge is optional */ }
 };

@@ -94,7 +94,7 @@ function texts(r, business, lang) {
     const email = lang === 'fr' ? `Bonjour${first ? ` ${first}` : ''},\n\n${fr}\n\n${business}`
         : lang === 'en' ? `Hello${first ? ` ${first}` : ''},\n\n${en}\n\n${business}`
             : `Bonjour${first ? ` ${first}` : ''},\n\n${fr}\n\n—\n\nHello${first ? ` ${first}` : ''},\n\n${en}\n\n${business}`;
-    const tidy = (x) => x.replace(/../g, '.');
+    const tidy = (x) => x.replace(/\.\./g, '.'); // "3:00 p.m.." -> "3:00 p.m."
     return { sms: tidy(sms), subject, email: tidy(email), params: [first || r.name || '', whenText(r, lang === 'fr' ? 'fr' : 'en')] };
 }
 
