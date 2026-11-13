@@ -1136,6 +1136,15 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             email: L('La réponse part de votre adresse Gmail, dans le même fil de discussion.', 'The reply is sent from your Gmail address, in the same thread.')
         }[conv.channel] || '';
 
+        // WhatsApp delivery: ✓ sent, ✓✓ delivered, ✓✓ (blue) read, ⚠ not delivered + the reason
+        const deliveryHtml = (m) => {
+            if (m.status === 'failed') {
+                const why = m.error?.reason || [m.error?.title, m.error?.details].filter(Boolean).join(' : ') || L('raison inconnue', 'unknown reason');
+                return `<div style="margin:4px 4px 0; font-size:.72rem; color:#fca5a5; text-align:right; line-height:1.4;">⚠ ${L('Non livré', 'Not delivered')}${m.error?.code ? ` (${esc(m.error.code)})` : ''} · ${esc(why)}</div>`;
+            }
+            const label = { sent: L('Envoyé', 'Sent'), delivered: L('Livré', 'Delivered'), read: L('Lu', 'Read') }[m.status];
+            return label ? `<div style="margin:3px 4px 0; font-size:.7rem; text-align:right; color:${m.status === 'read' ? '#38bdf8' : 'var(--text-muted)'};">${m.status === 'sent' ? '✓' : '✓✓'} ${label}</div>` : '';
+        };
         const msgs = (conv.messages || []).map(m => {
             if (m.role === 'system') return `<div style="text-align:center; margin:10px 0;"><span class="mp-chip warn">${esc(m.content)}</span></div>`;
             const mine = m.role === 'assistant';
@@ -1145,6 +1154,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <div style="max-width:72%;">
                         <div class="mp-muted" style="font-size:.7rem; margin:0 4px 3px; text-align:${mine ? 'right' : 'left'};">${esc(who)} · ${fmtTime(m.timestamp)}</div>
                         <div style="padding:9px 13px; border-radius:${mine ? '14px 14px 4px 14px' : '14px 14px 14px 4px'}; background:${mine ? (m.author === 'ai' ? 'rgba(223,165,58,.16)' : 'rgba(62,207,142,.12)') : 'var(--bg-card)'}; border:1px solid ${mine ? (m.author === 'ai' ? 'rgba(223,165,58,.35)' : 'rgba(62,207,142,.3)') : 'var(--border)'}; white-space:pre-wrap; word-break:break-word; ${m.dryRun ? 'border-style:dashed;' : ''}">${esc(m.content)}</div>
+                        ${mine && m.status ? deliveryHtml(m) : ''}
                     </div>
                 </div>`;
         }).join('');

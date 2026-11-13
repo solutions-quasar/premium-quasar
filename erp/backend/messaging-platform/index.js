@@ -126,7 +126,12 @@ async function processMetaPayload(body) {
         for (const entry of body.entry || []) {
             for (const change of entry.changes || []) {
                 const value = change.value || {};
-                if (!value.messages?.length) continue; // statuses, etc.
+                // Delivery statuses of what we sent (sent / delivered / read / failed + reason)
+                if (value.statuses?.length && !connect.isBlockedMetaId(entry.id)) {
+                    const stChannel = await core.getChannel('whatsapp', value.metadata?.phone_number_id);
+                    if (stChannel) for (const st of value.statuses) jobs.push(core.recordDeliveryStatus({ channel: stChannel, status: st }));
+                }
+                if (!value.messages?.length) continue;
                 // Shared test account (also on the private Quasar inbox): never answer from the client platform
                 if (connect.isBlockedMetaId(entry.id)) continue;
                 const channel = await core.getChannel('whatsapp', value.metadata?.phone_number_id);

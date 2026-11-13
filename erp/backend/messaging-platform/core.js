@@ -138,6 +138,65 @@ async function claimEvent(eventId) {
 }
 
 /** Appends a message in a transaction; skips a messageId already in the thread. */
+// ---------- Delivery status (WhatsApp: sent → delivered → read, or failed with a reason) ----------
+
+const STATUS_RANK = { sent: 1, delivered: 2, read: 3, failed: 4 };
+// Common WhatsApp errors, in plain words (shown under the message in the inbox)
+const WA_ERRORS = {
+    131042: 'Problème de paiement sur le compte WhatsApp Business (ajoutez ou corrigez le moyen de paiement dans Meta).',
+    141006: 'Problème de paiement sur le compte WhatsApp Business (ajoutez ou corrigez le moyen de paiement dans Meta).',
+    131026: 'Message non livrable : ce numéro n\'a pas WhatsApp, n\'a pas accepté les conditions, ou son application est trop ancienne.',
+    131047: 'Plus de 24 h depuis le dernier message du client : seul un modèle approuvé peut être envoyé.',
+    131049: 'Meta a retenu ce message pour limiter le nombre de messages reçus par ce client. Réessayez plus tard.',
+    131050: 'Le client a choisi de ne plus recevoir de messages marketing de votre entreprise.',
+    131051: 'Type de message non pris en charge.',
+    131053: 'Le fichier joint n\'a pas pu être envoyé.',
+    131056: 'Trop de messages envoyés à ce numéro en peu de temps. Attendez un peu.',
+    130472: 'Le numéro du client fait partie d\'une expérience de Meta : message non livré.',
+    132000: 'Le nombre de variables ne correspond pas au modèle.',
+    132001: 'Ce modèle n\'existe pas dans cette langue, ou n\'est pas approuvé.',
+    132005: 'Le texte du modèle, une fois rempli, est trop long.',
+    132007: 'Le contenu du modèle ne respecte pas les règles de WhatsApp.',
+    132012: 'Le format des variables ne correspond pas au modèle.',
+    132015: 'Ce modèle est en pause (qualité trop basse).',
+    132016: 'Ce modèle est désactivé.',
+    133010: 'Le numéro WhatsApp Business n\'est pas enregistré.',
+    368: 'Compte temporairement bloqué par Meta pour non-respect des règles.'
+};
+
+/** A status webhook: updates the matching sent message (never goes backwards, except to "failed"). */
+async function recordDeliveryStatus({ channel, status }) {
+    const contactId = String(status.recipient_id || '');
+    const messageId = status.id;
+    if (!contactId || !messageId || !STATUS_RANK[status.status]) return;
+    const err = status.errors?.[0];
+    if (status.status === 'failed') console.warn(`[MP] WhatsApp message ${messageId} to ${contactId} FAILED: ${err?.code} ${err?.title || ''} ${err?.error_data?.details || err?.message || ''}`);
+    const ref = conversationsRef(channel.projectId).doc(`whatsapp_${contactId}`);
+    // The status can arrive before our own send is recorded: try again a few seconds later
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const done = await applyStatus(ref, messageId, status, err);
+        if (done) return;
+        await new Promise(r => setTimeout(r, 2500));
+    }
+}
+function applyStatus(ref, messageId, status, err) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return false;
+        const messages = snap.data().messages || [];
+        const i = messages.findIndex(m => m.messageId === messageId);
+        if (i === -1) return false;
+        const cur = messages[i];
+        if ((STATUS_RANK[cur.status] || 0) >= STATUS_RANK[status.status] && status.status !== 'failed') return true;
+        messages[i] = {
+            ...cur, status: status.status, statusAt: status.timestamp ? new Date(Number(status.timestamp) * 1000).toISOString() : nowIso(),
+            ...(status.status === 'failed' && err ? { error: { code: err.code || null, title: String(err.title || '').slice(0, 200), details: String(err.error_data?.details || err.message || '').slice(0, 400), reason: WA_ERRORS[err.code] || null } } : {})
+        };
+        tx.set(ref, { messages }, { merge: true });
+        return true;
+    });
+}
+
 async function appendMessage(projectId, convId, message, fields = {}) {
     const ref = conversationsRef(projectId).doc(convId);
     // Firestore rejects undefined values
@@ -608,6 +667,7 @@ async function syncAllEmailChannels() {
 
 module.exports = {
     appendMessage, // also used by the voice module to log phone calls (channel "voice")
+    recordDeliveryStatus,
     _generateReply: generateReply, // for local tests
     startOutbound,
     listWhatsAppTemplates,
