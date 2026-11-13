@@ -370,7 +370,7 @@ window.showProjectTab = async (tab, subTab = null) => {
     if (tab === 'voice') {
         contentEl.innerHTML = tabIntro('voice') + '<div id="vc-project"></div><div id="rm-project" style="margin-top:16px;"></div>';
         try {
-            const { renderVoice } = await import('./voice_ui.js?v=20261111');
+            const { renderVoice } = await import('./voice_ui.js?v=20261113b');
             renderVoice(contentEl.querySelector('#vc-project'), { projectId: activeProjectId, apiBase: API_BASE, getToken: getAuthToken, isStaff: true });
             // Appointment reminders (SMS, email, WhatsApp) for the appointments the assistant books
             const { renderReminders } = await import('./reminders_ui.js?v=20261112');

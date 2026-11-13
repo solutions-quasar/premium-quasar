@@ -495,7 +495,7 @@ const mountPhone = async () => {
     if (!el || !currentProjectId) return;
     phoneMounted = true;
     try {
-        const { renderVoice } = await import('./modules/voice_ui.js?v=20261113');
+        const { renderVoice } = await import('./modules/voice_ui.js?v=20261113b');
         renderVoice(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false, booking: false, onAgenda: () => window.switchTab('agenda') });
     } catch (e) { phoneMounted = false; console.error('[Portal] Phone load error:', e); }
 };
