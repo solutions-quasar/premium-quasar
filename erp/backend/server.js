@@ -41,6 +41,9 @@ app.use(cors({
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], // PUT: price list, client offers, phone settings
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-ID']
 }));
+// API answers are live data: never stored by the browser or the Hosting CDN (a route may still set its own cache)
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+
 app.use(express.json({
     limit: '50mb',
     verify: (req, res, buf) => {

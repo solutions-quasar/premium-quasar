@@ -336,7 +336,7 @@ const mountMessages = async () => {
     const el = document.getElementById('tab-messages');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261113s');
+        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261113c');
         inbox = renderProjectMessaging(el, {
             projectId: currentProjectId,
             apiBase,

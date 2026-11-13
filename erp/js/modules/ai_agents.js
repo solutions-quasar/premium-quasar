@@ -348,7 +348,7 @@ window.selectProject = async (id, json) => {
 // Final prompt of an agent on the client Messaging Platform (platform rules + agent + tools + channel)
 window.agent_showPromptPreview = async (agentId) => {
     if (!activeProjectId || !agentId) return;
-    const { showPromptPreview } = await import('./mp_inbox.js?v=20261113s');
+    const { showPromptPreview } = await import('./mp_inbox.js?v=20261113c');
     showPromptPreview({ apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, channel: 'sms' });
 };
 
@@ -364,7 +364,7 @@ window.agent_openPromptGenerator = async (agentId) => {
     }
     if (!initialBrief.businessName && currentProject?.clientName) initialBrief.businessName = currentProject.name || '';
     if (!initialBrief.agentName) initialBrief.agentName = document.getElementById('ag-name')?.value || '';
-    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261113s');
+    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261113c');
     openPromptGenerator({
         apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, initialBrief,
         onUse: (text) => {
@@ -436,7 +436,7 @@ window.showProjectTab = async (tab, subTab = null) => {
         if (projectId !== activeProjectId || currentProjectTab !== 'messaging') return; // changed while loading
         const agents = snap.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
         contentEl.innerHTML = tabIntro('messaging') + '<div id="aia-mp" style="height:calc(100% - 60px); min-height:520px;"></div>';
-        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261113s');
+        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261113c');
         const initialConvId = pendingConvId;
         pendingConvId = null;
         erpInbox = renderProjectMessaging(contentEl.querySelector('#aia-mp'), {

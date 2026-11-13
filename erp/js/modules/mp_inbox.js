@@ -415,7 +415,8 @@ export function renderProjectMessaging(container, opts) {
         const res = await fetch(`${state.apiBase}/api/mp/projects/${state.projectId}${path}`, {
             method,
             headers: { 'Authorization': `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-            body: body ? JSON.stringify(body) : undefined
+            body: body ? JSON.stringify(body) : undefined,
+            cache: 'no-store' // never reuse an old answer (e.g. a 404 kept after a conversation was deleted then recreated)
         });
         const data = await res.json().catch(() => ({}));
         if (data.code === 'embed_expired') throw new Error(L('Session expirée : rechargez la page.', 'Session expired: reload the page.'));
