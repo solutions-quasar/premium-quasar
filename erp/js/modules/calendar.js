@@ -2,6 +2,9 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, query } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 
+// Google Calendar routes require the signed-in staff token
+const gFetch = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${(await auth.currentUser?.getIdToken()) || localStorage.getItem('authToken')}` } });
+
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
     ? 'http://localhost:5000'
     : '';
@@ -60,7 +63,7 @@ export async function initCalendar() {
     } catch (_) {}
 
     // Check Google Calendar Status
-    fetch(`${API_BASE}/api/integrations/google/status`)
+    gFetch(`${API_BASE}/api/integrations/google/status`)
         .then(r => r.json())
         .then(data => {
             const badge = document.getElementById('cal-google-badge');
@@ -122,7 +125,7 @@ export async function initCalendar() {
         // Fetch ONLY real data from Google Calendar
         events: async function (fetchInfo, successCallback, failureCallback) {
             try {
-                const resp = await fetch(`${API_BASE}/api/integrations/google/events?timeMin=${encodeURIComponent(fetchInfo.startStr)}&timeMax=${encodeURIComponent(fetchInfo.endStr)}`);
+                const resp = await gFetch(`${API_BASE}/api/integrations/google/events?timeMin=${encodeURIComponent(fetchInfo.startStr)}&timeMax=${encodeURIComponent(fetchInfo.endStr)}`);
                 const data = await resp.json();
                 if (data.success && Array.isArray(data.events)) {
                     console.log(`[Google Calendar Sync] Loaded ${data.events.length} real Google Calendar events in view.`);
@@ -285,7 +288,7 @@ export async function initCalendar() {
 
             try {
                 window.showToast?.("Mise à jour dans Google Calendar en cours...", "info");
-                const res = await fetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
+                const res = await gFetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -312,7 +315,7 @@ export async function initCalendar() {
 
             try {
                 window.showToast?.("Mise à jour dans Google Calendar en cours...", "info");
-                const res = await fetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
+                const res = await gFetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
@@ -424,7 +427,7 @@ window.saveCalEvent = async (start, end, allDay) => {
             window.showToast?.("✓ RDV créé dans Google Calendar ! Rappels SMS et alerte mobile activés.", "success");
         } else {
             // Direct insert into Google Calendar
-            const resp = await fetch(`${API_BASE}/api/integrations/google/sync-event`, {
+            const resp = await gFetch(`${API_BASE}/api/integrations/google/sync-event`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ event: eventPayload })
@@ -454,7 +457,7 @@ window.confirmDeleteGoogleCalEvent = async (eventId) => {
 
     try {
         window.showToast?.("Suppression dans Google Calendar...", "info");
-        const resp = await fetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
+        const resp = await gFetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
             method: 'DELETE'
         });
         const data = await resp.json();
@@ -563,7 +566,7 @@ window.updateGoogleCalEvent = async (eventId) => {
 
     try {
         window.showToast?.("Mise à jour dans Google Calendar en cours...", "info");
-        const resp = await fetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
+        const resp = await gFetch(`${API_BASE}/api/integrations/google/events/${encodeURIComponent(eventId)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -610,7 +613,7 @@ window.connectGoogleCalendar = async () => {
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
         const returnUrl = encodeURIComponent(window.location.href);
-        const resp = await fetch(`${API_BASE}/api/integrations/google/auth-url?projectId=master_admin&returnTo=${returnUrl}`, {
+        const resp = await gFetch(`${API_BASE}/api/integrations/google/auth-url?projectId=master_admin&returnTo=${returnUrl}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         const data = await resp.json();
@@ -627,7 +630,7 @@ window.connectGoogleCalendar = async () => {
 window.disconnectGoogleCalendar = async () => {
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
-        const resp = await fetch(`${API_BASE}/api/integrations/google/disconnect`, {
+        const resp = await gFetch(`${API_BASE}/api/integrations/google/disconnect`, {
             method: 'POST',
             headers: { 'Authorization': `Bearer ${token}` }
         });

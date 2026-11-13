@@ -28,6 +28,27 @@ const getAuthUrl = (projectId = 'master_admin', customRedirectUri) => {
     });
 };
 
+// OAuth "state" signed by the server: the callback only accepts states it issued itself, so nobody can
+// link their own Google account to someone else's project by forging the state.
+const crypto = require('crypto');
+const stateKey = () => process.env.GOOGLE_STATE_SECRET || process.env.GOOGLE_CLIENT_SECRET || '';
+function signState(payload) {
+    const body = Buffer.from(JSON.stringify({ ...payload, iat: Date.now() })).toString('base64url');
+    const sig = crypto.createHmac('sha256', stateKey()).update(body).digest('base64url');
+    return `${body}.${sig}`;
+}
+/** The state's payload, or null when it is not one of ours (or older than 1 hour). */
+function verifyState(state) {
+    const [body, sig] = String(state || '').split('.');
+    if (!body || !sig || !stateKey()) return null;
+    const expected = crypto.createHmac('sha256', stateKey()).update(body).digest('base64url');
+    if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+    try {
+        const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+        return Date.now() - (p.iat || 0) < 3600e3 ? p : null;
+    } catch (_) { return null; }
+}
+
 const getTokensFromCode = async (code, customRedirectUri) => {
     const client = getOAuthClient(customRedirectUri);
     const { tokens } = await client.getToken(code);
@@ -127,5 +148,7 @@ module.exports = {
     getAuthorizedClient,
     isGoogleConnected,
     disconnectGoogle,
-    getOAuthClient
+    getOAuthClient,
+    signState,
+    verifyState
 };

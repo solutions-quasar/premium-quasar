@@ -556,28 +556,18 @@
                 <!-- Messaging channels: self-service connection (mp_connect.js) -->
                 <div class="portal-card" id="mp-connect" style="margin-bottom:1.5rem;"></div>
 
-                <!-- Phone assistant: number, alerts, booking hours, recent calls (voice_ui.js) -->
-                <div id="voice-root" style="margin-bottom:1.5rem;"></div>
+            </div>
 
-                <div class="portal-card">
-                    <div class="int-row">
-                        <img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Google_Calendar_icon_%282020%29.svg"
-                            style="width: 32px;">
-                        <div style="flex:1;">
-                            <div style="font-weight: 600;">Google Calendar</div>
-                            <div style="font-size: 0.75rem; color: var(--text-dim);">Auto-booking & Availability</div>
-                        </div>
-                        <div id="gcal-status">
-                            <button class="btn btn-sm" onclick="connectGoogle()"
-                                style="background:var(--gold); color:#000; font-weight:700;">Connect</button>
-                        </div>
-                    </div>
+            <!-- Calendar: Google Calendar live, booking hours, reminders (agenda_ui.js) -->
+            <div id="tab-agenda" style="display:none;">
+                <h2 class="section-title">Calendar</h2>
+                <div id="agenda-root"></div>
+            </div>
 
-                    <div
-                        style="padding: 1rem; border-radius: 12px; background: rgba(0,0,0,0.2); font-size: 0.8rem; line-height: 1.4; color: var(--text-dim);">
-                        Allow your AI agents to check your schedule and book appointments directly with your clients.
-                    </div>
-                </div>
+            <!-- Phone assistant: number, alerts, recent calls (voice_ui.js) -->
+            <div id="tab-phone" style="display:none;">
+                <h2 class="section-title">Phone</h2>
+                <div id="voice-root"></div>
             </div>
         </main>
 
@@ -598,6 +588,14 @@
                 <span>Messages</span>
                 <span id="nav-msg-badge" class="nav-badge" style="display:none;"></span>
             </a>
+            <a href="javascript:void(0)" class="nav-link" onclick="switchTab('agenda')">
+                <span class="material-icons">calendar_month</span>
+                <span>Calendar</span>
+            </a>
+            <a href="javascript:void(0)" class="nav-link" onclick="switchTab('phone')">
+                <span class="material-icons">support_agent</span>
+                <span>Phone</span>
+            </a>
             <a href="javascript:void(0)" class="nav-link" onclick="switchTab('integrations')">
                 <span class="material-icons">extension</span>
                 <span>Connect</span>
@@ -615,7 +613,7 @@
         </nav>
     </div>
 
-    <script type="module" src="/erp/js/portal.js?v=10"></script>
+    <script type="module" src="/erp/js/portal.js?v=11"></script>
 </body>
 
 </html>

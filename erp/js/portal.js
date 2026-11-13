@@ -309,12 +309,6 @@ const showDashboard = async () => {
 
     document.getElementById('project-name').innerText = projectData.name;
 
-    // Update Google Status
-    const gcalStatus = document.getElementById('gcal-status');
-    if (projectData.googleTokens) {
-        gcalStatus.innerHTML = '<span class="status-badge status-client">Connected</span>';
-    }
-
     loadAgents();
     refreshUnreadBadge();
     // Back from Google after connecting Gmail: the Connect screen; back from Stripe: Subscription.
@@ -322,6 +316,7 @@ const showDashboard = async () => {
     const qs = new URLSearchParams(window.location.search);
     if (qs.has('gmail')) history.replaceState(null, '', '#connect');
     else if (qs.has('billing')) history.replaceState(null, '', '#subscription');
+    else if (qs.has('google') && location.hash.length <= 1) history.replaceState(null, '', `${location.search}#agenda`);
     // Back to the screen asked for before sign-in, if any
     try {
         const wanted = sessionStorage.getItem('portal_after_login');
@@ -491,19 +486,34 @@ const mountConnect = async () => {
         connectMounted = false;
         console.error('[Portal] Connect load error:', e);
     }
-    // Phone assistant (voice agent): number, alerts, booking hours, recent calls
-    const voiceEl = document.getElementById('voice-root');
-    if (voiceEl) {
-        try {
-            const { renderVoice } = await import('./modules/voice_ui.js?v=20261111');
-            renderVoice(voiceEl, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
-            // Appointment reminders, right under the phone assistant
-            let rmEl = document.getElementById('reminders-root');
-            if (!rmEl) { rmEl = document.createElement('div'); rmEl.id = 'reminders-root'; rmEl.style.marginBottom = '1.5rem'; voiceEl.after(rmEl); }
-            const { renderReminders } = await import('./modules/reminders_ui.js?v=20261112');
-            renderReminders(rmEl, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
-        } catch (e) { console.error('[Portal] Voice load error:', e); }
-    }
+};
+
+// Phone screen: number, alerts, recent calls (booking hours are on the Calendar screen)
+let phoneMounted = false;
+const mountPhone = async () => {
+    const el = document.getElementById('voice-root');
+    if (!el || !currentProjectId) return;
+    phoneMounted = true;
+    try {
+        const { renderVoice } = await import('./modules/voice_ui.js?v=20261113');
+        renderVoice(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false, booking: false, onAgenda: () => window.switchTab('agenda') });
+    } catch (e) { phoneMounted = false; console.error('[Portal] Phone load error:', e); }
+};
+
+// Calendar screen: Google Calendar read live (nothing stored), booking hours, reminders
+let agenda = null;
+const mountAgenda = async () => {
+    const el = document.getElementById('agenda-root');
+    if (!el || !currentProjectId) return;
+    if (agenda) return agenda.refresh(); // fresh events each time the screen opens
+    try {
+        const { renderAgenda } = await import('./modules/agenda_ui.js?v=20261113');
+        const { renderReminders } = await import('./modules/reminders_ui.js?v=20261112');
+        agenda = renderAgenda(el, {
+            projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
+            renderReminders: (box) => renderReminders(box, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false })
+        });
+    } catch (e) { agenda = null; console.error('[Portal] Calendar load error:', e); }
 };
 
 // Side menu: floating burger toggles it; closes on navigation, overlay tap or Escape
@@ -518,8 +528,8 @@ window.togglePortalMenu = (open) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.togglePortalMenu(false); });
 
 // ---------- Navigation: each screen has its own address, so refresh, Back/Forward and links work ----------
-const ROUTE_TO_TAB = { dashboard: 'dashboard', messages: 'messages', connect: 'integrations', integrations: 'integrations', subscription: 'subscription' };
-const TAB_TO_ROUTE = { dashboard: 'dashboard', messages: 'messages', integrations: 'connect', subscription: 'subscription' };
+const ROUTE_TO_TAB = { dashboard: 'dashboard', messages: 'messages', agenda: 'agenda', calendar: 'agenda', phone: 'phone', connect: 'integrations', integrations: 'integrations', subscription: 'subscription' };
+const TAB_TO_ROUTE = { dashboard: 'dashboard', messages: 'messages', agenda: 'agenda', phone: 'phone', integrations: 'connect', subscription: 'subscription' };
 let currentTab = 'dashboard';
 let inbox = null;        // inbox controller (open a conversation)
 let pendingConv = null;  // conversation to open once the inbox is loaded
@@ -556,6 +566,9 @@ function showTab(tab) {
     const subTab = document.getElementById('tab-subscription');
     if (subTab) subTab.style.display = tab === 'subscription' ? 'block' : 'none';
     if (tab === 'subscription') mountBilling();
+    for (const t of ['agenda', 'phone']) { const el = document.getElementById(`tab-${t}`); if (el) el.style.display = tab === t ? 'block' : 'none'; }
+    if (tab === 'agenda') mountAgenda();
+    if (tab === 'phone' && !phoneMounted) mountPhone();
 
     // Update Nav UI
     document.querySelectorAll('.nav-link').forEach(el => {
@@ -574,7 +587,7 @@ const loadAgents = async () => {
         agents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (e) { console.warn('[Portal] Agents load error:', e); }
     try {
-        const { renderPortalHome } = await import('./modules/portal_home.js?v=20261112');
+        const { renderPortalHome } = await import('./modules/portal_home.js?v=20261113');
         renderPortalHome(home, {
             projectId: currentProjectId, project: projectData, agents, apiBase,
             getToken: () => auth.currentUser.getIdToken(),

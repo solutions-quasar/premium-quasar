@@ -366,6 +366,58 @@ async function summary(projectId, { staff }) {
 
 // ---------- Routes: /api/voice ----------
 
+// ---------- Client calendar (portal "Agenda" screen) ----------
+// Events are read live from the client's Google Calendar on every view; nothing is copied to Firestore.
+
+async function calendarView(projectId, { from, to }) {
+    const p = await getProject(projectId);
+    const s = { ...DEFAULTS, ...(p.voice || {}) };
+    const settings = { timeZone: s.timeZone, slotMinutes: s.slotMinutes, days: s.days, startHour: s.startHour, endHour: s.endHour, minNoticeHours: s.minNoticeHours };
+    const base = { connected: false, email: p.googleEmail || null, settings, events: [] };
+    if (!p.googleTokens?.refresh_token && !p.googleTokens?.access_token) return base;
+    const start = new Date(from), end = new Date(to);
+    if (isNaN(start) || isNaN(end) || end <= start) throw new Error('Invalid period.');
+    if (end - start > 62 * 86400e3) throw new Error('Period too long (2 months max).');
+    let calendar;
+    try { calendar = await require('../google-auth').getCalendar(projectId); } catch (_) { return base; }
+    try {
+        const r = await calendar.events.list({ calendarId: 'primary', timeMin: start.toISOString(), timeMax: end.toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 500 });
+        const events = (r.data.items || []).filter(e => e.status !== 'cancelled').map(e => ({
+            id: e.id,
+            title: e.summary || '',
+            start: e.start?.dateTime || e.start?.date || null,
+            end: e.end?.dateTime || e.end?.date || null,
+            allDay: !e.start?.dateTime,
+            location: e.location || '',
+            description: String(e.description || '').slice(0, 600),
+            link: e.htmlLink || null,
+            // Booked by a Quasar assistant (phone or messages)
+            quasar: /Booked by the (phone|messaging) assistant/.test(e.description || ''),
+            busy: e.transparency !== 'transparent'
+        }));
+        return { ...base, connected: true, events };
+    } catch (e) {
+        const code = e.code || e.response?.status;
+        if (code === 401 || /invalid_grant/i.test(e.message || '')) return { ...base, connected: false, expired: true };
+        throw e;
+    }
+}
+
+function calendarConnectUrl(projectId, returnTo, host = '') {
+    const ga = require('../google-auth');
+    const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+    const redirectUri = isLocal ? `http://${host}/api/integrations/google/callback` : `${SERVER_URL}/api/integrations/google/callback`;
+    const okReturn = /^https:\/\/(www\.)?(solutionsquasar\.ca|quasar-erp-b26d5\.(web|firebaseapp)\.app)\//.test(returnTo || '') || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(returnTo || '');
+    const state = ga.signState({ projectId, returnTo: okReturn ? returnTo : `${PORTAL_URL}#agenda`, redirectUri });
+    return ga.getAuthUrl(state, redirectUri);
+}
+
+async function calendarDisconnect(projectId) {
+    const { FieldValue } = require('firebase-admin/firestore');
+    await projectRef(projectId).update({ googleTokens: FieldValue.delete(), googleEmail: FieldValue.delete(), googleConnectedAt: FieldValue.delete() });
+    return { disconnected: true };
+}
+
 function mountVoice(app, { verifyToken }) {
     const router = express.Router();
     const isStaff = (req) => req.user?.role !== 'client';
@@ -379,6 +431,9 @@ function mountVoice(app, { verifyToken }) {
     router.get('/numbers', verifyToken, staff, handle(async () => ({ numbers: await listNumbers() })));
     router.get('/projects/:projectId', verifyToken, projectAccess, handle(async (req) => summary(req.params.projectId, { staff: isStaff(req) })));
     router.put('/projects/:projectId/settings', verifyToken, projectAccess, handle(async (req) => ({ settings: await saveSettings(req.params.projectId, req.body || {}, { staff: isStaff(req) }) })));
+    router.get('/projects/:projectId/calendar', verifyToken, projectAccess, handle(async (req) => calendarView(req.params.projectId, { from: req.query.from, to: req.query.to })));
+    router.post('/projects/:projectId/calendar/connect', verifyToken, projectAccess, handle(async (req) => ({ url: calendarConnectUrl(req.params.projectId, String(req.body?.returnTo || ''), req.get('host')) })));
+    router.post('/projects/:projectId/calendar/disconnect', verifyToken, projectAccess, handle(async (req) => calendarDisconnect(req.params.projectId)));
     router.post('/projects/:projectId/number', verifyToken, staff, handle(async (req) => linkNumber(req.params.projectId, String(req.body?.numberId || ''))));
     router.delete('/projects/:projectId/number', verifyToken, staff, handle(async (req) => unlinkNumber(req.params.projectId)));
     app.use('/api/voice', router);
@@ -388,5 +443,5 @@ function mountVoice(app, { verifyToken }) {
 module.exports = {
     isHouse, getSettings, findVoiceAgent, unlinkNumber, clientSlots, clientBook, clientCallNote, recordCall, voiceAllowed, mountVoice,
     // exported for tests
-    _zonedToDate: zonedToDate, _cleanSettings: cleanSettings
+    _zonedToDate: zonedToDate, _cleanSettings: cleanSettings, _calendarView: calendarView, _calendarConnectUrl: calendarConnectUrl
 };

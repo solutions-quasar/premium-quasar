@@ -1231,21 +1231,22 @@ app.get('/api/public/widget-config/:agentId', async (req, res) => {
 
 // --- GOOGLE INTEGRATIONS ---
 
-app.get('/api/integrations/google/auth-url', (req, res) => {
-    const { projectId = 'master_admin', redirectUri, returnTo } = req.query;
+// Staff only (Quasar calendar or any project). Portal clients get their link from /api/voice/projects/:id/calendar/connect.
+app.get('/api/integrations/google/auth-url', verifyToken, (req, res) => {
+    const { projectId = 'master_admin', returnTo } = req.query;
     try {
         const host = req.get('host') || 'localhost:5000';
         const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
-        const resolvedRedirectUri = redirectUri || (isLocal
+        const resolvedRedirectUri = isLocal
             ? `http://${host}/api/integrations/google/callback`
-            : `${SERVER_URL}/api/integrations/google/callback`);
+            : `${SERVER_URL}/api/integrations/google/callback`;
 
-        const statePayload = JSON.stringify({
+        // Signed: the callback refuses any state it did not issue
+        const stateEncoded = googleAuth.signState({
             projectId: projectId || 'master_admin',
             returnTo: returnTo || null,
             redirectUri: resolvedRedirectUri
         });
-        const stateEncoded = Buffer.from(statePayload).toString('base64url');
 
         const url = googleAuth.getAuthUrl(stateEncoded, resolvedRedirectUri);
         res.json({ success: true, url, redirectUri: resolvedRedirectUri });
@@ -1254,7 +1255,7 @@ app.get('/api/integrations/google/auth-url', (req, res) => {
     }
 });
 
-app.get('/api/integrations/google/status', async (req, res) => {
+app.get('/api/integrations/google/status', verifyToken, async (req, res) => {
     try {
         const status = await googleAuth.isGoogleConnected();
         res.json({ success: true, ...status });
@@ -1263,7 +1264,7 @@ app.get('/api/integrations/google/status', async (req, res) => {
     }
 });
 
-app.get('/api/integrations/google/events', async (req, res) => {
+app.get('/api/integrations/google/events', verifyToken, async (req, res) => {
     try {
         const { projectId = 'master_admin', timeMin, timeMax } = req.query;
         const calendar = await googleAuth.getCalendar(projectId);
@@ -1341,7 +1342,7 @@ app.get('/api/integrations/google/events', async (req, res) => {
     }
 });
 
-app.post('/api/integrations/google/sync-event', async (req, res) => {
+app.post('/api/integrations/google/sync-event', verifyToken, async (req, res) => {
     try {
         const { event } = req.body;
         if (!event || !event.start) return res.status(400).json({ success: false, error: 'Event start is required' });
@@ -1377,7 +1378,7 @@ app.post('/api/integrations/google/sync-event', async (req, res) => {
     }
 });
 
-app.patch('/api/integrations/google/events/:id', async (req, res) => {
+app.patch('/api/integrations/google/events/:id', verifyToken, async (req, res) => {
     try {
         const calendar = await googleAuth.getCalendar('master_admin');
         const { start, end, title, summary, description, phone, prospectPhone } = req.body;
@@ -1430,7 +1431,7 @@ app.post('/api/appointments/schedule', async (req, res) => {
     }
 });
 
-app.delete('/api/integrations/google/events/:id', async (req, res) => {
+app.delete('/api/integrations/google/events/:id', verifyToken, async (req, res) => {
     try {
         const eventId = req.params.id;
         const calendar = await googleAuth.getCalendar('master_admin');
@@ -1494,16 +1495,15 @@ app.get('/api/integrations/google/callback', async (req, res) => {
         let returnTo = null;
         let redirectUri = null;
 
-        if (state) {
-            try {
-                const decoded = JSON.parse(Buffer.from(state, 'base64url').toString('utf8'));
-                projectId = decoded.projectId || 'master_admin';
-                returnTo = decoded.returnTo || null;
-                redirectUri = decoded.redirectUri || null;
-            } catch (_) {
-                projectId = state;
-            }
-        }
+        // Only states signed by this server (see google-auth signState): no forged project ids
+        const decoded = googleAuth.verifyState(state);
+        if (!decoded) return res.status(400).send('Lien de connexion expiré ou invalide. Recommencez depuis Quasar.');
+        projectId = decoded.projectId || 'master_admin';
+        redirectUri = decoded.redirectUri || null;
+        // Back to our own sites only
+        const ownSite = /^https:\/\/(www\.)?(solutionsquasar\.ca|quasar-erp-b26d5\.(web|firebaseapp)\.app)\//;
+        const localSite = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//;
+        returnTo = decoded.returnTo && (ownSite.test(decoded.returnTo) || localSite.test(decoded.returnTo)) ? decoded.returnTo : null;
 
         const host = req.get('host') || 'localhost:5000';
         const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
@@ -1539,8 +1539,10 @@ app.get('/api/integrations/google/callback', async (req, res) => {
                 googleEmail,
                 googleConnectedAt: new Date().toISOString()
             });
-            const targetUrl = returnTo || `${SERVER_URL}/portal.html?pid=${projectId}`;
-            const finalRedirect = targetUrl.includes('?') ? `${targetUrl}&google=connected` : `${targetUrl}?google=connected`;
+            const targetUrl = returnTo || `${SERVER_URL}/portal.html#agenda`;
+            // ?google=connected goes before the #screen part
+            const [path, hash = ''] = targetUrl.split('#');
+            const finalRedirect = `${path}${path.includes('?') ? '&' : '?'}google=connected${hash ? `#${hash}` : ''}`;
             res.redirect(finalRedirect);
         }
     } catch (e) {
