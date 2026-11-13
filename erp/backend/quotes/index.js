@@ -40,16 +40,28 @@ const T = (lang, fr, en) => (lang === 'en' ? en : fr);
 
 // ---------- Totals (same rules as the ERP editor: taxes on the subtotal) ----------
 
-/** selected: indexes of optional items the client kept (null = none). */
+/**
+ * selected: indexes of optional items the client kept (null = none).
+ * Lines with monthly:true are recurring (price per month): they are totalled apart and never in the deposit.
+ *   subtotal / taxes / total / deposit       = one-time amounts (paid for the project)
+ *   monthly { subtotal, taxes, total }       = every month, from the start of the services
+ */
 function totalsOf(quote, selected = null) {
     const keep = new Set(selected || []);
     const items = (quote.items || []).map((it, i) => ({ ...it, index: i, lineTotal: round2(num(it.qty) * num(it.price)) }));
     const counted = items.filter(it => !it.optional || keep.has(it.index));
-    const subtotal = round2(counted.reduce((n, it) => n + it.lineTotal, 0));
-    const taxes = (quote.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: str(t.name, 40), rate: num(t.rate), number: str(t.number, 60), amount: round2(subtotal * num(t.rate) / 100) }));
+    const taxOn = (amount) => (quote.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: str(t.name, 40), rate: num(t.rate), number: str(t.number, 60), amount: round2(amount * num(t.rate) / 100) }));
+    const subtotal = round2(counted.filter(it => !it.monthly).reduce((n, it) => n + it.lineTotal, 0));
+    const taxes = taxOn(subtotal);
     const total = round2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
+    const mSub = round2(counted.filter(it => it.monthly).reduce((n, it) => n + it.lineTotal, 0));
+    const mTaxes = taxOn(mSub);
     const depositPercent = Math.min(100, Math.max(0, num(quote.depositPercent)));
-    return { items, subtotal, taxes, total, depositPercent, deposit: round2(total * depositPercent / 100) };
+    return {
+        items, subtotal, taxes, total, depositPercent, deposit: round2(total * depositPercent / 100),
+        monthly: { subtotal: mSub, taxes: mTaxes, total: round2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) },
+        commitmentMonths: Math.max(0, Math.round(num(quote.commitmentMonths)))
+    };
 }
 
 const validUntilOf = (q) => q.validUntil || (q.sentAt ? new Date(Date.parse(q.sentAt) + (num(q.validDays) || 30) * 86400e3).toISOString().slice(0, 10) : null);
@@ -65,7 +77,7 @@ Ta façon de travailler :
    - Une ligne par livrable, avec un titre court et, dans details, ce qui est inclus (2 à 5 puces commençant par « - »).
    - Prix en dollars canadiens, avant taxes. Quantité 1 pour un forfait ; heures ou unités sinon.
    - Mets en optional:true les extras que le client peut ajouter ou non (SEO, photos, maintenance…).
-   - Les frais mensuels récurrents (hébergement, maintenance, agent IA) : une ligne à part avec « / mois » dans le titre et la quantité = nombre de mois couverts, ou en option.
+   - Les services mensuels récurrents (hébergement, maintenance, agent IA, gestion de campagnes) : monthly:true, price = prix PAR MOIS, qty = 1 (ou le nombre d'unités par mois). Ne mets jamais « / mois » dans le titre et ne multiplie jamais par le nombre de mois : la page du client affiche « 349 $ / mois » à part du prix du projet. S'il y a un engagement minimal, mets commitmentMonths (ex. 12), sinon 0.
    - intro : 2 ou 3 phrases chaleureuses adressées au client, qui reformulent son besoin et ce que la soumission propose.
    - scope.excluded : ce qui n'est pas inclus, pour éviter les malentendus. timeline : étapes et délais réalistes.
    - depositPercent : 30 par défaut pour un projet, 0 pour du récurrent pur.
@@ -92,7 +104,8 @@ const TOOLS = [
                             title: { type: 'string', description: 'Short line title.' },
                             details: { type: 'string', description: 'What is included, 2-5 lines starting with "- ".' },
                             qty: { type: 'number' }, price: { type: 'number', description: 'Unit price in CAD before tax.' },
-                            optional: { type: 'boolean', description: 'true = extra the client may add or not.' }
+                            optional: { type: 'boolean', description: 'true = extra the client may add or not.' },
+                            monthly: { type: 'boolean', description: 'true = recurring service, price is per month.' }
                         },
                         required: ['title', 'qty', 'price']
                     }
@@ -104,7 +117,8 @@ const TOOLS = [
                 },
                 timeline: { type: 'string', description: 'Steps and lead times, one per line.' },
                 notes: { type: 'string', description: 'Conditions shown at the bottom (payment, revisions, validity).' },
-                depositPercent: { type: 'number' }, validDays: { type: 'number' },
+                depositPercent: { type: 'number', description: 'Deposit on the one-time amount (monthly services are never in the deposit).' }, validDays: { type: 'number' },
+                commitmentMonths: { type: 'number', description: 'Minimum commitment for the monthly services, in months (0 = none).' },
                 client: {
                     type: 'object', additionalProperties: false,
                     properties: { name: { type: 'string' }, company: { type: 'string' }, email: { type: 'string' }, phone: { type: 'string' }, city: { type: 'string' }, province: { type: 'string' }, language: { type: 'string', enum: ['fr', 'en'] } }
@@ -160,7 +174,7 @@ async function quasarReference(topic = '') {
     ]);
     const quotes = past.docs.map(d => d.data()).filter(q => (q.items || []).length).map(q => ({
         number: q.number, date: String(q.createdAt || '').slice(0, 10), status: q.status, client: q.clientCompany || q.clientName,
-        subtotal: q.subtotal, items: (q.items || []).slice(0, 15).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 120), qty: i.qty, price: num(i.price), optional: !!i.optional })),
+        subtotal: q.subtotal, items: (q.items || []).slice(0, 15).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 120), qty: i.qty, price: num(i.price), optional: !!i.optional, monthly: !!i.monthly })),
         _score: score((q.items || []).map(i => i.desc).join(' '))
     })).sort((a, b) => b._score - a._score).slice(0, 15).map(({ _score, ...q }) => q);
     return {
@@ -193,13 +207,14 @@ function cleanPatch(a = {}) {
     if (Array.isArray(a.items)) {
         p.items = a.items.slice(0, 40).map(it => ({
             desc: [str(it.title, 200), str(it.details, 2000)].filter(Boolean).join('\n'),
-            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {})
+            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : {})
         })).filter(it => it.desc);
     }
     for (const k of ['intro', 'timeline', 'notes']) if (k in a) p[k] = str(a[k]);
     if (a.scope) p.scope = { included: str(a.scope.included), excluded: str(a.scope.excluded), assumptions: str(a.scope.assumptions) };
     if ('depositPercent' in a) p.depositPercent = Math.min(100, Math.max(0, num(a.depositPercent)));
     if ('validDays' in a) p.validDays = Math.min(180, Math.max(1, Math.round(num(a.validDays)) || 30));
+    if ('commitmentMonths' in a) p.commitmentMonths = Math.min(60, Math.max(0, Math.round(num(a.commitmentMonths))));
     if (a.client) p.client = Object.fromEntries(Object.entries(a.client).map(([k, v]) => [k, str(v, 200)]).filter(([, v]) => v));
     return p;
 }
@@ -244,7 +259,8 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
     } else {
         const state = {
             client: { name: quote.clientName, company: quote.clientCompany, email: quote.clientEmail, city: quote.clientCity, language: lang },
-            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional })),
+            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly })),
+            commitmentMonths: quote.commitmentMonths ?? 0,
             intro: quote.intro || '', scope: quote.scope || {}, timeline: quote.timeline || '', notes: quote.notes || '',
             depositPercent: quote.depositPercent ?? null, validDays: quote.validDays ?? null, taxes: (quote.taxes || []).map(t => `${t.name} ${t.rate}%`)
         };
@@ -322,10 +338,10 @@ function publicView(q) {
         scope: q.scope || {},
         items: t.items.map(it => {
             const [title, ...rest] = String(it.desc || '').split('\n');
-            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional };
+            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly };
         }),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
-        depositPercent: t.depositPercent,
+        depositPercent: t.depositPercent, commitmentMonths: t.commitmentMonths,
         status: q.acceptance ? 'accepted' : q.declined ? 'declined' : 'open',
         acceptance: q.acceptance ? { name: q.acceptance.name, at: q.acceptance.at, selected: q.acceptance.selected || [], total: q.acceptance.total, deposit: q.acceptance.deposit } : null,
         depositPaid: !!q.depositPaidAt,
@@ -341,14 +357,65 @@ async function teamAlert(q, { subject, title, color = '#DFA53A', details = [], s
     }).catch(e => console.warn('[Quotes] Team alert failed:', e.message));
 }
 
-async function viewPublic(token, { track = true } = {}) {
+async function viewPublic(token, { track = true, lang = null } = {}) {
     const { ref, quote } = await byToken(token);
     if (track) {
         const first = !quote.views?.count;
         await ref.set({ views: { count: (quote.views?.count || 0) + 1, firstAt: quote.views?.firstAt || nowIso(), lastAt: nowIso() } }, { merge: true });
         if (first) teamAlert(quote, { subject: `👀 Soumission ouverte : ${quote.clientCompany || quote.clientName || quote.number}`, title: `${quote.clientName || 'Le client'} a ouvert la soumission` });
     }
-    return publicView(quote);
+    const view = publicView(quote);
+    if (lang && lang !== view.lang) return applyTranslation(view, await translated(ref, quote, lang));
+    return view;
+}
+
+// ---------- Translation (client page FR ⇄ EN) ----------
+// The quote is written in the client's language; the other language is translated once by the AI and
+// cached on the quote (translations.{lang} with a hash of the source: re-translated only when the text changes).
+
+const TRANSLATE_MODEL = process.env.QUOTE_TRANSLATE_MODEL || 'gpt-5.4-mini';
+const sourceOf = (v) => ({ intro: v.intro, notes: v.notes, timeline: v.timeline, scope: { included: v.scope?.included || '', excluded: v.scope?.excluded || '', assumptions: v.scope?.assumptions || '' }, items: v.items.map(i => ({ title: i.title, details: i.details })) });
+
+async function translated(ref, quote, lang) {
+    const src = sourceOf(publicView(quote));
+    const hash = crypto.createHash('sha1').update(JSON.stringify(src)).digest('hex');
+    const cached = quote.translations?.[lang];
+    if (cached?.hash === hash && cached.content) return cached.content;
+    if (!process.env.OPENAI_API_KEY) return null;
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 50000, maxRetries: 0 });
+    const target = lang === 'en' ? 'English (Canada)' : 'French (Quebec, formal "vous")';
+    try {
+        const r = await openai.chat.completions.create({
+            model: TRANSLATE_MODEL,
+            response_format: { type: 'json_object' },
+            messages: [
+                { role: 'system', content: `Translate this business quote to ${target}. Keep the exact same JSON structure and keys, the same number of items in the same order, line breaks and "- " bullets. Translate naturally, as a native professional would write a quote. Keep amounts, brand and product names (Quasar, Google, Messenger…) unchanged. Return only the JSON.` },
+                { role: 'user', content: JSON.stringify(src) }
+            ]
+        });
+        const out = JSON.parse(r.choices[0]?.message?.content || '{}');
+        if (!Array.isArray(out.items) || out.items.length !== src.items.length) throw new Error('item count changed');
+        const content = {
+            intro: str(out.intro), notes: str(out.notes), timeline: str(out.timeline),
+            scope: { included: str(out.scope?.included), excluded: str(out.scope?.excluded), assumptions: str(out.scope?.assumptions) },
+            items: out.items.map(i => ({ title: str(i.title, 300), details: str(i.details) }))
+        };
+        await ref.set({ translations: { [lang]: { hash, content, at: nowIso() } } }, { merge: true });
+        return content;
+    } catch (e) {
+        console.warn('[Quotes] Translation failed:', e.message);
+        return null;
+    }
+}
+
+/** The client view with the translated texts (labels are translated by the page itself). */
+function applyTranslation(view, c) {
+    if (!c) return { ...view, translationFailed: true };
+    return {
+        ...view, lang: view.lang === 'en' ? 'fr' : 'en', translated: true,
+        intro: c.intro, notes: c.notes, timeline: c.timeline, scope: c.scope,
+        items: view.items.map((it, i) => ({ ...it, title: c.items[i]?.title || it.title, details: c.items[i]?.details ?? it.details }))
+    };
 }
 
 async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = {}) {
@@ -362,14 +429,15 @@ async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = 
     const optionalIdx = new Set((quote.items || []).map((it, i) => (it.optional ? i : -1)).filter(i => i >= 0));
     const keep = [...new Set((Array.isArray(selected) ? selected : []).map(Number).filter(i => optionalIdx.has(i)))];
     const t = totalsOf(quote, keep);
-    const acceptance = { name: signer, at: nowIso(), selected: keep, subtotal: t.subtotal, total: t.total, deposit: t.deposit, ip: str(meta.ip, 60), userAgent: str(meta.userAgent, 300) };
+    const acceptance = { name: signer, at: nowIso(), selected: keep, subtotal: t.subtotal, total: t.total, deposit: t.deposit, monthly: t.monthly.subtotal, monthlyTotal: t.monthly.total, ip: str(meta.ip, 60), userAgent: str(meta.userAgent, 300) };
     await ref.set({ acceptance, status: 'Accepted', acceptedAt: acceptance.at, followup: { step: 99, nextAt: null }, updatedAt: nowIso() }, { merge: true });
     const lang = langOf(quote);
     teamAlert(quote, {
         subject: `✅ Soumission acceptée : ${quote.clientCompany || quote.clientName || quote.number} (${money(t.total)})`,
         title: `${signer} a accepté la soumission`, color: '#3ecf8e',
         details: [
-            { label: 'Total avec taxes', value: esc(money(t.total)) },
+            { label: 'Projet, taxes incluses', value: esc(money(t.total)) },
+            ...(t.monthly.subtotal ? [{ label: 'Services mensuels', value: esc(`${money(t.monthly.subtotal)} / mois + taxes${t.commitmentMonths ? ` (engagement ${t.commitmentMonths} mois)` : ''}`) }] : []),
             ...(keep.length ? [{ label: 'Options choisies', value: esc(keep.map(i => String(quote.items[i].desc || '').split('\n')[0]).join(', ')) }] : []),
             ...(t.deposit ? [{ label: 'Acompte demandé', value: esc(`${money(t.deposit)} (${t.depositPercent} %)`) }] : [])
         ]
@@ -453,7 +521,8 @@ function clientEmail(q, url, kind = 'send') {
         badgeText: T(lang, 'Soumission', 'Quote'), badgeColor: '#DFA53A',
         details: [
             { label: T(lang, 'Soumission', 'Quote'), value: esc(q.number || '') },
-            { label: T(lang, 'Montant', 'Amount'), value: esc(`${money(t.subtotal, lang)} ${T(lang, '+ taxes', '+ taxes')}`) },
+            ...(t.subtotal ? [{ label: T(lang, 'Projet', 'Project'), value: esc(`${money(t.subtotal, lang)} + taxes`) }] : []),
+            ...(t.monthly.subtotal ? [{ label: T(lang, 'Services mensuels', 'Monthly services'), value: esc(`${money(t.monthly.subtotal, lang)} ${T(lang, '/ mois', '/ month')} + taxes`) }] : []),
             ...(validUntilOf(q) ? [{ label: T(lang, 'Valide jusqu\'au', 'Valid until'), value: esc(validUntilOf(q)) }] : [])
         ],
         snippet: intros[kind],
@@ -482,6 +551,8 @@ async function sendQuote(id, { user } = {}) {
         followup: { step: 0, nextAt: followupsOn ? new Date(Date.parse(sentAt) + FOLLOWUP_DAYS[0] * 86400e3).toISOString() : null },
         sentBy: user?.email || null
     }, { merge: true });
+    // Prepare the other language now, so the FR/EN switch on the client page is instant
+    translated(ref, next, langOf(next) === 'en' ? 'fr' : 'en').catch(() => { });
     return { url, sentAt, validUntil };
 }
 
@@ -516,7 +587,7 @@ function mountQuotes(app, { verifyToken }) {
     router.post('/assistant', verifyToken, staff, handle(async (req) => assistantStep(req.body || {})));
     router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user })));
 
-    router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' }) })));
+    router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' && !req.query.lang, lang: ['fr', 'en'].includes(req.query.lang) ? req.query.lang : null }) })));
     router.post('/public/:token/accept', handle(async (req) => acceptPublic(req.params.token, req.body || {}, { ip: req.headers['x-forwarded-for'] || req.ip, userAgent: req.headers['user-agent'] })));
     router.post('/public/:token/deposit', handle(async (req) => depositAgain(req.params.token)));
     router.post('/public/:token/decline', handle(async (req) => declinePublic(req.params.token, req.body || {})));

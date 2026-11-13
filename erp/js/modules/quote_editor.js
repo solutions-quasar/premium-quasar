@@ -170,12 +170,20 @@ export function openQuoteEditor(item, ctx) {
     const lineTitle = (it) => String(it.desc || '').split('\n')[0];
     const lineDetails = (it) => String(it.desc || '').split('\n').slice(1).join('\n');
     const setDesc = (it, title, details) => { it.desc = [title, details].filter(s => s !== undefined && s !== '').join('\n'); };
+    // One-time project lines and monthly services are totalled apart (deposit = one-time only), like the client page
     function totals() {
-        const subtotal = r2(q.items.filter(i => !i.optional).reduce((n, i) => n + num(i.qty) * num(i.price), 0));
-        const taxes = (q.taxes || []).map(t => ({ ...t, amount: r2(subtotal * num(t.rate) / 100) }));
+        const sum = (list) => r2(list.reduce((n, i) => n + num(i.qty) * num(i.price), 0));
+        const tax = (amount) => (q.taxes || []).map(t => ({ ...t, amount: r2(amount * num(t.rate) / 100) }));
+        const subtotal = sum(q.items.filter(i => !i.optional && !i.monthly));
+        const taxes = tax(subtotal);
         const total = r2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
-        const optional = r2(q.items.filter(i => i.optional).reduce((n, i) => n + num(i.qty) * num(i.price), 0));
-        return { subtotal, taxes, total, optional, deposit: r2(total * num(q.depositPercent) / 100) };
+        const mSub = sum(q.items.filter(i => !i.optional && i.monthly));
+        const mTaxes = tax(mSub);
+        return {
+            subtotal, taxes, total, deposit: r2(total * num(q.depositPercent) / 100),
+            monthly: { subtotal: mSub, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) },
+            optional: sum(q.items.filter(i => i.optional && !i.monthly)), optionalMonthly: sum(q.items.filter(i => i.optional && i.monthly))
+        };
     }
     const stage = () => q.declined ? 'declined' : q.depositPaidAt ? 'paid' : q.acceptance ? 'accepted' : q.views?.count ? 'opened' : q.sentAt ? 'sent' : 'draft';
 
@@ -186,10 +194,10 @@ export function openQuoteEditor(item, ctx) {
             clientName: q.clientName || '', clientCompany: q.clientCompany || '', clientEmail: (q.clientEmail || '').trim(), clientPhone: q.clientPhone || '',
             clientAddress: q.clientAddress || '', clientCity: q.clientCity || '', clientLanguage: q.clientLanguage === 'en' ? 'en' : 'fr',
             number: q.number, status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
-            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.notes ? { notes: i.notes } : {}) })),
+            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}) })),
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
-            followupsEnabled: q.followupsEnabled !== false, aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
+            followupsEnabled: q.followupsEnabled !== false, commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
             updatedAt: new Date().toISOString()
         };
         return out;
@@ -310,6 +318,7 @@ export function openQuoteEditor(item, ctx) {
                 <input class="qe-in title" data-f="title" value="${esc(lineTitle(it))}" placeholder="${L('Titre de la ligne (ex. Site web 5 pages)', 'Line title (e.g. 5-page website)')}">
                 <textarea class="qe-ta details" data-f="details" rows="1" placeholder="${L('Ce qui est inclus : une puce par ligne, commencez par « - »', 'What is included: one bullet per line, start with "- "')}">${esc(lineDetails(it))}</textarea>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px; padding-left:8px;">
+                    <button class="qe-chip ${it.monthly ? 'on' : ''}" data-act="monthly" title="${L('Service mensuel : le prix est par mois, affiché à part du projet', 'Monthly service: the price is per month, shown apart from the project')}">${it.monthly ? L('✓ Mensuel', '✓ Monthly') : L('+ Mensuel', '+ Monthly')}</button>
                     <button class="qe-chip ${it.optional ? 'on' : ''}" data-act="opt" title="${L('Option : hors du total, le client peut l\'ajouter sur sa page', 'Optional: not in the total, the client can add it on their page')}">${it.optional ? L('✓ Option', '✓ Optional') : L('+ Option', '+ Optional')}</button>
                     <div class="qe-tools">
                         <button data-act="up" title="${L('Monter', 'Move up')}" ${i === 0 ? 'disabled' : ''}><span class="material-icons">arrow_upward</span></button>
@@ -320,8 +329,8 @@ export function openQuoteEditor(item, ctx) {
                 </div>
             </div>
             <div class="nums">
-                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>$</span></div>
-                <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total>${money(total)}</div>
+                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>$${it.monthly ? L(' / mois', ' / mo') : ''}</span></div>
+                <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total><span>${money(total)}</span>${it.monthly ? `<small style="color:var(--text-muted, #94a3b8); font-weight:600;">${L(' / mois', ' / month')}</small>` : ''}</div>
             </div>
         </div>`;
     }
@@ -345,12 +354,13 @@ export function openQuoteEditor(item, ctx) {
         const t = totals();
         const prov = q.taxProvince === EXEMPT ? L('Aucune taxe', 'No tax') : q.taxProvince || L('Choisir la province', 'Pick the province');
         return `<div class="qe-tot">
-            <div class="qe-tl"><span>${L('Sous-total', 'Subtotal')}</span><b>${money(t.subtotal)}</b></div>
+            <div class="qe-tl"><span>${t.monthly.subtotal ? L('Projet (paiement unique)', 'Project (one-time)') : L('Sous-total', 'Subtotal')}</span><b>${money(t.subtotal)}</b></div>
             ${t.taxes.map(x => `<div class="qe-tl dim"><span>${esc(x.name)} (${String(num(x.rate)).replace('.', isEn() ? '.' : ',')} %)</span><span>${money(x.amount)}</span></div>`).join('')}
             <div class="qe-tl dim"><span>${L('Taxes', 'Taxes')} : ${esc(prov)}</span><button class="qe-link" data-act="settings">${L('modifier', 'change')}</button></div>
             <div class="qe-tl big"><span>${L('Total', 'Total')}</span><b>${money(t.total)}</b></div>
             ${t.deposit > 0 ? `<div class="qe-dep"><span>${L(`Acompte ${num(q.depositPercent)} % à l'acceptation`, `${num(q.depositPercent)}% deposit on acceptance`)}</span><b>${money(t.deposit)}</b></div>` : ''}
-            ${t.optional > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>+ ${money(t.optional)}</span></div>` : ''}
+            ${t.monthly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services mensuels', 'Monthly services')}${num(q.commitmentMonths) ? `<br><small style="color:var(--text-muted, #94a3b8);">${L(`engagement ${num(q.commitmentMonths)} mois`, `${num(q.commitmentMonths)}-month commitment`)}</small>` : ''}</span><span style="text-align:right;"><b>${money(t.monthly.subtotal)}${L(' / mois', ' / month')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.monthly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
+            ${t.optional + t.optionalMonthly > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>${[t.optional ? `+ ${money(t.optional)}` : '', t.optionalMonthly ? `+ ${money(t.optionalMonthly)}${L(' / mois', ' / mo')}` : ''].filter(Boolean).join(' · ')}</span></div>` : ''}
         </div>`;
     }
     function paintDoc() {
@@ -393,7 +403,8 @@ export function openQuoteEditor(item, ctx) {
         });
     }
     function applyAi(p) {
-        if (p.items) q.items = p.items.map(i => ({ desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}) }));
+        if (p.items) q.items = p.items.map(i => ({ desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}) }));
+        if ('commitmentMonths' in p) q.commitmentMonths = p.commitmentMonths;
         if ('intro' in p) q.intro = p.intro;
         if ('notes' in p) q.notes = p.notes;
         if ('timeline' in p) q.timeline = p.timeline;
@@ -466,6 +477,7 @@ export function openQuoteEditor(item, ctx) {
                 <label style="grid-column:1/-1;"><span class="qe-lbl">${L('Taxes (province du client)', 'Taxes (client province)')}</span><select class="qe-in" name="prov">${sel(q.taxProvince, [['', L('— Choisir —', '— Pick —')], ...rules.map(r => [r.province, `${r.province} · ${r.taxes.map(t => `${t.name} ${t.rate} %`).join(' + ')}`]), [EXEMPT, L('Aucune taxe (client hors Canada)', 'No tax (client outside Canada)')]])}</select></label>
                 <label><span class="qe-lbl">${L('Acompte (%)', 'Deposit (%)')}</span><input class="qe-in" name="dep" type="number" min="0" max="100" step="5" value="${num(q.depositPercent)}"></label>
                 <label><span class="qe-lbl">${L('Validité (jours)', 'Valid for (days)')}</span><input class="qe-in" name="valid" type="number" min="1" max="180" value="${num(q.validDays) || 30}"></label>
+                <label style="grid-column:1/-1;"><span class="qe-lbl">${L('Engagement pour les services mensuels (mois, 0 = aucun)', 'Commitment for monthly services (months, 0 = none)')}</span><input class="qe-in" name="commit" type="number" min="0" max="60" value="${num(q.commitmentMonths)}"></label>
                 <label style="grid-column:1/-1; display:flex; gap:10px; align-items:flex-start; font-size:.85rem; cursor:pointer;"><input type="checkbox" name="fu" ${q.followupsEnabled === false ? '' : 'checked'} style="margin-top:3px;"><span>${L('Relances automatiques au client après 3 et 7 jours sans réponse', 'Automatic follow-ups to the client after 3 and 7 days without answer')}</span></label>
                 <label style="grid-column:1/-1;"><span class="qe-lbl">${L('Statut (si le client a répondu autrement qu\'en ligne)', 'Status (if the client answered outside the page)')}</span><select class="qe-in" name="status">${sel(q.status, [['Draft', L('Brouillon', 'Draft')], ['Sent', L('Envoyée', 'Sent')], ['Accepted', L('Acceptée', 'Accepted')], ['Rejected', L('Refusée', 'Declined')], ['Paid', L('Payée', 'Paid')]])}</select></label>
             </div>
@@ -478,6 +490,7 @@ export function openQuoteEditor(item, ctx) {
                 if (v('prov').value !== q.taxProvince) setProvince(v('prov').value);
                 q.depositPercent = Math.min(100, Math.max(0, num(v('dep').value)));
                 q.validDays = Math.min(180, Math.max(1, Math.round(num(v('valid').value)) || 30));
+                q.commitmentMonths = Math.min(60, Math.max(0, Math.round(num(v('commit').value))));
                 q.followupsEnabled = v('fu').checked;
                 q.status = v('status').value;
                 close(); paintTop(); paintDoc(); changed();
@@ -637,6 +650,18 @@ export function openQuoteEditor(item, ctx) {
             case 'fromTemplate': return fromTemplate();
             case 'fromSnippet': return fromSnippet();
             case 'opt': q.items[i].optional = !q.items[i].optional; return relines();
+            case 'monthly': {
+                const it = q.items[i];
+                it.monthly = !it.monthly;
+                // Old style "Agent IA / mois" x 12: becomes 349 $ / month, the 12 months become the commitment
+                if (it.monthly && num(it.qty) > 1 && /\/\s*(mois|month)/i.test(lineTitle(it))) {
+                    if (!num(q.commitmentMonths)) q.commitmentMonths = Math.round(num(it.qty));
+                    it.qty = 1;
+                    setDesc(it, lineTitle(it).replace(/\s*\/\s*(mois|month)\b/i, '').trim(), lineDetails(it));
+                }
+                if (!it.monthly) delete it.monthly;
+                return relines();
+            }
             case 'up': if (i > 0) { [q.items[i - 1], q.items[i]] = [q.items[i], q.items[i - 1]]; relines(); } return;
             case 'down': if (i < q.items.length - 1) { [q.items[i + 1], q.items[i]] = [q.items[i], q.items[i + 1]]; relines(); } return;
             case 'dup': q.items.splice(i + 1, 0, JSON.parse(JSON.stringify(q.items[i]))); return relines();
@@ -653,7 +678,7 @@ export function openQuoteEditor(item, ctx) {
             const it = q.items[+line.dataset.i];
             if (el.dataset.f === 'title') setDesc(it, el.value, lineDetails(it));
             else if (el.dataset.f === 'details') setDesc(it, lineTitle(it), el.value);
-            else { it[el.dataset.f] = el.value; line.querySelector('[data-total]').textContent = money(num(it.qty) * num(it.price)); paintTotals(); }
+            else { it[el.dataset.f] = el.value; line.querySelector('[data-total] span').textContent = money(num(it.qty) * num(it.price)); paintTotals(); }
             return changed();
         }
         if (el.dataset.s) {

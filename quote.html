@@ -11,7 +11,18 @@
         :root { --bg: #08090a; --card: #121418; --card2: #171a1f; --border: #2d3139; --gold: #dfa53a; --text: #fff; --dim: #94a3b8; --ok: #3ecf8e; --err: #ef4444; }
         * { box-sizing: border-box; }
         html, body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
-        header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+        header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; background: rgba(8,9,10,.92); backdrop-filter: blur(8px); }
+        .lang { display: inline-flex; background: #15181d; border: 1px solid var(--border); border-radius: 999px; padding: 3px; }
+        .lang a { margin: 0 !important; padding: 6px 12px; border-radius: 999px; font-size: .82rem !important; font-weight: 600; }
+        .lang a.on { background: var(--gold); color: #000 !important; }
+        .tr { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: .8rem; }
+        .tr .material-icons { font-size: 1rem; animation: trp 1.2s infinite ease-in-out; }
+        @keyframes trp { 50% { opacity: .3; } }
+        .pm { font-size: .78rem; font-weight: 600; color: var(--dim); margin-left: 3px; }
+        .sum-h { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 700; margin: 4px 0 6px; }
+        .monthly { margin-top: 16px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+        .monthly .total strong { font-size: 1.3rem; }
+        @media (max-width: 520px) { .print span:last-child { display: none; } .lang a { padding: 6px 10px; } }
         .brand { font-weight: 800; letter-spacing: -.5px; font-size: 1.15rem; color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
         .brand img { width: 26px; height: 26px; }
         .brand span { color: var(--gold); }
@@ -93,7 +104,8 @@
         <a class="brand" href="/"><img src="/favicon.svg" alt="">Solutions <span>Quasar</span></a>
         <div class="hdr-r">
             <button class="print" id="print"><span class="material-icons">picture_as_pdf</span><span id="print-t">PDF</span></button>
-            <div class="lang"><a href="#" data-lang="fr">FR</a><a href="#" data-lang="en">EN</a></div>
+            <span class="tr" id="tr" style="display:none;"><span class="material-icons">translate</span>Traduction…</span>
+            <div class="lang" role="group" aria-label="Langue / Language"><a href="#" data-lang="fr">Français</a><a href="#" data-lang="en">English</a></div>
         </div>
     </header>
     <main id="app"><div class="loading">…</div></main>
@@ -115,13 +127,18 @@
         const day = (iso) => iso ? new Date(String(iso).length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
         const r2 = (n) => Math.round(n * 100) / 100;
 
+        // One-time project amounts and monthly services are totalled apart (deposit = one-time only)
         function totals() {
             const keep = q.acceptance ? new Set(q.acceptance.selected) : picked;
-            const subtotal = r2(q.items.filter(i => !i.optional || keep.has(i.index)).reduce((n, i) => n + i.total, 0));
-            const taxes = q.taxes.map(t => ({ ...t, amount: r2(subtotal * t.rate / 100) }));
+            const counted = q.items.filter(i => !i.optional || keep.has(i.index));
+            const sum = (list) => r2(list.reduce((n, i) => n + i.total, 0));
+            const tax = (amount) => q.taxes.map(t => ({ ...t, amount: r2(amount * t.rate / 100) }));
+            const subtotal = sum(counted.filter(i => !i.monthly)), taxes = tax(subtotal);
             const total = r2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
-            return { subtotal, taxes, total, deposit: r2(total * (q.depositPercent || 0) / 100) };
+            const mSub = sum(counted.filter(i => i.monthly)), mTaxes = tax(mSub);
+            return { subtotal, taxes, total, deposit: r2(total * (q.depositPercent || 0) / 100), monthly: { subtotal: mSub, taxes: mTaxes, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) } };
         }
+        const perMonth = () => L('/ mois', '/ month');
 
         // "- point" lines become a list, other lines stay as text
         function details(text) {
@@ -135,14 +152,15 @@
         function itemHtml(i) {
             const open = q.status === 'open' && !q.expired;
             const on = q.acceptance ? q.acceptance.selected.includes(i.index) : picked.has(i.index);
-            const priceTxt = i.qty !== 1 ? `<small>${i.qty} × ${money(i.price)}</small>` : '';
+            const priceTxt = i.qty !== 1 ? `<small>${i.qty} × ${money(i.price)}${i.monthly ? ` ${perMonth()}` : ''}</small>` : '';
+            if (i.monthly) i = { ...i, totalHtml: `${money(i.total)}<span class="pm">${perMonth()}</span>` };
             return `<div class="item ${i.optional ? 'opt' : ''}">
                 ${i.optional ? `<label class="switch noprint" title="${L('Ajouter cette option', 'Add this option')}"><input type="checkbox" data-opt="${i.index}" ${on ? 'checked' : ''} ${open ? '' : 'disabled'}><span></span></label>` : ''}
                 <div class="item-main">
                     <div class="item-title">${esc(i.title)}${i.optional ? `<span class="opt-tag">${L('Option', 'Option')}</span>` : ''}</div>
                     ${details(i.details)}
                 </div>
-                <div class="item-price"><strong>${money(i.total)}</strong>${priceTxt}</div>
+                <div class="item-price"><strong>${i.totalHtml || money(i.total)}</strong>${priceTxt}</div>
             </div>`;
         }
 
@@ -171,19 +189,31 @@
                     <label class="f" for="name">${L('Votre nom complet (signature)', 'Your full name (signature)')}</label>
                     <input type="text" id="name" autocomplete="name" value="${esc(signer)}" placeholder="${esc(q.client.name || '')}">
                     <div class="sig" id="sig">${esc(signer)}</div>
-                    <label class="check"><input type="checkbox" id="agree" ${agree ? 'checked' : ''}><span>${L(`J'accepte cette soumission, ses conditions et les <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">conditions d'utilisation</a>.${t.deposit > 0 ? ` Un acompte de ${q.depositPercent} % est payable maintenant.` : ''}`, `I accept this quote, its conditions and the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">terms of service</a>.${t.deposit > 0 ? ` A ${q.depositPercent}% deposit is payable now.` : ''}`)}</span></label>
+                    <label class="check"><input type="checkbox" id="agree" ${agree ? 'checked' : ''}><span>${L(`J'accepte cette soumission, ses conditions et les <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">conditions d'utilisation</a>.${t.deposit > 0 ? ` Un acompte de ${q.depositPercent} % est payable maintenant.` : ''}${t.monthly.subtotal ? ` Les services mensuels (${money(t.monthly.subtotal)} / mois + taxes) sont facturés chaque mois à partir de la mise en service${q.commitmentMonths ? `, avec un engagement de ${q.commitmentMonths} mois` : ''}.` : ''}`, `I accept this quote, its conditions and the <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);">terms of service</a>.${t.deposit > 0 ? ` A ${q.depositPercent}% deposit is payable now.` : ''}${t.monthly.subtotal ? ` Monthly services (${money(t.monthly.subtotal)} / month + taxes) are billed every month from the go-live${q.commitmentMonths ? `, with a ${q.commitmentMonths}-month commitment` : ''}.` : ''}`)}</span></label>
                     ${error ? `<div class="note err" style="margin-bottom:10px;">${esc(error)}</div>` : ''}
                     <button class="btn" type="submit" ${busy ? 'disabled' : ''}><span class="material-icons">${t.deposit > 0 ? 'lock' : 'check_circle'}</span>${t.deposit > 0 ? L(`Accepter et payer l'acompte`, 'Accept and pay the deposit') : L('Accepter la soumission', 'Accept the quote')}</button>
                     <button class="btn ghost" type="button" id="decline">${L('Refuser', 'Decline')}</button>
                 </form>
                 ${t.deposit > 0 ? `<div class="secure"><span class="material-icons" style="font-size:.9rem; vertical-align:text-bottom;">verified_user</span> ${L('Paiement sécurisé par Stripe.', 'Secure payment by Stripe.')}</div>` : ''}`;
             }
+            const rate = (x) => `${esc(x.name)} (${String(x.rate).replace('.', lang === 'en' ? '.' : ',')} %)`;
+            const hasOnce = t.subtotal > 0 || !t.monthly.subtotal;
             return `<div class="card sum">
                 <h2>${L('Récapitulatif', 'Summary')}</h2>
+                ${hasOnce ? `
+                <div class="sum-h">${L('Projet · paiement unique', 'Project · one-time')}</div>
                 <div class="line"><span>${L('Sous-total', 'Subtotal')}</span><span>${money(t.subtotal)}</span></div>
-                ${t.taxes.map(x => `<div class="line dim"><span>${esc(x.name)} (${String(x.rate).replace('.', lang === 'en' ? '.' : ',')} %)</span><span>${money(x.amount)}</span></div>`).join('')}
+                ${t.taxes.map(x => `<div class="line dim"><span>${rate(x)}</span><span>${money(x.amount)}</span></div>`).join('')}
                 <div class="total"><span>${L('Total', 'Total')}</span><strong>${money(t.total)}</strong></div>
-                ${t.deposit > 0 && q.status !== 'declined' ? `<div class="deposit"><span>${L(`Acompte (${q.depositPercent} %) à l'acceptation`, `Deposit (${q.depositPercent}%) on acceptance`)}</span><strong>${money(t.deposit)}</strong></div>` : ''}
+                ${t.deposit > 0 && q.status !== 'declined' ? `<div class="deposit"><span>${L(`Acompte (${q.depositPercent} %) à l'acceptation`, `Deposit (${q.depositPercent}%) on acceptance`)}</span><strong>${money(t.deposit)}</strong></div>` : ''}` : ''}
+                ${t.monthly.subtotal ? `
+                <div class="monthly">
+                    <div class="sum-h" style="margin-top:0;">${L('Services mensuels', 'Monthly services')}</div>
+                    <div class="line"><span>${L('Par mois', 'Per month')}</span><span>${money(t.monthly.subtotal)}</span></div>
+                    ${t.monthly.taxes.map(x => `<div class="line dim"><span>${rate(x)}</span><span>${money(x.amount)}</span></div>`).join('')}
+                    <div class="total" style="margin-top:6px;"><span>${L('Total mensuel', 'Monthly total')}</span><strong>${money(t.monthly.total)}<span class="pm">${perMonth()}</span></strong></div>
+                    <div class="dim" style="font-size:.76rem; margin-top:6px;">${L('Facturé chaque mois à partir de la mise en service', 'Billed every month from the go-live')}${q.commitmentMonths ? L(` · engagement de ${q.commitmentMonths} mois`, ` · ${q.commitmentMonths}-month commitment`) : ''}.</div>
+                </div>` : ''}
                 ${q.items.some(i => i.optional) && q.status === 'open' ? `<div class="dim" style="font-size:.78rem; margin-top:8px;">${L('Activez les options qui vous intéressent : le total se met à jour.', 'Turn on the options you want: the total updates.')}</div>` : ''}
                 <div style="margin-top:16px;">${action}</div>
                 <a class="q noprint" href="mailto:${esc(q.company.email)}?subject=${encodeURIComponent(`${L('Question sur la soumission', 'Question about quote')} ${q.number}`)}"><span class="material-icons" style="font-size:1.1rem;">help_outline</span>${L('Une question ? Écrivez-nous', 'A question? Write to us')}</a>
@@ -193,7 +223,7 @@
         function render() {
             const s = q.scope || {};
             const blocks = [[L('Ce qui est inclus', 'What is included'), s.included], [L('Non inclus', 'Not included'), s.excluded], [L('Hypothèses', 'Assumptions'), s.assumptions]].filter(([, v]) => v && v.trim());
-            const main = q.items.filter(i => !i.optional), opts = q.items.filter(i => i.optional);
+            const main = q.items.filter(i => !i.optional && !i.monthly), monthly = q.items.filter(i => !i.optional && i.monthly), opts = q.items.filter(i => i.optional);
             app.innerHTML = `
                 <div class="stack">
                     <div class="card">
@@ -206,10 +236,14 @@
                         </div>
                         ${q.intro ? `<div class="intro" style="margin-top:16px;">${esc(q.intro)}</div>` : ''}
                     </div>
-                    <div class="card">
+                    ${main.length ? `<div class="card">
                         <h2>${L('Ce que nous proposons', 'What we propose')}</h2>
                         ${main.map(itemHtml).join('')}
-                    </div>
+                    </div>` : ''}
+                    ${monthly.length ? `<div class="card">
+                        <h2 style="display:flex; align-items:center; gap:8px;"><span class="material-icons" style="color:var(--gold); font-size:1.2rem;">autorenew</span>${L('Services mensuels', 'Monthly services')}</h2>
+                        ${monthly.map(itemHtml).join('')}
+                    </div>` : ''}
                     ${opts.length ? `<div class="card"><h2>${L('Options', 'Options')}</h2>${opts.map(itemHtml).join('')}</div>` : ''}
                     ${blocks.length ? `<div class="card"><div class="cols">${blocks.map(([h, v]) => `<div class="block"><h3>${h}</h3><div>${esc(v)}</div></div>`).join('')}</div></div>` : ''}
                     ${q.timeline ? `<div class="card block"><h3>${L('Échéancier', 'Timeline')}</h3><div>${esc(q.timeline)}</div></div>` : ''}
@@ -237,14 +271,15 @@
                 try {
                     const r = await call(`/accept`, { name: signer.trim(), selected: [...picked], acceptTerms: true });
                     if (r.depositUrl) { location.href = r.depositUrl; return; }
-                    q = r.view;
+                    busy = false;
+                    return refresh();
                 } catch (err) { error = err.message; }
                 busy = false; render();
             });
             app.querySelector('#decline-f')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 busy = true; render();
-                try { await call(`/decline`, { reason: (app.querySelector('#reason')?.value || '').trim() }); await load(false); }
+                try { await call(`/decline`, { reason: (app.querySelector('#reason')?.value || '').trim() }); busy = false; declining = false; return refresh(); }
                 catch (err) { error = err.message; }
                 busy = false; declining = false; render();
             });
@@ -262,29 +297,57 @@
             return data;
         }
 
-        async function load(track = true) {
-            const preview = params.get('preview') === '1' || !track;
-            const res = await fetch(`${apiBase}/api/quotes/public/${encodeURIComponent(token)}${preview ? '?preview=1' : ''}`);
+        // One view per language: the quote's own language, and the other one translated by the server (cached)
+        let views = {}, baseLang = null;
+        async function fetchView({ track = false, l = null } = {}) {
+            const qs = l ? `?lang=${l}` : (params.get('preview') === '1' || !track ? '?preview=1' : '');
+            const res = await fetch(`${apiBase}/api/quotes/public/${encodeURIComponent(token)}${qs}`);
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
-            q = data.quote;
+            return data.quote;
+        }
+        async function show(l) {
+            lang = l; setLang();
+            if (!views[l]) {
+                document.getElementById('tr').style.display = 'inline-flex';
+                try {
+                    const v = await fetchView({ l });
+                    if (v.translationFailed) throw new Error('translation');
+                    views[l] = v;
+                } catch (_) { views[l] = views[baseLang]; }
+                document.getElementById('tr').style.display = 'none';
+            }
+            q = views[l]; render();
+        }
+        /** After accepting / declining: the status changed, reload both languages. */
+        async function refresh() {
+            const base = await fetchView();
+            baseLang = base.lang; views = { [base.lang]: base };
+            return show(lang);
         }
 
         function setLang() {
             document.documentElement.lang = lang;
             document.title = `${L('Soumission', 'Quote')} ${q?.number || ''} | Solutions Quasar`;
             document.getElementById('print-t').textContent = L('Télécharger', 'Download');
+            document.getElementById('tr').lastChild.textContent = L('Traduction…', 'Translating…');
             document.querySelectorAll('[data-lang]').forEach(a => a.classList.toggle('on', a.dataset.lang === lang));
         }
-        document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', (e) => { e.preventDefault(); lang = a.dataset.lang; setLang(); if (q) render(); }));
+        document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', (e) => {
+            e.preventDefault();
+            if (!q || a.dataset.lang === lang) return;
+            try { localStorage.setItem('quote_lang', a.dataset.lang); } catch (_) { }
+            show(a.dataset.lang);
+        }));
         document.getElementById('print').addEventListener('click', () => window.print());
 
         (async () => {
             try {
-                await load();
-                lang = lang === 'en' || lang === 'fr' ? lang : q.lang;
-                setLang();
-                render();
+                const base = await fetchView({ track: true });
+                baseLang = base.lang; views = { [base.lang]: base }; q = base;
+                let saved = null;
+                try { saved = localStorage.getItem('quote_lang'); } catch (_) { }
+                await show(['en', 'fr'].includes(lang) ? lang : ['en', 'fr'].includes(saved) ? saved : base.lang);
             } catch (e) {
                 lang = lang || ((navigator.language || 'fr').startsWith('en') ? 'en' : 'fr');
                 setLang();
