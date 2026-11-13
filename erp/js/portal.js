@@ -336,7 +336,7 @@ const mountMessages = async () => {
     const el = document.getElementById('tab-messages');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261112b');
+        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261113n');
         inbox = renderProjectMessaging(el, {
             projectId: currentProjectId,
             apiBase,
@@ -349,8 +349,13 @@ const mountMessages = async () => {
                 viewingConv = id;
                 // Opening a conversation marks it read: update the count right after
                 if (id) setTimeout(refreshUnreadBadge, 900);
+                // Each conversation opened = one step in the browser history (Back returns to the previous one, then the list)
                 const r = id ? `messages/${encodeURIComponent(id)}` : 'messages';
-                if (decodeURIComponent(location.hash.slice(1)) !== decodeURIComponent(r)) history.replaceState(null, '', `#${r}`);
+                if (decodeURIComponent(location.hash.slice(1)) === decodeURIComponent(r)) return;
+                if (id) history.pushState({ portalConv: id }, '', `#${r}`);
+                else if (history.state?.portalConv) history.back(); // closed from the screen: same as Back
+                else history.replaceState(null, '', `#${r}`);
+                lastRoute = location.hash;
             },
             // Real-time: new messages and "AI is typing" show up instantly
             realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } }
@@ -538,12 +543,20 @@ function parseRoute() {
     const [r, ...rest] = decodeURIComponent(location.hash.slice(1)).split('/');
     return { tab: ROUTE_TO_TAB[r] || 'dashboard', conv: rest.join('/') || null };
 }
+let lastRoute = null;
 function applyRoute() {
+    lastRoute = location.hash;
     const { tab, conv } = parseRoute();
-    if (tab === 'messages' && conv) { if (inbox) inbox.open(conv); else pendingConv = conv; }
+    if (tab === 'messages') {
+        if (conv) { if (inbox) inbox.open(conv); else pendingConv = conv; }
+        else { pendingConv = null; inbox?.close(); } // Back to #messages: the list, no conversation open
+    }
     showTab(tab);
 }
-window.addEventListener('hashchange', () => { if (currentProjectId) applyRoute(); });
+// Back / Forward / typed address: show what the address says (once per change)
+const onNav = () => { if (currentProjectId && location.hash !== lastRoute) applyRoute(); };
+window.addEventListener('hashchange', onNav);
+window.addEventListener('popstate', onNav);
 
 // Menu buttons: change the address; the router shows the screen
 window.switchTab = (tab) => {

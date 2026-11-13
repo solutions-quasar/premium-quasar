@@ -160,6 +160,7 @@ export async function initAiAgents() {
     const urlAgentId = params.get('agentId');
 
     if (urlProjectId) {
+        restoringUrl = true; // rebuilding the screen from the address: no new history steps
         try {
             // Reuse the project list being loaded (no second read, no artificial delay)
             await projectsLoaded;
@@ -195,18 +196,54 @@ export async function initAiAgents() {
                 }
             }
         } catch (e) { console.error("[DeepLink] Error:", e); }
+        restoringUrl = false;
     }
 }
 
 // Address of the open project, tab and conversation (refresh and shared links land on the same screen)
 let pendingConvId = null;
+// Browser history: each project / tab / conversation opened by a click is one step, so Back and Forward
+// walk through them. While the screen is rebuilt from the address (Back, Forward, a link), nothing is added.
+let restoringUrl = false;
+let erpInbox = null; // messaging controller of the open project (open / close a conversation)
+function writeUrl(url) {
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (url === current) return;
+    if (restoringUrl) window.history.replaceState(null, '', url);
+    else window.history.pushState({ aia: true }, '', url);
+}
 function setProjectUrl({ tab = null, conv = null } = {}) {
-    if (!activeProjectId || !window.history.replaceState) return;
+    if (!activeProjectId || !window.history.pushState) return;
     const q = new URLSearchParams({ projectId: activeProjectId });
     if (tab && tab !== 'agents') q.set('tab', tab);
     if (conv) q.set('conv', conv);
-    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#ai-agents?${q}`);
+    writeUrl(`${window.location.pathname}${window.location.search}#ai-agents?${q}`);
 }
+/** Back / Forward inside AI Agents: show the project, tab and conversation the address says. */
+async function restoreFromUrl() {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#ai-agents') || !document.getElementById('view-ai-agents')?.classList.contains('active')) return;
+    const params = new URLSearchParams(hash.includes('?') ? hash.split('?')[1] : '');
+    const pid = params.get('projectId');
+    if (!pid) return;
+    const tab = params.get('tab') || 'agents';
+    const conv = params.get('conv') || null;
+    restoringUrl = true;
+    try {
+        if (pid !== activeProjectId) {
+            pendingConvId = tab === 'messaging' ? conv : null;
+            await window.selectProject(pid);
+            if (tab !== 'agents') await window.showProjectTab(tab);
+        } else if (tab !== currentProjectTab) {
+            pendingConvId = tab === 'messaging' ? conv : null;
+            await window.showProjectTab(tab);
+        } else if (tab === 'messaging') {
+            if (conv) erpInbox?.open(conv); else erpInbox?.close();
+        }
+    } catch (e) { console.warn('[AI Agents] restore from address:', e); }
+    restoringUrl = false;
+}
+window.addEventListener('popstate', () => { restoreFromUrl(); });
 
 // --- PROJECT LOGIC ---
 
@@ -267,9 +304,8 @@ window.selectProject = async (id, json) => {
     }
     if (json) projectsCache.set(id, { ...(projectsCache.get(id) || {}), ...currentProject });
 
-    // Update hash for deep linking using replaceState to avoid triggering hashchange loops
-    const newUrl = `${window.location.pathname}${window.location.search}#ai-agents?projectId=${id}`;
-    if (window.history.replaceState) window.history.replaceState(null, '', newUrl);
+    // Address of the project (one history step per project opened; no hashchange, so no reload of the module)
+    if (!restoringUrl || !window.location.hash.includes(`projectId=${id}`)) writeUrl(`${window.location.pathname}${window.location.search}#ai-agents?projectId=${id}`);
 
     renderProjectList(); // from memory: just moves the highlight
     document.getElementById('aia-pricing-link')?.classList.remove('active');
@@ -312,7 +348,7 @@ window.selectProject = async (id, json) => {
 // Final prompt of an agent on the client Messaging Platform (platform rules + agent + tools + channel)
 window.agent_showPromptPreview = async (agentId) => {
     if (!activeProjectId || !agentId) return;
-    const { showPromptPreview } = await import('./mp_inbox.js?v=20261112b');
+    const { showPromptPreview } = await import('./mp_inbox.js?v=20261113n');
     showPromptPreview({ apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, channel: 'sms' });
 };
 
@@ -328,7 +364,7 @@ window.agent_openPromptGenerator = async (agentId) => {
     }
     if (!initialBrief.businessName && currentProject?.clientName) initialBrief.businessName = currentProject.name || '';
     if (!initialBrief.agentName) initialBrief.agentName = document.getElementById('ag-name')?.value || '';
-    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261112b');
+    const { openPromptGenerator } = await import('./mp_inbox.js?v=20261113n');
     openPromptGenerator({
         apiBase: API_BASE, getToken: getAuthToken, projectId: activeProjectId, agentId, initialBrief,
         onUse: (text) => {
@@ -400,10 +436,10 @@ window.showProjectTab = async (tab, subTab = null) => {
         if (projectId !== activeProjectId || currentProjectTab !== 'messaging') return; // changed while loading
         const agents = snap.docs.map(d => ({ id: d.id, name: d.data().name || d.id }));
         contentEl.innerHTML = tabIntro('messaging') + '<div id="aia-mp" style="height:calc(100% - 60px); min-height:520px;"></div>';
-        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261112b');
+        const { renderProjectMessaging } = await import('./mp_inbox.js?v=20261113n');
         const initialConvId = pendingConvId;
         pendingConvId = null;
-        renderProjectMessaging(contentEl.querySelector('#aia-mp'), {
+        erpInbox = renderProjectMessaging(contentEl.querySelector('#aia-mp'), {
             projectId, apiBase: API_BASE, getToken: getAuthToken, agents, isStaff: true, initialTab: subTab || 'inbox', initialConvId,
             realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } },
             onConversation: (conv) => { if (activeProjectId === projectId && currentProjectTab === 'messaging') setProjectUrl({ tab: 'messaging', conv }); }

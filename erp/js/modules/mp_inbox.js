@@ -1705,7 +1705,17 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         open(convId) {
             if (!convId) return;
             if (state.tab !== 'inbox') { state.activeConvId = convId; state.tab = 'inbox'; render(); }
-            else openConversation(convId);
+            else if (state.activeConvId !== convId || !container.querySelector('.mp-inbox.has-thread, #mp-thread #mp-reply')) openConversation(convId);
+        },
+        /** Back to the list (browser Back to #messages): closes the open conversation without touching the address. */
+        close() {
+            if (!state.activeConvId) return;
+            state.activeConvId = null;
+            if (state.rtList) { watchActiveConversation(); state.rtConvId = null; }
+            container.querySelector('.mp-inbox')?.classList.remove('has-thread');
+            const thread = container.querySelector('#mp-thread');
+            if (thread) thread.innerHTML = emptyThread();
+            renderConvList();
         }
     };
 }
