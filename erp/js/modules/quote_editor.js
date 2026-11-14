@@ -467,7 +467,7 @@ export function openQuoteEditor(item, ctx) {
         bind(ov, close);
         return close;
     }
-    function settings() {
+    function settings(onDone) {
         const sel = (v, opts) => opts.map(([val, label]) => `<option value="${esc(val)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(label)}</option>`).join('');
         dialog(`
             <h3>${L('Paramètres de la soumission', 'Quote settings')}</h3>
@@ -485,6 +485,10 @@ export function openQuoteEditor(item, ctx) {
             <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;"><button class="qe-btn" data-x>${L('Annuler', 'Cancel')}</button><button class="qe-btn main" data-ok>${L('Appliquer', 'Apply')}</button></div>`,
             (ov, close) => ov.querySelector('[data-ok]').addEventListener('click', () => {
                 const v = (n) => ov.querySelector(`[name=${n}]`);
+                if (onDone && !v('prov').value) {
+                    v('prov').style.outline = '2px solid #ef4444'; v('prov').focus();
+                    return window.showToast?.(L('Choisissez la province pour les taxes (ou « Aucune taxe »).', 'Pick the tax province (or "No tax").'), 'error');
+                }
                 q.number = v('number').value.trim() || q.number;
                 q.clientLanguage = v('lang').value;
                 if (v('prov').value !== q.taxProvince) setProvince(v('prov').value);
@@ -494,6 +498,7 @@ export function openQuoteEditor(item, ctx) {
                 q.followupsEnabled = v('fu').checked;
                 q.status = v('status').value;
                 close(); paintTop(); paintDoc(); changed();
+                if (onDone && q.taxProvince) onDone();
             }));
     }
     async function fromTemplate() {
@@ -530,7 +535,7 @@ export function openQuoteEditor(item, ctx) {
     async function send() {
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.clientEmail || '')) { editingClient = true; paintDoc(); window.showToast?.(L('Ajoutez le courriel du client.', 'Add the client email.'), 'error'); root.querySelector('[data-c=clientEmail]')?.focus(); return; }
         if (!q.items.length) return window.showToast?.(L('Ajoutez au moins une ligne.', 'Add at least one line.'), 'error');
-        if (!q.taxProvince) { window.showToast?.(L('Choisissez la province pour les taxes.', 'Pick the province for taxes.'), 'error'); return settings(); }
+        if (!q.taxProvince) { window.showToast?.(L('Choisissez la province pour les taxes.', 'Pick the province for taxes.'), 'error'); return settings(() => send()); }
         const t = totals();
         const again = !!q.sentAt;
         if (!await erpConfirm(L(`${again ? 'Renvoyer' : 'Envoyer'} la soumission à ${q.clientEmail} ?\n\nLe client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne${t.deposit > 0 ? ` et payer l'acompte de ${money(t.deposit)}` : ''}.\nTotal : ${money(t.total)}.`, `${again ? 'Send again' : 'Send'} the quote to ${q.clientEmail}?\n\nThe client gets an email with a link to view it, pick options, accept it online${t.deposit > 0 ? ` and pay the ${money(t.deposit)} deposit` : ''}.\nTotal: ${money(t.total)}.`))) return;
