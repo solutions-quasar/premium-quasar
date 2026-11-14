@@ -4,7 +4,7 @@ const { db } = require('./firebase-admin');
 function getOAuthClient(customRedirectUri) {
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const redirectUri = customRedirectUri || (process.env.SERVER_URL || 'https://quasar-erp-b26d5.web.app') + '/api/integrations/google/callback';
+    const redirectUri = customRedirectUri || (process.env.SERVER_URL || 'https://solutionsquasar.ca') + '/api/integrations/google/callback';
 
     return new google.auth.OAuth2(
         clientId,

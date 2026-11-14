@@ -415,8 +415,8 @@ function createRouter({ verifyToken }) {
         }
     });
 
-    // ----- Outbound + WhatsApp templates (staff) -----
-    router.post('/projects/:projectId/messages', staff, async (req, res) => {
+    // ----- Outbound + WhatsApp templates (staff, and portal clients on their own project) -----
+    router.post('/projects/:projectId/messages', auth, async (req, res) => {
         try {
             const { channelId, to, text, template } = req.body || {};
             const r = await core.startOutbound({ projectId: req.params.projectId, channelId, to, text, template, user: req.user });
@@ -426,7 +426,7 @@ function createRouter({ verifyToken }) {
         }
     });
 
-    router.get('/projects/:projectId/channels/:channelId/templates', staff, async (req, res) => {
+    router.get('/projects/:projectId/channels/:channelId/templates', auth, async (req, res) => {
         try {
             res.json({ success: true, templates: await core.listWhatsAppTemplates(req.params.projectId, req.params.channelId) });
         } catch (e) {
@@ -434,7 +434,7 @@ function createRouter({ verifyToken }) {
         }
     });
 
-    router.post('/projects/:projectId/channels/:channelId/templates', staff, async (req, res) => {
+    router.post('/projects/:projectId/channels/:channelId/templates', auth, async (req, res) => {
         try {
             const created = await core.createWhatsAppTemplate(req.params.projectId, req.params.channelId, req.body || {});
             res.json({ success: true, template: created });

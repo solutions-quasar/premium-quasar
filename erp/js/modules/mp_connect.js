@@ -199,8 +199,9 @@ export function renderChannelConnect(container, opts) {
                 c.waConfigId ? `<button class="mpc-btn" id="mpc-wa" style="background:#25d366; color:#000;"><span class="material-icons" style="font-size:1.1rem;">forum</span> ${L('Connecter WhatsApp', 'Connect WhatsApp')}</button>` : soon,
                 L('Prévoyez un numéro de téléphone qui n\'est pas déjà utilisé dans l\'application WhatsApp. Meta vous envoie un code par SMS ou par appel pour le vérifier. Comptez environ 5 minutes.', 'Have a phone number that is not already used in the WhatsApp app. Meta sends you a code by text or call to verify it. It takes about 5 minutes.')),
             tile('email', 'Gmail', L('Votre boîte Gmail ou Google Workspace', 'Your Gmail or Google Workspace inbox'),
-                `<button class="mpc-btn" id="mpc-gmail" style="background:#fff; color:#000;"><span class="material-icons" style="font-size:1.1rem; color:#ea4335;">mail</span> ${L('Connecter Gmail', 'Connect Gmail')}</button>`,
-                L('Google vous demande l\'autorisation de lire et d\'envoyer des courriels. Seuls les nouveaux courriels sont importés (pas l\'historique), toutes les 2 minutes. Les promotions et notifications sont ignorées.', 'Google asks for permission to read and send emails. Only new emails are imported (no history), every 2 minutes. Promotions and notifications are ignored.')),
+                // Gmail stays off for clients until Google's restricted-scope review (CASA) is done
+                soon,
+                L('La connexion de votre boîte courriel arrive bientôt.', 'Connecting your email inbox is coming soon.')),
             tile('sms', L('Texto (SMS)', 'Text messages (SMS)'), L('Un numéro texto dédié, fourni par notre équipe', 'A dedicated texting number, set up by our team'),
                 `<a class="mpc-btn ghost" style="text-decoration:none;" href="mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(L('Demande de numéro texto', 'Texting number request'))}"><span class="material-icons" style="font-size:1.1rem;">sms</span> ${L('Demander un numéro', 'Request a number')}</a>`,
                 L('Notre équipe réserve un numéro local pour vous et l\'enregistre auprès des opérateurs. Comptez quelques jours. Vos clients pourront ensuite vous texter.', 'Our team reserves a local number for you and registers it with the carriers. It takes a few days. Your customers can then text you.'))
@@ -238,12 +239,17 @@ export function renderChannelConnect(container, opts) {
                             ${hasAgent
                                 ? `<label class="mpc-ai" title="${L('Réponses IA sur ce canal', 'AI replies on this channel')}"><span class="mpc-switch"><input type="checkbox" data-ai="${esc(ch.id)}" ${aiOn ? 'checked' : ''}><span></span></span><span style="color:${aiOn ? '#3ecf8e' : 'var(--text-dim, #94a3b8)'}; font-weight:600;">${aiOn ? L('IA activée', 'AI on') : L('IA désactivée', 'AI off')}</span></label>`
                                 : `<span class="mpc-chip off">🤖 ${L('Aucun assistant', 'No assistant')}</span>`}
+                            ${ch.type === 'whatsapp' && opts.onTemplates ? `<button class="mpc-btn ghost" data-tpl="${esc(ch.id)}" style="padding:6px 10px;" title="${L('Modèles WhatsApp', 'WhatsApp templates')}"><span class="material-icons" style="font-size:1.05rem;">description</span> ${L('Modèles', 'Templates')}</button>` : ''}
                             <button class="mpc-btn ghost" data-del="${esc(ch.id)}" style="padding:6px 10px; ${confirming ? 'color:#ef4444; border-color:#ef4444;' : ''}" title="${L('Déconnecter', 'Disconnect')}">
                                 ${confirming ? L('Confirmer', 'Confirm') : '<span class="material-icons" style="font-size:1.05rem;">link_off</span>'}
                             </button>
                         </div>
                     </div>`;
             }).join('')}</div>`;
+        el.querySelectorAll('[data-tpl]').forEach(b => b.addEventListener('click', () => {
+            const ch = state.channels.find(c => c.id === b.dataset.tpl);
+            if (ch) opts.onTemplates(ch);
+        }));
         el.querySelectorAll('[data-ai]').forEach(input => input.addEventListener('change', async () => {
             input.disabled = true;
             try {

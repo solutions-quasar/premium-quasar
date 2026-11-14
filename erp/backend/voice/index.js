@@ -21,6 +21,8 @@ const isHouse = (projectId) => !projectId || HOUSE.has(projectId);
 
 const VAPI = 'https://api.vapi.ai';
 const SERVER_URL = process.env.SERVER_URL || 'https://quasar-erp-b26d5.web.app';
+// Google OAuth returns to our verified domain (Google app verification)
+const GOOGLE_RETURN_URL = process.env.SERVER_URL || process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 const PORTAL_URL = (process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca') + '/portal.html';
 const vapiHeaders = () => {
     if (!process.env.VAPI_PRIVATE_KEY) throw new Error('VAPI_PRIVATE_KEY is not configured on the server.');
@@ -406,7 +408,7 @@ async function calendarView(projectId, { from, to }) {
 function calendarConnectUrl(projectId, returnTo, host = '') {
     const ga = require('../google-auth');
     const isLocal = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
-    const redirectUri = isLocal ? `http://${host}/api/integrations/google/callback` : `${SERVER_URL}/api/integrations/google/callback`;
+    const redirectUri = isLocal ? `http://${host}/api/integrations/google/callback` : `${GOOGLE_RETURN_URL}/api/integrations/google/callback`;
     const okReturn = /^https:\/\/(www\.)?(solutionsquasar\.ca|quasar-erp-b26d5\.(web|firebaseapp)\.app)\//.test(returnTo || '') || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(returnTo || '');
     const state = ga.signState({ projectId, returnTo: okReturn ? returnTo : `${PORTAL_URL}#agenda`, redirectUri });
     return ga.getAuthUrl(state, redirectUri);

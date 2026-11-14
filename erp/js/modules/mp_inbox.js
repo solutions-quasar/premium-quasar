@@ -465,10 +465,22 @@ export function renderProjectMessaging(container, opts) {
 
     // ---------- New message (business-initiated) ----------
     async function openNewMessage() {
-        try { if (!state.channels.length) await loadChannels(); } catch (_) { }
-        const order = { whatsapp: 0, sms: 1, email: 2 };
+        try {
+            if (!state.channels.length) {
+                // Portal clients read their channels from the self-service list (no provider tokens)
+                if (state.isStaff) await loadChannels();
+                else state.channels = (await api('/connect')).channels || [];
+            }
+        } catch (_) { }
+        // Clients start conversations on WhatsApp only (approved templates)
+        const order = state.isStaff ? { whatsapp: 0, sms: 1, email: 2 } : { whatsapp: 0 };
         const usable = state.channels.filter(c => c.type in order && c.active).sort((a, b) => order[a.type] - order[b.type]);
-        if (!usable.length) { toast(L('Aucun canal WhatsApp, SMS ou courriel actif dans ce projet.', 'No active WhatsApp, SMS or email channel in this project.'), 'error'); return; }
+        if (!usable.length) {
+            toast(state.isStaff
+                ? L('Aucun canal WhatsApp, SMS ou courriel actif dans ce projet.', 'No active WhatsApp, SMS or email channel in this project.')
+                : L('Connectez d\'abord WhatsApp dans Connect pour écrire en premier à un client.', 'Connect WhatsApp in Connect first to message a customer first.'), 'error');
+            return;
+        }
         const m = openModal(L('Nouveau message', 'New message'), 'edit_square', `
             <div style="font-size:.8rem; font-weight:600; margin-bottom:6px;">${L('Envoyer par', 'Send via')}</div>
             <input type="hidden" data-f="channel" value="${esc(usable[0].id)}">
@@ -935,7 +947,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 <div class="mp-pane-list" style="display:flex; flex-direction:column; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--bg-dark);">
                     <div style="padding:10px; border-bottom:1px solid var(--border); display:flex; gap:8px;">
                         <input id="mp-search" class="form-input" placeholder="${L('Rechercher un contact ou un message…', 'Search a contact or a message…')}" style="flex:1; min-width:0;">
-                        ${state.isStaff ? `<button class="mp-iconbtn" id="mp-new-msg" title="${L('Nouveau message', 'New message')}" style="width:40px; height:40px; color:var(--gold); border-color:var(--gold);"><span class="material-icons">edit_square</span></button>` : ''}
+                        ${state.isStaff || opts.canCompose ? `<button class="mp-iconbtn" id="mp-new-msg" title="${L('Nouveau message', 'New message')}" style="width:40px; height:40px; color:var(--gold); border-color:var(--gold);"><span class="material-icons">edit_square</span></button>` : ''}
                     </div>
                     <div class="mp-filters" id="mp-filters"></div>
                     <div id="mp-conv-list" style="flex:1; overflow-y:auto;"><div class="mp-muted" style="padding:1rem; font-size:.85rem;">${L('Chargement…', 'Loading…')}</div></div>
@@ -1713,6 +1725,8 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     window.addEventListener('languageChanged', onLang);
     // Controller for the host page (deep links: open a conversation from the address bar or a notification)
     return {
+        /** WhatsApp templates of a channel (portal Connect screen). */
+        openTemplates(channel) { if (channel?.id) openTemplates(channel); },
         open(convId) {
             if (!convId) return;
             if (state.tab !== 'inbox') { state.activeConvId = convId; state.tab = 'inbox'; render(); }

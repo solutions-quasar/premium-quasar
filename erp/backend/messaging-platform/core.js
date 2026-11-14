@@ -569,6 +569,8 @@ async function startOutbound({ projectId, channelId: chId, to, text, template, u
     const channel = await getChannelById(chId);
     if (!channel || channel.projectId !== projectId) throw new Error('Canal introuvable.');
     if (channel.active === false) throw new Error('Ce canal est en pause.');
+    // Portal clients start conversations on WhatsApp only (SMS and email stay with the Quasar team)
+    if (user?.role === 'client' && channel.type !== 'whatsapp') throw new Error("Seul WhatsApp permet d'écrire en premier depuis le portail.");
     if (['facebook', 'instagram'].includes(channel.type)) {
         throw new Error('Messenger et Instagram n\'autorisent pas à écrire en premier : le client doit vous écrire d\'abord.');
     }

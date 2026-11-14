@@ -336,13 +336,15 @@ const mountMessages = async () => {
     const el = document.getElementById('tab-messages');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261113c');
+        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261114a');
         inbox = renderProjectMessaging(el, {
             projectId: currentProjectId,
             apiBase,
             getToken: () => auth.currentUser.getIdToken(),
             agents: [],
             isStaff: false,
+            // The client can start a WhatsApp conversation with an approved template
+            canCompose: true,
             initialConvId: pendingConv,
             // Keep the open conversation in the address (refresh and links land on it)
             onConversation: (id) => {
@@ -485,8 +487,15 @@ const mountConnect = async () => {
     if (!el || !currentProjectId) return;
     connectMounted = true;
     try {
-        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261112c');
-        renderChannelConnect(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken() });
+        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261114a');
+        renderChannelConnect(el, {
+            projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
+            // WhatsApp templates: the inbox module holds the template manager
+            onTemplates: async (ch) => {
+                if (!inbox) await mountMessages();
+                inbox?.openTemplates(ch);
+            }
+        });
     } catch (e) {
         connectMounted = false;
         console.error('[Portal] Connect load error:', e);
