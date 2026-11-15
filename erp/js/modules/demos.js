@@ -11,7 +11,9 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
 const token = async () => (auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken'));
 const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' et ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
-const demoUrl = (d) => (d.slug ? `/d/${d.slug}` : `/demo?id=${d.id}`);
+// Always the public site: a local ERP (localhost) has no /d/ rewrite
+const PUBLIC_SITE = 'https://solutionsquasar.ca';
+const demoUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}` : `${PUBLIC_SITE}/demo?id=${d.id}`);
 
 // AI: read the business website and open the form pre-filled
 function openGenerateDialog() {
@@ -687,7 +689,7 @@ window.handleDemoSubmit = async (e) => {
             await addDoc(collection(db, 'demos'), demoData);
             window.showToast("New Portfolio Generated!", "success");
         }
-        const link = `${location.origin}/d/${slug}`;
+        const link = `${PUBLIC_SITE}/d/${slug}`;
         try { await navigator.clipboard.writeText(link); window.showToast(L(`Lien copié : ${link}`, `Link copied: ${link}`), 'success'); } catch (_) { }
 
         document.getElementById('modal-container').innerHTML = '';
