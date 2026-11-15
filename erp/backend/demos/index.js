@@ -1,0 +1,298 @@
+/**
+ * Demo generator (ERP › Démos Web)
+ *
+ * POST /api/demos/generate  { url?, name?, city?, notes? }   (staff only)
+ *   Reads the business website (home page + a few inner pages), then asks the AI
+ *   to fill a demo record in the exact shape of the `demos` collection (FR + EN).
+ *   Returns { demo } for the ERP form to show pre-filled; nothing is saved here.
+ *
+ * Must answer in < 60 s (Firebase Hosting → function proxy limit).
+ */
+const express = require('express');
+const dns = require('dns').promises;
+const net = require('net');
+const OpenAI = require('openai');
+const { db } = require('../firebase-admin');
+
+const MODEL = process.env.DEMO_AI_MODEL || process.env.QUOTE_AI_MODEL || 'gpt-5.5';
+const UA = 'Mozilla/5.0 (compatible; SolutionsQuasarDemoBot/1.0; +https://solutionsquasar.ca)';
+const str = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
+
+// ---------- Safe fetch (no internal addresses, size and time limits) ----------
+
+function isPrivateIp(ip) {
+    if (net.isIPv4(ip)) {
+        const [a, b] = ip.split('.').map(Number);
+        return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+    }
+    const v = ip.toLowerCase();
+    if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7));
+    return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
+}
+
+async function assertPublicUrl(u) {
+    let url;
+    try { url = new URL(u); } catch (_) { throw new Error('Adresse invalide.'); }
+    if (!/^https?:$/.test(url.protocol)) throw new Error('Adresse invalide (http ou https seulement).');
+    if (/^(localhost|.*\.local|.*\.internal)$/i.test(url.hostname)) throw new Error('Adresse non permise.');
+    const addrs = await dns.lookup(url.hostname, { all: true }).catch(() => []);
+    if (!addrs.length) throw new Error(`Site introuvable : ${url.hostname}`);
+    if (addrs.some(a => isPrivateIp(a.address))) throw new Error('Adresse non permise.');
+    return url;
+}
+
+async function fetchPage(u, { timeoutMs = 8000, maxBytes = 1_500_000 } = {}) {
+    let url = await assertPublicUrl(u);
+    for (let hop = 0; hop < 5; hop++) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+            const res = await fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'fr-CA,fr;q=0.9,en;q=0.8' } });
+            if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+                url = await assertPublicUrl(new URL(res.headers.get('location'), url).toString());
+                continue;
+            }
+            if (!res.ok) throw new Error(`Le site répond ${res.status}.`);
+            const type = res.headers.get('content-type') || '';
+            if (type && !/html|xml|text/i.test(type)) throw new Error('Ce n\'est pas une page web.');
+            const reader = res.body.getReader();
+            const chunks = []; let size = 0;
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                size += value.length; chunks.push(value);
+                if (size > maxBytes) { ctrl.abort(); break; }
+            }
+            return { url: url.toString(), html: Buffer.concat(chunks.map(c => Buffer.from(c))).toString('utf8') };
+        } finally { clearTimeout(timer); }
+    }
+    throw new Error('Trop de redirections.');
+}
+
+// ---------- HTML extraction (no dependency) ----------
+
+const decode = (s) => String(s || '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&eacute;/g, 'é').replace(/&egrave;/g, 'è').replace(/&agrave;/g, 'à').replace(/&ccedil;/g, 'ç').replace(/&ecirc;/g, 'ê');
+const attr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i')); return m ? decode(m[1] ?? m[2] ?? m[3]) : ''; };
+const abs = (u, base) => { try { const x = new URL(u, base); return /^https?:$/.test(x.protocol) ? x.toString() : ''; } catch (_) { return ''; } };
+
+function extract(html, base) {
+    const out = { title: '', description: '', themeColor: '', ogImage: '', icons: [], logos: [], images: [], links: [], phones: [], emails: [], colors: {}, text: '', jsonLd: [] };
+    out.title = decode((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim();
+    for (const tag of html.match(/<meta\b[^>]*>/gi) || []) {
+        const key = (attr(tag, 'name') || attr(tag, 'property')).toLowerCase();
+        const content = attr(tag, 'content');
+        if (!content) continue;
+        if ((key === 'description' || key === 'og:description') && !out.description) out.description = content;
+        if (key === 'theme-color') out.themeColor = content;
+        if ((key === 'og:image' || key === 'twitter:image') && !out.ogImage) out.ogImage = abs(content, base);
+    }
+    for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
+        const rel = attr(tag, 'rel').toLowerCase();
+        if (/icon/.test(rel)) { const h = abs(attr(tag, 'href'), base); if (h) out.icons.push(h); }
+    }
+    for (const m of html.matchAll(/<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) out.jsonLd.push(m[1].trim().slice(0, 4000));
+    for (const tag of html.match(/<img\b[^>]*>/gi) || []) {
+        const src = abs(attr(tag, 'src') || attr(tag, 'data-src') || (attr(tag, 'srcset').split(/\s+/)[0] || ''), base);
+        if (!src || /\.svg(\?|$)/i.test(src) && !/logo/i.test(tag)) continue;
+        if (/pixel|spacer|tracking|facebook\.com\/tr|gravatar|badge|sprite|icon[-_]/i.test(src)) continue;
+        const w = parseInt(attr(tag, 'width'), 10);
+        if (/logo/i.test(src + ' ' + attr(tag, 'alt') + ' ' + attr(tag, 'class') + ' ' + attr(tag, 'id'))) out.logos.push(src);
+        else if (!(w && w < 120)) out.images.push({ src, alt: attr(tag, 'alt').slice(0, 120) });
+    }
+    for (const m of html.matchAll(/url\(\s*['"]?([^'")]+\.(?:jpe?g|png|webp)[^'")]*)['"]?\s*\)/gi)) { const s = abs(m[1], base); if (s) out.images.push({ src: s, alt: 'background' }); }
+    for (const tag of html.match(/<a\b[^>]*>/gi) || []) {
+        const href = attr(tag, 'href');
+        if (/^tel:/i.test(href)) out.phones.push(href.slice(4).trim());
+        else if (/^mailto:/i.test(href)) out.emails.push(href.slice(7).split('?')[0].trim());
+        else { const h = abs(href, base); if (h) out.links.push(h.split('#')[0]); }
+    }
+    for (const m of html.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+        let h = m[1].toLowerCase(); if (h.length === 3) h = h.split('').map(c => c + c).join('');
+        if (/^(fff{4}|000{4}|f{6}|0{6})$/.test(h)) continue;
+        out.colors['#' + h] = (out.colors['#' + h] || 0) + 1;
+    }
+    out.text = decode(html
+        .replace(/<(script|style|noscript|svg|iframe|template)[\s\S]*?<\/\1>/gi, ' ')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<\/(p|div|section|article|li|h[1-6]|br|tr|header|footer)>/gi, '\n')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, ' '))
+        .replace(/[ \t\f\r]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+    return out;
+}
+
+const INNER = /(service|soin|traitement|treatment|prestation|produit|product|menu|tarif|price|pricing|about|a-propos|apropos|qui-sommes|notre-equipe|equipe|team|contact|avis|review|temoignage|testimonial|realisation|portfolio|galerie|gallery)/i;
+
+async function crawl(startUrl) {
+    const home = await fetchPage(startUrl);
+    const base = home.url;
+    const host = new URL(base).hostname.replace(/^www\./, '');
+    const pages = [{ url: base, ...extract(home.html, base) }];
+    const seen = new Set([base.replace(/\/$/, '')]);
+    const inner = [...new Set(pages[0].links)]
+        .filter(l => { try { const u = new URL(l); return u.hostname.replace(/^www\./, '') === host && INNER.test(u.pathname) && !/\.(pdf|jpe?g|png|zip|docx?)$/i.test(u.pathname); } catch (_) { return false; } })
+        .filter(l => { const k = l.replace(/\/$/, ''); if (seen.has(k)) return false; seen.add(k); return true; })
+        .slice(0, 4);
+    const results = await Promise.allSettled(inner.map(l => fetchPage(l, { timeoutMs: 6000 })));
+    results.forEach(r => { if (r.status === 'fulfilled') pages.push({ url: r.value.url, ...extract(r.value.html, r.value.url) }); });
+
+    const uniq = (a) => [...new Set(a.filter(Boolean))];
+    const images = []; const seenImg = new Set();
+    for (const p of pages) for (const i of p.images) if (!seenImg.has(i.src)) { seenImg.add(i.src); images.push(i); }
+    const colorCount = {};
+    pages.forEach(p => Object.entries(p.colors).forEach(([c, n]) => { colorCount[c] = (colorCount[c] || 0) + n; }));
+    return {
+        url: base,
+        title: pages[0].title,
+        description: pages[0].description,
+        themeColor: pages[0].themeColor,
+        ogImage: pages[0].ogImage,
+        logos: uniq(pages.flatMap(p => p.logos)).slice(0, 6),
+        icons: uniq(pages.flatMap(p => p.icons)).slice(0, 4),
+        images: images.slice(0, 40),
+        phones: uniq(pages.flatMap(p => p.phones)).slice(0, 4),
+        emails: uniq(pages.flatMap(p => p.emails)).slice(0, 4),
+        colors: Object.entries(colorCount).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([c]) => c),
+        jsonLd: pages.flatMap(p => p.jsonLd).slice(0, 3),
+        pages: pages.map(p => ({ url: p.url, title: p.title, text: p.text.slice(0, 7000) }))
+    };
+}
+
+// ---------- AI ----------
+
+const S = { type: 'string' };
+const SCHEMA = {
+    type: 'object', additionalProperties: false,
+    required: ['clinicName', 'industry', 'websiteUrl', 'theme', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    properties: {
+        clinicName: S, industry: S, websiteUrl: S,
+        theme: { type: 'string', enum: ['full', 'split'] },
+        primaryColor: S, secondaryColor: S, bgColor: S,
+        btnRadius: { type: 'integer' }, cardRadius: { type: 'integer' }, imgRadius: { type: 'integer' },
+        email: S, phone: S, address: S, logoUrl: S,
+        heroHeadline: S, heroHeadline_fr: S, heroSubhead: S, heroSubhead_fr: S, heroCta: S, heroCta_fr: S,
+        heroImage: S, aboutImage: S, aboutText: S, aboutText_fr: S,
+        services: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['title', 'title_fr', 'price', 'description', 'description_fr', 'image'], properties: { title: S, title_fr: S, price: S, description: S, description_fr: S, image: S } } },
+        reviews: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['quote', 'quote_fr', 'author', 'role', 'role_fr', 'rating'], properties: { quote: S, quote_fr: S, author: S, role: S, role_fr: S, rating: { type: 'integer' } } } },
+        gallery: { type: 'array', items: S },
+        notes: S
+    }
+};
+
+const INSTRUCTIONS = `You build a website demo for Solutions Quasar Inc. (Quebec web agency) to show a local business what a modern, premium version of ITS website would look like. Fill every field of the JSON for that business.
+
+Rules:
+- Use the business's REAL facts only (name, services, prices, phone, email, address, hours, story). Never invent facts, prices, phone numbers, addresses or emails: leave "" when unknown.
+- Reviews: include ONLY real customer reviews quoted on the website or found in public sources, with the author's name as shown (first name + initial is fine). Never write or embellish a review. If none, return an empty array.
+- Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). Headline ≤ 9 words, sub-headline 1–2 sentences, CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
+- Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
+- Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
+- Colors: derive the brand palette from the site colors/logo (hex #RRGGBB). primaryColor = main brand accent, secondaryColor = dark text/contrast color, bgColor = light background that suits the brand. Radii 0–24 matching the brand feel (classic/luxury → small, friendly/modern → larger).
+- theme: "split" for professional services / clinics, "full" for visual businesses (restaurants, renovation, landscaping…).
+- industry: one or two words in French (ex. "clinique dentaire", "paysagement").
+- notes: in French, 1–3 short lines for the Quasar team: what was missing or uncertain and should be checked.`;
+
+let webSearchTool = { type: 'web_search' };
+async function respond(openai, params, useSearch) {
+    const call = (p) => openai.responses.create(useSearch ? { ...p, tools: [webSearchTool] } : p);
+    try { return await call(params); }
+    catch (e) {
+        if (useSearch && webSearchTool.type === 'web_search' && /web_search/.test(e.message || '')) { webSearchTool = { type: 'web_search_preview' }; return call(params); }
+        throw e;
+    }
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' et ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'demo';
+
+async function uniqueSlug(name) {
+    const base = slugify(name);
+    for (let i = 0; i < 20; i++) {
+        const slug = i ? `${base}-${i + 1}` : base;
+        const snap = await db.collection('demos').where('slug', '==', slug).limit(1).get();
+        if (snap.empty) return slug;
+    }
+    return `${base}-${Date.now().toString(36)}`;
+}
+
+function clean(d, site) {
+    const allowed = new Set(site ? [site.ogImage, ...site.logos, ...site.icons, ...site.images.map(i => i.src)].filter(Boolean) : []);
+    const img = (u) => (u && allowed.has(u) ? u : '');
+    const color = (c, fb) => (HEX.test(c || '') ? c.toUpperCase() : fb);
+    const radius = (n) => Math.max(0, Math.min(40, Math.round(Number(n) || 0)));
+    const t = (v, max = 1500) => str(v, max);
+    return {
+        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), websiteUrl: site?.url || t(d.websiteUrl, 300),
+        theme: d.theme === 'full' ? 'full' : 'split',
+        primaryColor: color(d.primaryColor, '#B5A18C'), secondaryColor: color(d.secondaryColor, '#1A1A1A'), bgColor: color(d.bgColor, '#F9F8F6'),
+        btnRadius: radius(d.btnRadius), cardRadius: radius(d.cardRadius), imgRadius: radius(d.imgRadius),
+        email: t(d.email, 120), phone: t(d.phone, 40), address: t(d.address, 200), logoUrl: img(d.logoUrl),
+        heroHeadline: t(d.heroHeadline, 140), heroHeadline_fr: t(d.heroHeadline_fr, 140),
+        heroSubhead: t(d.heroSubhead, 400), heroSubhead_fr: t(d.heroSubhead_fr, 400),
+        heroCta: t(d.heroCta, 40), heroCta_fr: t(d.heroCta_fr, 40),
+        heroImage: img(d.heroImage), aboutImage: img(d.aboutImage),
+        aboutText: t(d.aboutText, 3000), aboutText_fr: t(d.aboutText_fr, 3000),
+        services: (d.services || []).slice(0, 8).map(s => ({ title: t(s.title, 100), title_fr: t(s.title_fr, 100), price: t(s.price, 40), description: t(s.description, 800), description_fr: t(s.description_fr, 800), image: img(s.image) })).filter(s => s.title),
+        reviews: (d.reviews || []).slice(0, 6).map(r => ({ quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) })).filter(r => r.quote && r.author),
+        gallery: [...new Set((d.gallery || []).map(img).filter(Boolean))].slice(0, 8),
+        notes: t(d.notes, 600)
+    };
+}
+
+async function generateDemo({ url, name, city, notes } = {}) {
+    if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY manquant sur le serveur.');
+    url = str(url, 500); name = str(name, 120); city = str(city, 120); notes = str(notes, 1500);
+    if (!url && !name) throw new Error('Indiquez l\'adresse du site ou le nom de l\'entreprise.');
+    if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+
+    let site = null;
+    if (url) {
+        try { site = await crawl(url); }
+        catch (e) {
+            if (!name) throw new Error(`Lecture du site impossible : ${e.message}`);
+            console.warn('[Demos] Crawl failed, using web search:', e.message);
+        }
+    }
+
+    // Sites built in JavaScript give almost no text: let the AI search the web too
+    const thin = !site || site.pages.reduce((n, p) => n + p.text.length, 0) < 800;
+    const brief = [
+        name && `Business name: ${name}`, city && `City: ${city}`, notes && `Notes from the Quasar team: ${notes}`,
+        site && `Website content (read just now; image list = "images", "logos", "icons", "ogImage"):\n${JSON.stringify({ ...site, images: site.images.map(i => `${i.src}${i.alt ? ` | ${i.alt}` : ''}`) }).slice(0, 60000)}`,
+        thin && `${site ? 'The website gave little text. ' : 'No website content available. '}Use web search to find the business's official website and public listings (Google Business, Facebook, directories) and use what you find.${site ? '' : ' Image fields must be "" (no image list).'}`
+    ].filter(Boolean).join('\n\n');
+
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 48000 : 45000, maxRetries: 0 });
+    const r = await respond(openai, {
+        model: MODEL, instructions: INSTRUCTIONS, input: brief,
+        reasoning: { effort: 'low' },
+        text: { format: { type: 'json_schema', name: 'demo', schema: SCHEMA, strict: true } }
+    }, thin);
+
+    let data;
+    try { data = JSON.parse(r.output_text || '{}'); } catch (_) { throw new Error('Réponse de l\'IA illisible, réessayez.'); }
+    const demo = clean(data, site);
+    if (!demo.clinicName) demo.clinicName = name || site?.title || 'Démo';
+    demo.slug = await uniqueSlug(demo.clinicName);
+    return { demo, source: site ? { url: site.url, pages: site.pages.length, images: site.images.length } : { url: null, webSearch: true } };
+}
+
+// ---------- Router ----------
+
+function mountDemos(app, { verifyToken }) {
+    const router = express.Router();
+    router.use(express.json({ limit: '200kb' }));
+    const staff = (req, res, next) => (req.user && req.user.role !== 'client') ? next() : res.status(403).json({ success: false, error: 'Réservé à l\'équipe.' });
+
+    router.post('/generate', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await generateDemo(req.body || {})) }); }
+        catch (e) { console.error('[Demos]', e.message); res.status(400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+    });
+
+    app.use('/api/demos', router);
+    console.log('[Demos] Routes mounted on /api/demos');
+}
+
+module.exports = { mountDemos, generateDemo, _crawl: crawl, _extract: extract, _slugify: slugify, _clean: clean };

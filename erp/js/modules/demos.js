@@ -1,10 +1,79 @@
-import { db } from '../firebase-config.js';
+import { db, auth } from '../firebase-config.js';
 import { storage } from '../firebase-config.js';
-import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
 
 let demosList = [];
+
+const escA = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
+const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
+const token = async () => (auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken'));
+const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' et ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+const demoUrl = (d) => (d.slug ? `/d/${d.slug}` : `/demo?id=${d.id}`);
+
+// AI: read the business website and open the form pre-filled
+function openGenerateDialog() {
+    const ov = document.createElement('div');
+    ov.className = 'crm-modal-overlay';
+    ov.style.cssText = 'z-index:9999; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
+    ov.innerHTML = `
+        <form class="card" style="width:min(560px,100%); padding:28px; display:flex; flex-direction:column; gap:14px; background:var(--bg-card);">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span class="material-icons" style="color:var(--gold);">auto_awesome</span>
+                <h3 style="margin:0; font-size:1.15rem;">${L('Générer une démo avec l\'IA', 'Generate a demo with AI')}</h3>
+            </div>
+            <p class="text-muted text-sm" style="margin:0;">${L('L\'IA lit le site de l\'entreprise (textes, services, logo, photos, couleurs) et remplit la démo en français et en anglais. Vous relisez avant d\'enregistrer.', 'The AI reads the business website (copy, services, logo, photos, colors) and fills the demo in French and English. You review before saving.')}</p>
+            <label class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Site web de l\'entreprise', 'Business website')}</span>
+                <input name="url" class="form-input" placeholder="garagetremblay.ca" autocomplete="off"></label>
+            <div class="text-xs text-muted" style="text-align:center;">${L('— ou, sans site web —', '— or, without a website —')}</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                <label class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Nom de l\'entreprise', 'Business name')}</span><input name="name" class="form-input"></label>
+                <label class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Ville', 'City')}</span><input name="city" class="form-input"></label>
+            </div>
+            <label class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Consignes (optionnel)', 'Instructions (optional)')}</span>
+                <textarea name="notes" class="form-input" rows="2" placeholder="${L('Ex. : mettre l\'accent sur la prise de rendez-vous en ligne', 'E.g. focus on online booking')}"></textarea></label>
+            <div class="gen-status text-sm" style="min-height:1.2em; color:var(--text-muted);"></div>
+            <div style="display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn btn-secondary" data-x>${L('Annuler', 'Cancel')}</button>
+                <button type="submit" class="btn btn-primary" style="display:flex; align-items:center; gap:6px;"><span class="material-icons" style="font-size:18px;">auto_awesome</span> ${L('Générer', 'Generate')}</button>
+            </div>
+        </form>`;
+    document.body.appendChild(ov);
+    const form = ov.querySelector('form');
+    const close = () => ov.remove();
+    ov.querySelector('[data-x]').onclick = close;
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    form.url.focus();
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const body = { url: form.url.value.trim(), name: form.name.value.trim(), city: form.city.value.trim(), notes: form.notes.value.trim() };
+        if (!body.url && !body.name) { form.url.focus(); return window.showToast?.(L('Indiquez le site web ou le nom de l\'entreprise.', 'Enter the website or the business name.'), 'error'); }
+        const btn = form.querySelector('[type=submit]');
+        const status = ov.querySelector('.gen-status');
+        btn.disabled = true;
+        btn.innerHTML = `<span class="material-icons rotating" style="font-size:18px;">sync</span> ${L('Génération…', 'Generating…')}`;
+        const steps = body.url ? [L('Lecture du site…', 'Reading the website…'), L('Analyse des services et des photos…', 'Analyzing services and photos…'), L('Rédaction FR / EN…', 'Writing FR / EN copy…'), L('Presque fini…', 'Almost done…')]
+            : [L('Recherche de l\'entreprise sur le Web…', 'Searching the web…'), L('Rédaction FR / EN…', 'Writing FR / EN copy…'), L('Presque fini…', 'Almost done…')];
+        let i = 0; status.textContent = steps[0];
+        const timer = setInterval(() => { i = Math.min(i + 1, steps.length - 1); status.textContent = steps[i]; }, 9000);
+        try {
+            const res = await fetch(`${API_BASE}/api/demos/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) throw new Error(data.error || (res.status === 504 ? L('Délai dépassé, réessayez.', 'Timed out, try again.') : `HTTP ${res.status}`));
+            close();
+            const { notes, ...demo } = data.demo;
+            window.openDemoModal({ ...demo, _notes: notes, _generated: true });
+            window.showToast?.(L('Démo générée : relisez puis enregistrez.', 'Demo generated: review, then save.'), 'success');
+        } catch (err) {
+            status.style.color = '#ef4444';
+            status.textContent = err.message;
+            btn.disabled = false;
+            btn.innerHTML = `<span class="material-icons" style="font-size:18px;">auto_awesome</span> ${L('Réessayer', 'Try again')}`;
+        } finally { clearInterval(timer); }
+    });
+}
 
 export async function initDemos() {
     const container = document.getElementById('view-demos');
@@ -24,9 +93,14 @@ function renderDemosUI(container) {
                 </div>
                 <div class="text-sm text-muted" data-i18n="demos_subtitle">${t('demos_subtitle')}</div>
             </div>
-            <button class="btn btn-primary" id="btn-create-demo" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                <span class="material-icons">add</span> <span data-i18n="demos_new">${t('demos_new')}</span>
-            </button>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+                <button class="btn btn-secondary" id="btn-create-demo" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                    <span class="material-icons">add</span> <span data-i18n="demos_new">${t('demos_new')}</span>
+                </button>
+                <button class="btn btn-primary" id="btn-generate-demo" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                    <span class="material-icons">auto_awesome</span> ${L('Générer avec l\'IA', 'Generate with AI')}
+                </button>
+            </div>
         </div>
 
         <div class="form-group" style="margin-bottom: 1.5rem;">
@@ -45,6 +119,7 @@ function renderDemosUI(container) {
     `;
 
     document.getElementById('btn-create-demo').addEventListener('click', () => openDemoModal());
+    document.getElementById('btn-generate-demo').addEventListener('click', () => openGenerateDialog());
     document.getElementById('demos-search').addEventListener('input', (e) => handleDemoSearch(e));
 }
 
@@ -121,7 +196,7 @@ async function renderDemosGrid() {
                 </div>
 
                 <div style="margin-top:auto; padding-top:15px; border-top:1px solid var(--border); display:flex; gap:10px;">
-                    <a href="/demo?id=${demo.id}" target="_blank" class="btn btn-primary btn-sm" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()">
+                    <a href="${demoUrl(demo)}" target="_blank" class="btn btn-primary btn-sm" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()">
                         <span class="material-icons" style="font-size:16px;">visibility</span> ${t('demos_view')}
                     </a>
                     <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}">
@@ -183,9 +258,14 @@ window.openDemoModal = (existingDemo = null) => {
                 </div>
 
                 <form id="new-demo-form" onsubmit="handleDemoSubmit(event)" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
-                    <input type="hidden" id="demo-id" value="${existingDemo ? existingDemo.id : ''}">
+                    <input type="hidden" id="demo-id" value="${escA(existingDemo ? existingDemo.id : '')}">
                     
                     <div style="flex:1; overflow-y:auto; padding: 40px;">
+                        ${existingDemo?._generated ? `<div style="max-width:1400px; margin:0 auto 24px; padding:14px 18px; border:1px solid rgba(223,165,58,.4); background:rgba(223,165,58,.08); border-radius:10px; display:flex; gap:12px;">
+                            <span class="material-icons" style="color:var(--gold);">auto_awesome</span>
+                            <div class="text-sm"><b>${L('Généré par l\'IA', 'AI generated')}${existingDemo.websiteUrl ? ` ${L('depuis', 'from')} <a href="${escA(existingDemo.websiteUrl)}" target="_blank" rel="noopener" style="color:var(--gold);">${escA(existingDemo.websiteUrl.replace(/^https?:\/\//, ''))}</a>` : ''}</b> — ${L('relisez avant d\'enregistrer.', 'review before saving.')}
+                            ${existingDemo._notes ? `<div class="text-muted" style="margin-top:6px; white-space:pre-line;">${escA(existingDemo._notes)}</div>` : ''}</div>
+                        </div>` : ''}
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; max-width: 1400px; margin: 0 auto;">
                         
                         <!-- LEFT COLUMN -->
@@ -196,8 +276,17 @@ window.openDemoModal = (existingDemo = null) => {
                                     <span class="material-icons" style="font-size:18px;">business</span> Core Configuration
                                 </div>
                                 <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Clinic Name *</label>
-                                    <input type="text" id="demo-name" class="form-input" placeholder="e.g. Premium Clinic" value="${existingDemo?.clinicName || ''}">
+                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Nom de l\'entreprise', 'Business Name')} *</label>
+                                    <input type="text" id="demo-name" class="form-input" placeholder="e.g. Premium Clinic" value="${escA(existingDemo?.clinicName || '')}">
+                                </div>
+                                <div class="form-group mb-4">
+                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Adresse de la démo', 'Demo address')}</label>
+                                    <div style="display:flex; align-items:center; border:1px solid var(--border); border-radius:8px; overflow:hidden;">
+                                        <span class="text-muted text-sm" style="padding:0 4px 0 12px; white-space:nowrap;">solutionsquasar.ca/d/</span>
+                                        <input type="text" id="demo-slug" class="form-input" style="border:0; padding-left:0;" placeholder="garage-tremblay" value="${escA(existingDemo?.slug || '')}">
+                                    </div>
+                                    <input type="hidden" id="demo-website" value="${escA(existingDemo?.websiteUrl || '')}">
+                                    <input type="hidden" id="demo-industry" value="${escA(existingDemo?.industry || '')}">
                                 </div>
                                 <div class="form-group mb-0">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Template Theme *</label>
@@ -216,23 +305,23 @@ window.openDemoModal = (existingDemo = null) => {
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">Primary Color</label>
                                         <div style="display: flex; gap: 10px;">
-                                            <input type="color" id="demo-color-primary-picker" value="${existingDemo?.primaryColor || '#B5A18C'}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                            <input type="text" id="demo-color-primary" class="form-input" value="${existingDemo?.primaryColor || '#B5A18C'}" placeholder="#HEX">
+                                            <input type="color" id="demo-color-primary-picker" value="${escA(existingDemo?.primaryColor || '#B5A18C')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
+                                            <input type="text" id="demo-color-primary" class="form-input" value="${escA(existingDemo?.primaryColor || '#B5A18C')}" placeholder="#HEX">
                                         </div>
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">Secondary Color</label>
                                         <div style="display: flex; gap: 10px;">
-                                            <input type="color" id="demo-color-secondary-picker" value="${existingDemo?.secondaryColor || '#1A1A1A'}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                            <input type="text" id="demo-color-secondary" class="form-input" value="${existingDemo?.secondaryColor || '#1A1A1A'}" placeholder="#HEX">
+                                            <input type="color" id="demo-color-secondary-picker" value="${escA(existingDemo?.secondaryColor || '#1A1A1A')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
+                                            <input type="text" id="demo-color-secondary" class="form-input" value="${escA(existingDemo?.secondaryColor || '#1A1A1A')}" placeholder="#HEX">
                                         </div>
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Background Color</label>
                                     <div style="display: flex; gap: 10px;">
-                                        <input type="color" id="demo-color-bg-picker" value="${existingDemo?.bgColor || '#F9F8F6'}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                        <input type="text" id="demo-color-bg" class="form-input" value="${existingDemo?.bgColor || '#F9F8F6'}" placeholder="#HEX">
+                                        <input type="color" id="demo-color-bg-picker" value="${escA(existingDemo?.bgColor || '#F9F8F6')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
+                                        <input type="text" id="demo-color-bg" class="form-input" value="${escA(existingDemo?.bgColor || '#F9F8F6')}" placeholder="#HEX">
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
@@ -240,22 +329,22 @@ window.openDemoModal = (existingDemo = null) => {
                                     <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px;">
                                         <div>
                                             <label class="form-label" style="font-size: 11px; opacity: 0.7;">Buttons</label>
-                                            <input type="number" id="demo-radius-btn" class="form-input" value="${existingDemo?.btnRadius !== undefined ? existingDemo.btnRadius : 0}" min="0" max="100">
+                                            <input type="number" id="demo-radius-btn" class="form-input" value="${escA(existingDemo?.btnRadius !== undefined ? existingDemo.btnRadius : 0)}" min="0" max="100">
                                         </div>
                                         <div>
                                             <label class="form-label" style="font-size: 11px; opacity: 0.7;">Cards/Widgets</label>
-                                            <input type="number" id="demo-radius-card" class="form-input" value="${existingDemo?.cardRadius !== undefined ? existingDemo.cardRadius : 0}" min="0" max="100">
+                                            <input type="number" id="demo-radius-card" class="form-input" value="${escA(existingDemo?.cardRadius !== undefined ? existingDemo.cardRadius : 0)}" min="0" max="100">
                                         </div>
                                         <div>
                                             <label class="form-label" style="font-size: 11px; opacity: 0.7;">Images</label>
-                                            <input type="number" id="demo-radius-img" class="form-input" value="${existingDemo?.imgRadius !== undefined ? existingDemo.imgRadius : 0}" min="0" max="100">
+                                            <input type="number" id="demo-radius-img" class="form-input" value="${escA(existingDemo?.imgRadius !== undefined ? existingDemo.imgRadius : 0)}" min="0" max="100">
                                         </div>
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Logo URL</label>
                                     <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-logo" class="form-input" placeholder="https://..." value="${existingDemo?.logoUrl || ''}" style="flex:1;">
+                                        <input type="url" id="demo-logo" class="form-input" placeholder="https://..." value="${escA(existingDemo?.logoUrl || '')}" style="flex:1;">
                                         <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
                                     </div>
                                 </div>
@@ -267,16 +356,16 @@ window.openDemoModal = (existingDemo = null) => {
                                 </div>
                                 <div class="form-group mb-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Email</label>
-                                    <input type="email" id="demo-email" class="form-input" placeholder="contact@clinic.com" value="${existingDemo?.email || ''}">
+                                    <input type="email" id="demo-email" class="form-input" placeholder="contact@clinic.com" value="${escA(existingDemo?.email || '')}">
                                 </div>
                                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">Phone</label>
-                                        <input type="text" id="demo-phone" class="form-input" placeholder="+1..." value="${existingDemo?.phone || ''}">
+                                        <input type="text" id="demo-phone" class="form-input" placeholder="+1..." value="${escA(existingDemo?.phone || '')}">
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">Address</label>
-                                        <input type="text" id="demo-address" class="form-input" placeholder="Street, City" value="${existingDemo?.address || ''}">
+                                        <input type="text" id="demo-address" class="form-input" placeholder="Street, City" value="${escA(existingDemo?.address || '')}">
                                     </div>
                                 </div>
                             </div>
@@ -292,51 +381,51 @@ window.openDemoModal = (existingDemo = null) => {
                                 </div>
                                 <div class="form-group mb-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Headline (EN)</label>
-                                    <input type="text" id="demo-hero-headline" class="form-input" placeholder="Elevate your beauty..." value="${existingDemo?.heroHeadline || ''}">
+                                    <input type="text" id="demo-hero-headline" class="form-input" placeholder="Elevate your beauty..." value="${escA(existingDemo?.heroHeadline || '')}">
                                 </div>
                                 <div class="form-group mb-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Headline (FR)</label>
-                                    <input type="text" id="demo-hero-headline-fr" class="form-input" placeholder="Élevez votre beauté..." value="${existingDemo?.heroHeadline_fr || ''}">
+                                    <input type="text" id="demo-hero-headline-fr" class="form-input" placeholder="Élevez votre beauté..." value="${escA(existingDemo?.heroHeadline_fr || '')}">
                                 </div>
                                 <div class="form-group mb-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Sub-headline (EN)</label>
-                                    <textarea id="demo-hero-subhead" class="form-input" rows="2" placeholder="Description (EN)...">${existingDemo?.heroSubhead || ''}</textarea>
+                                    <textarea id="demo-hero-subhead" class="form-input" rows="2" placeholder="Description (EN)...">${escA(existingDemo?.heroSubhead || '')}</textarea>
                                 </div>
                                 <div class="form-group mb-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Sub-headline (FR)</label>
-                                    <textarea id="demo-hero-subhead-fr" class="form-input" rows="2" placeholder="Description (FR)...">${existingDemo?.heroSubhead_fr || ''}</textarea>
+                                    <textarea id="demo-hero-subhead-fr" class="form-input" rows="2" placeholder="Description (FR)...">${escA(existingDemo?.heroSubhead_fr || '')}</textarea>
                                 </div>
                                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">CTA Text (EN)</label>
-                                        <input type="text" id="demo-hero-cta" class="form-input" placeholder="Book Now" value="${existingDemo?.heroCta || ''}">
+                                        <input type="text" id="demo-hero-cta" class="form-input" placeholder="Book Now" value="${escA(existingDemo?.heroCta || '')}">
                                     </div>
                                     <div class="form-group">
                                         <label class="form-label text-xs uppercase text-muted tracking-wider">CTA Text (FR)</label>
-                                        <input type="text" id="demo-hero-cta-fr" class="form-input" placeholder="Réserver" value="${existingDemo?.heroCta_fr || ''}">
+                                        <input type="text" id="demo-hero-cta-fr" class="form-input" placeholder="Réserver" value="${escA(existingDemo?.heroCta_fr || '')}">
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Image URL</label>
                                     <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-hero-image" class="form-input" placeholder="https://..." value="${existingDemo?.heroImage || ''}" style="flex:1;">
+                                        <input type="url" id="demo-hero-image" class="form-input" placeholder="https://..." value="${escA(existingDemo?.heroImage || '')}" style="flex:1;">
                                         <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Image</label>
                                     <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-about-image" class="form-input" placeholder="https://..." value="${existingDemo?.aboutImage || ''}" style="flex:1;">
+                                        <input type="url" id="demo-about-image" class="form-input" placeholder="https://..." value="${escA(existingDemo?.aboutImage || '')}" style="flex:1;">
                                         <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
                                     </div>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Text (EN)</label>
-                                    <textarea id="demo-about-text" class="form-input" rows="4" placeholder="About us description (EN)...">${existingDemo?.aboutText || ''}</textarea>
+                                    <textarea id="demo-about-text" class="form-input" rows="4" placeholder="About us description (EN)...">${escA(existingDemo?.aboutText || '')}</textarea>
                                 </div>
                                 <div class="form-group mt-4">
                                     <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Text (FR)</label>
-                                    <textarea id="demo-about-text-fr" class="form-input" rows="4" placeholder="About us description (FR)...">${existingDemo?.aboutText_fr || ''}</textarea>
+                                    <textarea id="demo-about-text-fr" class="form-input" rows="4" placeholder="About us description (FR)...">${escA(existingDemo?.aboutText_fr || '')}</textarea>
                                 </div>
                             </div>
 
@@ -353,14 +442,14 @@ window.openDemoModal = (existingDemo = null) => {
                                     ${(existingDemo?.services || [{ title: '', title_fr: '', description: '', description_fr: '', price: '', image: '' }]).map((s, idx) => `
                                         <div class="service-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border); margin-bottom:10px;">
                                             <div style="display:flex; gap:10px;">
-                                                <input type="text" class="form-input service-title-input mb-2" placeholder="Service Name (EN)" value="${s.title}" style="flex:2;">
-                                                <input type="text" class="form-input service-title-fr-input mb-2" placeholder="Service Name (FR)" value="${s.title_fr || ''}" style="flex:2;">
-                                                <input type="text" class="form-input service-price-input mb-2" placeholder="Price (e.g. $199)" value="${s.price || ''}" style="flex:1;">
+                                                <input type="text" class="form-input service-title-input mb-2" placeholder="Service Name (EN)" value="${escA(s.title)}" style="flex:2;">
+                                                <input type="text" class="form-input service-title-fr-input mb-2" placeholder="Service Name (FR)" value="${escA(s.title_fr || '')}" style="flex:2;">
+                                                <input type="text" class="form-input service-price-input mb-2" placeholder="Price (e.g. $199)" value="${escA(s.price || '')}" style="flex:1;">
                                             </div>
-                                            <textarea class="form-input service-desc-input mb-2" rows="3" placeholder="Service Detailed Description (EN)">${s.description || ''}</textarea>
-                                            <textarea class="form-input service-desc-fr-input mb-2" rows="3" placeholder="Service Detailed Description (FR)">${s.description_fr || ''}</textarea>
+                                            <textarea class="form-input service-desc-input mb-2" rows="3" placeholder="Service Detailed Description (EN)">${escA(s.description || '')}</textarea>
+                                            <textarea class="form-input service-desc-fr-input mb-2" rows="3" placeholder="Service Detailed Description (FR)">${escA(s.description_fr || '')}</textarea>
                                             <div style="display:flex; gap:10px;">
-                                                <input type="url" class="form-input service-img-input" placeholder="Image URL" value="${s.image}" style="flex:1;">
+                                                <input type="url" class="form-input service-img-input" placeholder="Image URL" value="${escA(s.image)}" style="flex:1;">
                                                 <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
                                             </div>
                                             <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
@@ -381,13 +470,13 @@ window.openDemoModal = (existingDemo = null) => {
                                 <div id="reviews-list-container" style="display:flex; flex-direction:column; gap:15px; max-height: 350px; overflow-y: auto; padding-right: 5px;">
                                     ${(existingDemo?.reviews || []).map((r) => `
                                         <div class="review-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border);">
-                                            <textarea class="form-input review-quote-input mb-2" rows="2" placeholder="Patient Quote (EN)">${r.quote}</textarea>
-                                            <textarea class="form-input review-quote-fr-input mb-2" rows="2" placeholder="Patient Quote (FR)">${r.quote_fr || ''}</textarea>
+                                            <textarea class="form-input review-quote-input mb-2" rows="2" placeholder="Patient Quote (EN)">${escA(r.quote)}</textarea>
+                                            <textarea class="form-input review-quote-fr-input mb-2" rows="2" placeholder="Patient Quote (FR)">${escA(r.quote_fr || '')}</textarea>
                                             <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 80px; gap:10px;">
-                                                <input type="text" class="form-input review-author-input" placeholder="Author Name" value="${r.author}">
-                                                <input type="text" class="form-input review-role-input" placeholder="Role/Loc (EN)" value="${r.role}">
-                                                <input type="text" class="form-input review-role-fr-input" placeholder="Role/Loc (FR)" value="${r.role_fr || ''}">
-                                                <input type="number" class="form-input review-rating-input" placeholder="Stars" value="${r.rating || 5}" min="1" max="5">
+                                                <input type="text" class="form-input review-author-input" placeholder="Author Name" value="${escA(r.author)}">
+                                                <input type="text" class="form-input review-role-input" placeholder="Role/Loc (EN)" value="${escA(r.role)}">
+                                                <input type="text" class="form-input review-role-fr-input" placeholder="Role/Loc (FR)" value="${escA(r.role_fr || '')}">
+                                                <input type="number" class="form-input review-rating-input" placeholder="Stars" value="${escA(r.rating || 5)}" min="1" max="5">
                                             </div>
                                             <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
                                         </div>
@@ -408,7 +497,7 @@ window.openDemoModal = (existingDemo = null) => {
                                     ${(existingDemo?.gallery || []).map((imgUrl) => `
                                         <div class="gallery-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border);">
                                             <div style="display:flex; gap:10px;">
-                                                <input type="url" class="form-input gallery-img-input" placeholder="Image URL" value="${imgUrl}" style="flex:1;">
+                                                <input type="url" class="form-input gallery-img-input" placeholder="Image URL" value="${escA(imgUrl)}" style="flex:1;">
                                                 <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
                                             </div>
                                             <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
@@ -447,6 +536,14 @@ window.openDemoModal = (existingDemo = null) => {
     const bgInput = document.getElementById('demo-color-bg');
     bgPicker.oninput = (e) => bgInput.value = e.target.value.toUpperCase();
     bgInput.oninput = (e) => { if (/^#([0-9A-F]{3}){1,2}$/i.test(e.target.value)) bgPicker.value = e.target.value; };
+
+    // Demo address follows the name until edited by hand
+    const nameIn = document.getElementById('demo-name');
+    const slugIn = document.getElementById('demo-slug');
+    let slugTouched = !!slugIn.value;
+    slugIn.addEventListener('input', () => { slugTouched = true; });
+    slugIn.addEventListener('blur', () => { slugIn.value = slugify(slugIn.value); });
+    nameIn.addEventListener('input', () => { if (!slugTouched) slugIn.value = slugify(nameIn.value); });
 };
 
 window.addServiceFieldRow = () => {
@@ -540,8 +637,21 @@ window.handleDemoSubmit = async (e) => {
         }).filter(url => url.trim() !== '');
 
         const existingId = document.getElementById('demo-id').value;
+        const clinicName = document.getElementById('demo-name').value.trim();
+        if (!clinicName) throw new Error(L('Indiquez le nom de l\'entreprise.', 'Enter the business name.'));
+        // Demo address (solutionsquasar.ca/d/…): unique among demos
+        let slug = slugify(document.getElementById('demo-slug').value) || slugify(clinicName) || 'demo';
+        const taken = async (s) => (await getDocs(query(collection(db, 'demos'), where('slug', '==', s), limit(2)))).docs.some(d => d.id !== existingId);
+        if (await taken(slug)) {
+            const base = slug; let n = 2;
+            while (await taken(`${base}-${n}`)) n++;
+            slug = `${base}-${n}`;
+        }
         const demoData = {
-            clinicName: document.getElementById('demo-name').value,
+            slug,
+            websiteUrl: document.getElementById('demo-website').value,
+            industry: document.getElementById('demo-industry').value,
+            clinicName,
             theme: document.getElementById('demo-theme').value,
             primaryColor: document.getElementById('demo-color-primary').value,
             secondaryColor: document.getElementById('demo-color-secondary').value,
@@ -577,6 +687,8 @@ window.handleDemoSubmit = async (e) => {
             await addDoc(collection(db, 'demos'), demoData);
             window.showToast("New Portfolio Generated!", "success");
         }
+        const link = `${location.origin}/d/${slug}`;
+        try { await navigator.clipboard.writeText(link); window.showToast(L(`Lien copié : ${link}`, `Link copied: ${link}`), 'success'); } catch (_) { }
 
         document.getElementById('modal-container').innerHTML = '';
         await loadDemos();

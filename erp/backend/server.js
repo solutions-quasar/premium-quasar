@@ -5099,6 +5099,7 @@ require('./messaging-platform').mountMessagingPlatform(app, { verifyToken, proce
 require('./billing').mountBilling(app, { verifyToken });
 voiceModule.mountVoice(app, { verifyToken });
 require('./quotes').mountQuotes(app, { verifyToken });
+require('./demos').mountDemos(app, { verifyToken });
 
 if (require.main === module) {
     app.listen(PORT, () => {

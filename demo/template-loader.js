@@ -1,9 +1,21 @@
 import { db } from '../erp/js/firebase-config.js';
-import { doc, getDoc, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 async function loadDynamicTemplate() {
     const urlParams = new URLSearchParams(window.location.search);
-    const demoId = urlParams.get('id');
+    let demoId = urlParams.get('id');
+    // Short address: solutionsquasar.ca/d/<slug>
+    const slug = (window.location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
+    if (!demoId && slug) {
+        try {
+            const snap = await getDocs(query(collection(db, 'demos'), where('slug', '==', slug.toLowerCase()), limit(1)));
+            if (!snap.empty) demoId = snap.docs[0].id;
+        } catch (e) { console.error('Demo lookup failed:', e); }
+        if (!demoId) {
+            document.body.innerHTML = '<div style="display:flex; height:100vh; align-items:center; justify-content:center; flex-direction:column; text-align:center; padding:20px;"><h2>Demo Not Found</h2><p>This demo link has expired or never existed.</p></div>';
+            return;
+        }
+    }
 
     if (!demoId) {
         document.body.innerHTML = '<div style="display:flex; height:100vh; align-items:center; justify-content:center; flex-direction:column; text-align:center; padding:20px;"><h2>Demo Link Missing</h2><p>Please provide a valid Demo ID in the URL (?id=...).</p></div>';
@@ -19,7 +31,7 @@ async function loadDynamicTemplate() {
             return;
         }
 
-        const data = docSnap.data();
+        const data = { ...docSnap.data(), id: docSnap.id };
         applyDemoData(data);
 
         // Remove the loading overlay once done
@@ -38,7 +50,7 @@ async function loadDynamicTemplate() {
 function applyDemoData(data) {
     // 1. Update Title and Metadata
     if (data.clinicName) {
-        document.title = `${data.clinicName} | Premium Aesthetics Demo`;
+        document.title = `${data.clinicName}${data.industry ? ` | ${data.industry}` : ""}`;
         document.querySelectorAll('.demo-clinic-name').forEach(el => el.textContent = data.clinicName);
     }
 
@@ -165,7 +177,7 @@ function applyDemoData(data) {
 
                 // Fallback images if not provided
                 const imgNum = (index % 3) + 1;
-                const imgSrc = service.image || `assets/images/service_${imgNum}.png`;
+                const imgSrc = service.image || `/demo/assets/images/service_${imgNum}.png`;
                 const urlParams = new URLSearchParams(window.location.search);
                 const langParam = urlParams.get('lang') ? `&lang=${urlParams.get('lang')}` : '';
                 return `
@@ -176,7 +188,7 @@ function applyDemoData(data) {
                     <div class="card-content">
                         <h3 data-i18n="dynamic_service_${index}_title">${service.title}</h3>
                         <p data-i18n="dynamic_service_${index}_desc">${service.description || 'Premium aesthetic solution tailored for your exact needs.'}</p>
-                        <a href="service-detail.html?id=${data.id || urlParams.get('id')}&serviceIndex=${index}${langParam}" class="text-link" data-i18n="service_learn_more">Learn More</a>
+                        <a href="/demo/service-detail.html?id=${data.id || urlParams.get('id')}&serviceIndex=${index}${langParam}" class="text-link" data-i18n="service_learn_more">Learn More</a>
                     </div>
                 </article>
                 `;

@@ -71,6 +71,10 @@
       {
         "source": "/api/**",
         "function": "api"
+      },
+      {
+        "source": "/d/**",
+        "destination": "/demo/index.html"
       }
     ]
   },
