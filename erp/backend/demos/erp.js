@@ -50,7 +50,7 @@ const brief = (demo) => JSON.stringify({
 
 const CORE_RULES = `You configure a DEMO of the Solutions Quasar ERP for a local business, to show its owner what the software would look like for THEIR daily work. You write configuration and FICTIONAL sample data only.
 
-- lang: the business's main working language ("fr" for Quebec/francophone businesses, else "en"). Contacts' notes are written in that language.
+- lang: "fr" ONLY if the business is clearly francophone (French website, located in Quebec or a francophone community); otherwise "en" (English is the default). Contacts' notes are written in that language.
 - terms: the business's own vocabulary, EN + natural Quebec French (_fr). contact/contacts = what they call their customers (client, patient, owner, guest…); deal = an opportunity (project, contract, booking…); pipeline = name of the sales board; appointment(s) = their typical meeting (appointment, visit, inspection, reservation…).
 - stages: 5 or 6 pipeline stages matching how THIS business wins customers, from first contact to won. Short labels (1–3 words). keys: lowercase ascii, no spaces. The LAST stage must be the won stage with key "won".
 - team: 3 fictional team members with realistic roles for this business (owner/manager first). Common first + last names fitting the region.
@@ -127,6 +127,7 @@ async function generateErp(demoId, part = 'core') {
     }
 
     const core = cleanCore(await ask(CORE_RULES, brief(demo), CORE_SCHEMA, 'erp_core'));
+    if (demo.lang === 'fr' || demo.lang === 'en') core.lang = demo.lang;   // the demo's language wins
     await ref.update({ erp: { ...core, events: [], conversations: [], version: 1, generatedAt: new Date().toISOString() } });
     return { contacts: core.contacts.length, stages: core.stages.length };
 }

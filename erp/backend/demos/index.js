@@ -182,9 +182,10 @@ const COPY = {
 };
 const SCHEMA = {
     type: 'object', additionalProperties: false,
-    required: ['clinicName', 'industry', 'websiteUrl', 'designs', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    required: ['clinicName', 'industry', 'lang', 'websiteUrl', 'designs', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
     properties: {
         clinicName: S, industry: S, websiteUrl: S,
+        lang: { type: 'string', enum: ['en', 'fr'] },
         designs: { type: 'array', items: DESIGN },
         copy: COPY,
         email: S, phone: S, address: S, logoUrl: S,
@@ -210,6 +211,7 @@ Rules:
   headingFont: "serif" (elegant, premium, traditional) or "sans" (modern, strong, technical). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 24 means pill buttons.
   why / why_fr: one short sentence for the business owner explaining the design choice.
 - copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
+- lang: the language the demo opens in. "fr" ONLY when the business is clearly francophone (its website or listings are in French, or it is located in Quebec or a francophone community); otherwise "en" (English is the default).
 - industry: one or two words in French (ex. "clinique dentaire", "paysagement").
 - notes: in French, 1–3 short lines for the Quasar team: what was missing or uncertain and should be checked.`;
 
@@ -258,7 +260,7 @@ function clean(d, site) {
     let d2 = ds[1] || { ...d1 };
     if (d2.style === d1.style) d2 = { ...d2, style: d1.style === 'immersive' ? 'editorial' : 'immersive' };
     return {
-        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), websiteUrl: site?.url || t(d.websiteUrl, 300),
+        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), lang: d.lang === 'fr' ? 'fr' : 'en', websiteUrl: site?.url || t(d.websiteUrl, 300),
         ...designFields(d1, color, radius, t),
         altDesign: designFields(d2, color, radius, t),
         copy: Object.fromEntries([...COPY_KEYS.flatMap(k => [[k, t(d.copy?.[k], 300)], [k + '_fr', t(d.copy?.[k + '_fr'], 300)]]), ['highlights', (d.copy?.highlights || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)], ['highlights_fr', (d.copy?.highlights_fr || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)]]),
@@ -329,6 +331,16 @@ function mountDemos(app, { verifyToken }) {
     router.post('/:id/erp/generate', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./erp').generateErp(req.params.id, req.body?.part === 'activity' ? 'activity' : 'core')) }); }
         catch (e) { console.error('[Demos ERP]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+    });
+
+    // Live AI agent of a demo (public: website chat + "Test the agent"), rate limited in agent.js
+    router.post('/:id/agent', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./agent').agentChat(req.params.id, req.body || {}, { ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() })) }); }
+        catch (e) {
+            if (e.status === 429) return res.status(429).json({ success: false, error: e.message === 'limit' ? 'daily_limit' : 'rate_limit' });
+            console.error('[Demos agent]', e.message);
+            res.status(e.status || 400).json({ success: false, error: e.status === 404 ? 'not_found' : 'error' });
+        }
     });
 
     app.use('/api/demos', router);

@@ -2,10 +2,11 @@
 // URLs: /d/<slug>/erp   or   /demo/erp.html?id=<id>     (+ ?lang=fr|en, ?design=2)
 // Changes made by the visitor stay in their browser (localStorage) and can be reset.
 import { db } from '../erp/js/firebase-config.js';
+import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=1';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
-let LANG = 'fr';
+let LANG = 'en';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +30,7 @@ const TXT = {
         ago: { now: 'à l\'instant', m: 'min', h: 'h', d: 'j' }, days: ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'],
         sources: { website: 'Site web', facebook: 'Facebook', instagram: 'Instagram', whatsapp: 'WhatsApp', google: 'Google', referral: 'Référence', phone: 'Téléphone', 'walk-in': 'En personne' },
         types: { appointment: 'Rendez-vous', call: 'Appel', visit: 'Visite', meeting: 'Rencontre', task: 'Tâche' },
-        notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.', noEvents: 'Rien de prévu.'
+        testAgent: 'Tester l\'agent', visitor: 'Visiteur du site (vous)', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.', noEvents: 'Rien de prévu.'
     },
     en: {
         dashboard: 'Dashboard', crm: 'CRM', calendar: 'Calendar', inbox: 'Messages', more: 'More', menu: 'Menu',
@@ -46,10 +47,10 @@ const TXT = {
         ago: { now: 'just now', m: 'min', h: 'h', d: 'd' }, days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
         sources: { website: 'Website', facebook: 'Facebook', instagram: 'Instagram', whatsapp: 'WhatsApp', google: 'Google', referral: 'Referral', phone: 'Phone', 'walk-in': 'Walk-in' },
         types: { appointment: 'Appointment', call: 'Call', visit: 'Visit', meeting: 'Meeting', task: 'Task' },
-        notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.', noEvents: 'Nothing planned.'
+        testAgent: 'Test the agent', visitor: 'Website visitor (you)', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.', noEvents: 'Nothing planned.'
     }
 };
-let T = TXT.fr;
+let T = TXT.en;
 
 const CH = {
     messenger: { icon: 'chat', color: '#0084FF', name: 'Messenger' }, instagram: { icon: 'photo_camera', color: '#E1306C', name: 'Instagram' },
@@ -83,7 +84,7 @@ function applyBrand(design) {
 }
 
 // ---------- state ----------
-let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {};
+let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {}, LIVE = {}, AGENT = null;
 let DATA = { contacts: [], events: [], convs: [] };
 let VIEW = 'dashboard', CRM_MODE = 'board', WEEK_OFFSET = 0, OPEN_CONV = null, SEARCH = '';
 
@@ -130,7 +131,11 @@ function buildData(webLeads) {
     // Requests sent from the demo website: live leads
     webLeads.forEach(l => contacts.unshift({ id: `w${l.id}`, name: `${l.firstName || ''} ${l.lastName || ''}`.trim() || 'Web', company: '', email: l.email || '', phone: l.phone || '', city: '', source: 'website', stage: CFG.stages[0].key, value: 0, service: l.service || '', tags: [T.from], notes: l.message || '', createdAt: l.createdAt?.toDate ? l.createdAt.toDate() : new Date(), owner: 0, live: true }));
     LOCAL.contacts.forEach(c => contacts.unshift({ ...c, createdAt: new Date(c.createdAt) }));
-    contacts.forEach(c => { if (LOCAL.stages[c.id]) c.stage = LOCAL.stages[c.id]; });
+    contacts.forEach(c => { if (LOCAL.stages[c.id]) c.stage = LOCAL.stages[c.id]; if (!CFG.stages.some(s => s.key === c.stage)) c.stage = CFG.stages[0].key; });
+    // Live chat with the AI agent (website bubble or "Test the agent"), stored in this browser
+    const live = loadChat(DEMO.id);
+    if (live.messages?.length && !contacts.some(c => c.id === live.contactId)) contacts.unshift({ id: 'live', name: T.visitor, company: '', email: '', phone: '', city: '', source: 'website', stage: CFG.stages[0].key, value: 0, service: '', tags: ['AI'], notes: '', createdAt: new Date(live.messages[0].at), owner: 0, live: true });
+    LIVE = live;
 
     const events = CFG.events.map((e, i) => {
         const [h, m] = e.start.split(':').map(Number);
@@ -139,6 +144,10 @@ function buildData(webLeads) {
     }).concat(LOCAL.events.map(e => ({ ...e, start: new Date(e.start), end: new Date(new Date(e.start).getTime() + e.duration * 60000) })));
 
     const convs = CFG.conversations.map((c, i) => ({ id: `v${i}`, contactId: `c${c.contact}`, channel: c.channel, unread: c.unread && !LOCAL.read[`v${i}`], messages: c.messages.map(m => ({ ...m, at: new Date(now - m.minutesAgo * 60000) })) }));
+    if (LIVE.messages?.length) {
+        const msgs = LIVE.messages.map(m => ({ from: m.from === 'client' ? 'client' : 'ai', text: m.text, at: new Date(m.at) }));
+        convs.unshift({ id: 'vlive', live: true, contactId: LIVE.contactId || 'live', channel: 'webchat', unread: LOCAL.read.vlive !== msgs.length, messages: msgs });
+    }
     webLeads.forEach(l => convs.unshift({ id: `vw${l.id}`, contactId: `w${l.id}`, channel: 'webchat', unread: !LOCAL.read[`vw${l.id}`], messages: [{ from: 'client', text: [l.service, l.message].filter(Boolean).join(' — ') || T.webLead, at: l.createdAt?.toDate ? l.createdAt.toDate() : new Date() }] }));
     convs.forEach(c => (LOCAL.sent[c.id] || []).forEach(m => c.messages.push({ ...m, at: new Date(m.at) })));
     convs.sort((a, b) => b.messages[b.messages.length - 1].at - a.messages[a.messages.length - 1].at);
@@ -162,7 +171,7 @@ function shell() {
             <div class="brand"><div class="logo">${logo}</div><div><div class="brand-name">${esc(name)}</div><div class="brand-sub">${esc(T.workspace)}</div></div></div>
             ${NAV.map(([k, ic]) => `<button class="nav-item" data-nav="${k}">${mi(ic)}<span>${esc(navLabel(k))}</span>${k === 'inbox' ? '<span class="badge" data-unread></span>' : ''}</button>`).join('')}
             <div class="side-foot">
-                <div class="agent-pill"><span class="pulse"></span><span><b>${esc(T.agentTitle(CFG.agentName))}</b><br><span style="opacity:.6">${esc(T.agentOn)}</span></span></div>
+                <button class="agent-pill" data-agent style="border:0;color:inherit;cursor:pointer;text-align:left;font:inherit"><span class="pulse"></span><span><b>${esc(T.agentTitle(CFG.agentName))}</b><br><span style="opacity:.6">${esc(T.testAgent)}</span></span></button>
                 <div class="row" style="gap:6px;"><button class="nav-item" data-lang="fr" style="justify-content:center;${LANG === 'fr' ? 'opacity:1;background:rgba(255,255,255,.1)' : ''}">FR</button><button class="nav-item" data-lang="en" style="justify-content:center;${LANG === 'en' ? 'opacity:1;background:rgba(255,255,255,.1)' : ''}">EN</button></div>
                 <div class="me">${av(me.name)}<div class="ellipsis"><b>${esc(me.name)}</b><small>${esc(pick(me, 'role'))}</small></div></div>
             </div>
@@ -181,6 +190,7 @@ function shell() {
 
     $$('[data-nav]').forEach(b => b.onclick = () => (b.dataset.nav === 'more' ? moreSheet() : go(b.dataset.nav)));
     $$('[data-lang]').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+    $$('.side [data-agent]').forEach(b => b.onclick = () => AGENT?.open());
     $('#reset').onclick = () => { localStorage.removeItem(STORE_KEY); loadLocal(); buildData(WEB); toast(T.resetDone); go(VIEW); };
     $('#add').onclick = () => (VIEW === 'calendar' ? eventModal() : contactModal());
     $('#search').oninput = (e) => { SEARCH = e.target.value.trim().toLowerCase(); if (VIEW !== 'crm') { CRM_MODE = 'list'; go('crm'); $('#search').focus(); } else renderView(); };
@@ -193,13 +203,14 @@ function setLang(l) {
 
 function moreSheet() {
     const s = overlay(`<div class="modal"><h3>${esc(DEMO.clinicName)}</h3>
-        <div class="agent-pill" style="background:var(--side);color:#fff"><span class="pulse"></span><span><b>${esc(T.agentTitle(CFG.agentName))}</b> · ${esc(T.agentOn)}</span></div>
+        <button class="agent-pill" data-agent style="background:var(--side);color:#fff;border:0;cursor:pointer;font:inherit;text-align:left"><span class="pulse"></span><span><b>${esc(T.agentTitle(CFG.agentName))}</b> · ${esc(T.testAgent)}</span></button>
         <div class="row"><button class="btn" data-l="fr" style="flex:1">Français</button><button class="btn" data-l="en" style="flex:1">English</button></div>
         <a class="btn" href="${siteUrl()}">${mi('language')} ${esc(T.back)}</a>
         <button class="btn" data-reset>${mi('restart_alt')} ${esc(T.reset)}</button>
         <div class="acts"><button class="btn" data-x>${esc(T.close)}</button></div></div>`);
     $$('[data-l]', s).forEach(b => b.onclick = () => { s.close(); setLang(b.dataset.l); });
     $('[data-reset]', s).onclick = () => { s.close(); $('#reset').click(); };
+    $('[data-agent]', s).onclick = () => { s.close(); AGENT?.open(); };
 }
 
 function go(view) {
@@ -275,12 +286,14 @@ function dashboard(v) {
         </div>
         <div>
             <div class="card agent-card"><h3><span class="pulse"></span>${esc(T.agentTitle(CFG.agentName))}</h3><div style="opacity:.65;font-size:.82rem;margin-top:4px;position:relative;z-index:1">${esc(T.agentOn)}</div>
+                <button class="btn" data-agent style="position:relative;z-index:1;margin-top:14px;background:var(--primary);color:var(--on-primary);border:0">${mi('chat')} ${esc(T.testAgent)}</button>
                 <div class="agent-stats"><div><b>${aiMsgs}</b><small>${esc(T.agentReplies)}</small></div><div><b>${aiBooked}</b><small>${esc(T.agentBooked)}</small></div><div><b>&lt; 5 s</b><small>${esc(T.agentTime)}</small></div></div></div>
             <div class="card"><div class="card-h"><h3>${esc(T.upcoming(term('appointments')))}</h3><button class="link" data-go="calendar">${esc(T.seeAll)}</button></div>
                 <div class="card-b">${upcoming.map(eventRow).join('') || `<div class="empty">${esc(T.noEvents)}</div>`}</div></div>
         </div>
     </div>`;
     $$('[data-go]', v).forEach(b => b.onclick = () => go(b.dataset.go));
+    $$('[data-agent]', v).forEach(b => b.onclick = () => AGENT?.open());
     $$('[data-conv]', v).forEach(b => b.onclick = () => { OPEN_CONV = b.dataset.conv; go('inbox'); });
     $$('[data-event]', v).forEach(b => b.onclick = () => eventDetail(b.dataset.event));
 }
@@ -453,7 +466,7 @@ function eventModal() {
 // ---------- inbox ----------
 function inbox(v) {
     const c = OPEN_CONV ? DATA.convs.find(x => x.id === OPEN_CONV) : (matchMedia('(min-width: 961px)').matches ? DATA.convs[0] : null);
-    if (c && c.unread) { c.unread = false; LOCAL.read[c.id] = true; saveLocal(); const n = unread(); $$('[data-unread]').forEach(b => { b.textContent = n; b.style.display = n ? '' : 'none'; }); }
+    if (c && c.unread) { c.unread = false; LOCAL.read[c.id] = c.live ? c.messages.length : true; saveLocal(); const n = unread(); $$('[data-unread]').forEach(b => { b.textContent = n; b.style.display = n ? '' : 'none'; }); }
     const ct = c ? contactById(c.contactId) || { name: '?' } : null;
     v.innerHTML = `<div class="card inbox ${OPEN_CONV ? 'open' : ''}">
         <div class="convs">${DATA.convs.map(x => { const p = contactById(x.contactId) || { name: '?' }; const last = x.messages[x.messages.length - 1]; return `<div class="conv ${x.id === c?.id ? 'on' : ''} ${x.unread ? 'unread' : ''}" data-c="${x.id}">${avWithCh(p.name, x.channel)}<div class="ellipsis" style="flex:1"><div class="row"><span class="who ellipsis">${esc(p.name)}</span><span class="ago">${esc(ago(last.at))}</span></div><div class="pv ellipsis">${last.from === 'ai' ? `${esc(T.aiBadge)} · ` : last.from === 'team' ? `${esc(T.you)} : ` : ''}${esc(last.text)}</div></div></div>`; }).join('')}</div>
@@ -503,7 +516,8 @@ async function load() {
     } catch (e) { console.error('ERP demo load failed:', e); return notFound(); }
 
     const urlLang = params.get('lang');
-    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : (DEMO.erp?.lang || ((navigator.language || 'fr').toLowerCase().startsWith('en') ? 'en' : 'fr'));
+    // English unless the business is clearly francophone (or ?lang=…)
+    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : demoLang(DEMO);
     T = TXT[LANG]; document.documentElement.lang = LANG;
     CFG = DEMO.erp?.contacts?.length ? { ...DEMO.erp } : defaultConfig(DEMO);
     CFG.events ||= []; CFG.conversations ||= []; CFG.terms ||= {};
@@ -522,6 +536,10 @@ async function load() {
     } catch (_) { WEB = []; }
     buildData(WEB);
     shell();
+    const refresh = () => { loadLocal(); buildData(WEB); const n = unread(); $$('[data-unread]').forEach(b => { b.textContent = n; b.style.display = n ? '' : 'none'; }); if (!document.querySelector('.drawer, .modal')) renderView(); };
+    AGENT = mountAgent({ demo: DEMO, lang: LANG, launcher: false, onChange: refresh });
+    // The website demo (other tab) writes the same browser storage: update live
+    addEventListener('storage', (e) => { if (e.key && e.key.startsWith('qdemo-')) refresh(); });
     const start = (location.hash || '').replace('#', '');
     go(['dashboard', 'crm', 'calendar', 'inbox'].includes(start) ? start : 'dashboard');
     hideLoader();

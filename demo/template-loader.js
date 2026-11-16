@@ -1,13 +1,16 @@
 // Demo website template — renders a `demos` record (ERP › Démos Web)
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
+import { mountAgent } from '/demo/agent-chat.js?v=1';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
-const LANG = ['fr', 'en'].includes(params.get('lang')) ? params.get('lang') : ((navigator.language || 'fr').toLowerCase().startsWith('en') ? 'en' : 'fr');
-document.documentElement.lang = LANG;
+// Language: ?lang=…, else the business's language (English unless clearly francophone)
+const URL_LANG = ['fr', 'en'].includes(params.get('lang')) ? params.get('lang') : null;
+let LANG = URL_LANG || 'en';
+const demoLang = (d) => (d.lang === 'fr' || d.lang === 'en' ? d.lang : (d.erp?.lang === 'fr' || /(QC|Québec|Quebec)/i.test(d.address || '') ? 'fr' : 'en'));
 
-const T = {
+const TT = {
     fr: {
         services: 'Services', about: 'À propos', gallery: 'Galerie', reviews: 'Avis', contact: 'Contact',
         call: 'Appeler', write: 'Nous écrire', request: 'Faire une demande', menu: 'Menu',
@@ -46,7 +49,8 @@ const T = {
         pickDesign: 'Pick your design', recommended: 'Recommended', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.',
         emailSubject: (n) => `Your request – ${n}`, hello: 'Hello', emailBody: (s, n) => `We have received your request${s ? ` for <strong>${s}</strong>` : ''} at ${n}.`, emailNext: 'Our team will contact you shortly.', details: 'Details', back: 'Back to the website'
     }
-}[LANG];
+};
+let T = TT[LANG];
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -306,12 +310,16 @@ function footer(d, name) {
     </div></footer>
     <div class="mbar ${d.phone ? '' : 'single'}">
         ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="btn btn-dark">${icon('call')} ${esc(T.call)}</a>` : ''}
-        <a href="#contact" class="btn btn-primary">${icon('chat')} ${esc(T.write)}</a>
+        <a href="#contact" class="btn btn-primary" data-chat>${icon('chat')} ${esc(T.write)}</a>
     </div>`;
 }
 
 // ---------- behaviour ----------
+// Live AI agent (chat bubble), mounted once per page
+let AGENT = null;
+
 function wire(d) {
+    document.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', (e) => { if (AGENT) { e.preventDefault(); AGENT.open(); } }));
     onScroll();
 
     const drawer = document.getElementById('drawer');
@@ -469,8 +477,15 @@ function switchDesign(i) {
     }, 180);
 }
 
+function setLanguage(raw) {
+    LANG = URL_LANG || demoLang(raw);
+    T = TT[LANG];
+    document.documentElement.lang = LANG;
+}
+
 function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     RAW = raw;
+    setLanguage(raw);
     COPY = raw.copy || {};
     const designs = designsOf(raw);
     const di = Math.max(0, Math.min(designs.length - 1, designIndex));
@@ -489,6 +504,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
 
     document.getElementById('app').innerHTML =
         header(d, name) + '<main>' + hero(d, name) + ticker(d) + services(d) + about(d, name) + gallery(d) + reviews(d) + ctaBand(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
+    if (!AGENT) AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, erpUrl: erpUrl(raw, di) });
     wire(d);
     hideLoader();
 }

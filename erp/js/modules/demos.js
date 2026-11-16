@@ -273,7 +273,7 @@ async function loadDemos() {
 let demoExtras = {};
 window.openDemoModal = (existingDemo = null) => {
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     let host = document.getElementById('modal-container');
     if (!host) {
         host = document.createElement('div');
