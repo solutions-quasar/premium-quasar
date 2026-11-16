@@ -2,7 +2,7 @@
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent } from '/demo/agent-chat.js?v=2';
-import { mountVoice } from '/demo/voice-call.js?v=1';
+import { mountVoice } from '/demo/voice-call.js?v=2';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);

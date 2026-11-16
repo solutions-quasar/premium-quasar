@@ -97,6 +97,26 @@ async function startCall(demoId) {
     return { publicKey: process.env.VAPI_PUBLIC_KEY, assistantId, remaining: MAX_CALLS - used, maxSeconds: MAX_SECONDS };
 }
 
+// A call that could not start (no microphone, Vapi error…) gives its slot back — only if Vapi
+// confirms that no call was created for this assistant since the reservation.
+async function releaseCall(demoId) {
+    const ref = db.collection('demos').doc(String(demoId));
+    const snap = await ref.get();
+    if (!snap.exists) throw err('not_found', 404);
+    const v = snap.data().voice || {};
+    if (!v.assistantId || !v.lastCallAt || !(Number(v.callsUsed) > 0) || v.releasedAt === v.lastCallAt) return { released: false };
+    const since = new Date(Date.parse(v.lastCallAt) - 5000).toISOString();
+    const calls = await vapi('GET', `/call?assistantId=${encodeURIComponent(v.assistantId)}&createdAtGt=${encodeURIComponent(since)}&limit=5`);
+    if (Array.isArray(calls) && calls.length) return { released: false };
+    await db.runTransaction(async (tx) => {
+        const s = await tx.get(ref);
+        const cur = s.data().voice || {};
+        if (cur.lastCallAt !== v.lastCallAt) return;
+        tx.set(ref, { voice: { callsUsed: Math.max(0, (Number(cur.callsUsed) || 0) - 1), releasedAt: v.lastCallAt } }, { merge: true });
+    });
+    return { released: true };
+}
+
 async function retireAssistant(ref, d) {
     const id = d.voice?.assistantId;
     if (!id) return;
@@ -154,4 +174,4 @@ async function deleteVoice(demoId) {
     return { ok: true };
 }
 
-module.exports = { startCall, summarizeCall, deleteVoice, MAX_CALLS, MAX_SECONDS, _assistantConfig: assistantConfig };
+module.exports = { startCall, summarizeCall, deleteVoice, releaseCall, MAX_CALLS, MAX_SECONDS, _assistantConfig: assistantConfig };

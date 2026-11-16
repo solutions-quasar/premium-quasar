@@ -117,7 +117,12 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
         ui.querySelector('[data-close]').onclick = close;
     }
 
+    // The call never started: give the slot back (the server checks with Vapi that no call exists)
+    let releasing = false;
+    const release = () => { if (releasing || active) return; releasing = true; fetch('/api/demos/' + encodeURIComponent(demo.id) + '/voice/release', { method: 'POST' }).then(r => r.json()).then(d => { if (d.released) demo.voice = { ...(demo.voice || {}), callsUsed: Math.max(0, (Number(demo.voice?.callsUsed) || 1) - 1) }; }).catch(() => { }); };
+
     async function start() {
+        releasing = false;
         frame(`<div class="qv-status">${esc(T.connecting)}</div>`);
         let info;
         try {
@@ -142,10 +147,11 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
                 if (cap) { cap.insertAdjacentHTML('beforeend', `<p class="${m.role === 'user' ? 'user' : 'assistant'}">${esc(m.transcript)}</p>`); cap.scrollTop = cap.scrollHeight; }
             });
             vapi.on('call-end', ended);
-            vapi.on('error', (e) => { console.warn('Vapi error', e); if (!active) message(/permission|NotAllowed|microphone/i.test(JSON.stringify(e?.error || e || '')) ? T.mic : T.error); });
+            vapi.on('error', (e) => { console.warn('Vapi error', e); if (!active) { release(); message(/permission|NotAllowed|microphone/i.test(JSON.stringify(e?.error || e || '')) ? T.mic : T.error); } });
             await vapi.start(info.assistantId, { variableValues: { slots: slots.slice(0, 6).map(s => s.label).join('; ') || (lang === 'fr' ? 'aucun créneau : proposez un rappel' : 'none: offer a call back') } });
         } catch (e) {
             console.warn('Voice start failed', e);
+            release();
             message(/permission|NotAllowed|microphone/i.test(String(e?.message || e)) ? T.mic : T.error);
         }
     }
