@@ -241,6 +241,8 @@ body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: brig
 .dswitch button em { font-style: normal; font-weight: 600; font-size: .75rem; opacity: .8; }
 .dswitch button.on { background: #fff; color: #111; }
 .dswitch button:not(.on):hover { background: rgba(255,255,255,.12); }
+.dswitch .erp-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; padding: 9px 14px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-weight: 800; white-space: nowrap; }
+.dswitch .erp-link .material-icons-round { font-size: 1rem; }
 @keyframes dsIn { from { opacity: 0; transform: translate(-50%, 20px); } }
 
 /* Lightbox / loader / not found */
@@ -303,5 +305,7 @@ body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: brig
     .hero-full-wrap { padding-bottom: 132px; min-height: 100svh; }
     .hero-split { padding-bottom: 120px; }
     .dswitch .lbl { display: none; }
-    .dswitch button { padding: 8px 12px; }
+    .dswitch button, .dswitch .erp-link { padding: 8px 11px; }
+    .dswitch button em { display: none; }
+    .dswitch button[data-design="0"]::after { content: ' ★'; }
 }

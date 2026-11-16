@@ -349,10 +349,13 @@ let closeDrawer = () => { };
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.getElementById('lightbox').hidden = true; closeDrawer(); } });
 
-function switcher(designs, current) {
+const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp` : '/demo/erp.html', location.origin); if (!d.slug) u.searchParams.set('id', d.id); u.searchParams.set('lang', LANG); if (design) u.searchParams.set('design', String(design + 1)); return u.pathname + u.search; };
+
+function switcher(designs, current, d) {
     return `<div class="dswitch" role="group" aria-label="${esc(T.pickDesign)}">
         <span class="lbl">${esc(T.pickDesign)}</span>
         ${designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}">Design ${i + 1}${i === 0 ? ` <em>★ ${esc(T.recommended)}</em>` : ''}</button>`).join('')}
+        <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')} ERP</a>
     </div>`;
 }
 
@@ -370,7 +373,7 @@ function setupForm(d) {
         try {
             await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
             sendMockupEmail(lead, d);
-            const erp = `/demo/erp.html?id=${encodeURIComponent(d.id)}&lang=${LANG}`;
+            const erp = erpUrl(d, (Number(new URLSearchParams(location.search).get('design')) || 1) - 1);
             document.getElementById('form-card').innerHTML = `<div class="success">
                 <div class="ok">${icon('check')}</div>
                 <h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p>
@@ -485,7 +488,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     if (safeUrl(d.logoUrl)) document.getElementById('demo-favicon').href = d.logoUrl;
 
     document.getElementById('app').innerHTML =
-        header(d, name) + '<main>' + hero(d, name) + ticker(d) + services(d) + about(d, name) + gallery(d) + reviews(d) + ctaBand(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di);
+        header(d, name) + '<main>' + hero(d, name) + ticker(d) + services(d) + about(d, name) + gallery(d) + reviews(d) + ctaBand(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
     wire(d);
     hideLoader();
 }

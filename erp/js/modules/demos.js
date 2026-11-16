@@ -14,6 +14,36 @@ const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').
 // Always the public site: a local ERP (localhost) has no /d/ rewrite
 const PUBLIC_SITE = 'https://solutionsquasar.ca';
 const demoUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}` : `${PUBLIC_SITE}/demo?id=${d.id}`);
+const erpUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}/erp` : `${PUBLIC_SITE}/demo/erp.html?id=${d.id}`);
+
+// AI adapts the demo ERP to the business: base (vocabulary, pipeline, contacts), then activity (calendar, messages)
+window.generateDemoErp = async (id, btn) => {
+    const demo = demosList.find(d => d.id === id);
+    if (!demo) return;
+    if (demo.erp?.contacts?.length && !(await (window.erpConfirm || window.confirm)(L('Régénérer l\'ERP de démo ? Les données fictives actuelles seront remplacées.', 'Regenerate the demo ERP? The current sample data will be replaced.')))) return;
+    const tab = window.open('about:blank', '_blank');     // opened now so the browser does not block it later
+    const original = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="material-icons rotating" style="font-size:16px;">sync</span>`;
+    const call = async (part) => {
+        const res = await fetch(`${API_BASE}/api/demos/${id}/erp/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify({ part }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    };
+    try {
+        window.showToast?.(L('ERP 1/2 : vocabulaire, pipeline et clients…', 'ERP 1/2: vocabulary, pipeline and clients…'), 'info');
+        await call('core');
+        window.showToast?.(L('ERP 2/2 : calendrier et conversations…', 'ERP 2/2: calendar and conversations…'), 'info');
+        await call('activity');
+        window.showToast?.(L('ERP de démo prêt.', 'Demo ERP ready.'), 'success');
+        if (tab) tab.location = erpUrl(demo); else window.open(erpUrl(demo), '_blank');
+        await loadDemos();
+    } catch (e) {
+        tab?.close();
+        window.showToast?.(e.message, 'error');
+        btn.disabled = false; btn.innerHTML = original;
+    }
+};
 
 // AI: read the business website and open the form pre-filled
 function openGenerateDialog() {
@@ -201,6 +231,10 @@ async function renderDemosGrid() {
                     <a href="${demoUrl(demo)}" target="_blank" class="btn btn-primary btn-sm" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()">
                         <span class="material-icons" style="font-size:16px;">visibility</span> ${t('demos_view')}
                     </a>
+                    ${demo.erp?.contacts?.length
+                        ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()"><span class="material-icons" style="font-size:16px;">dashboard</span> ERP</a>
+                           <button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons" style="font-size:18px;">auto_awesome</span></button>`
+                        : `<button class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px;" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons" style="font-size:16px;">auto_awesome</span> ERP</button>`}
                     <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}">
                         <span class="material-icons" style="font-size:18px;">settings</span>
                     </button>

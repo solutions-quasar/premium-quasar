@@ -91,6 +91,10 @@
         "function": "api"
       },
       {
+        "source": "/d/*/erp",
+        "destination": "/demo/erp.html"
+      },
+      {
         "source": "/d/**",
         "destination": "/demo/index.html"
       }

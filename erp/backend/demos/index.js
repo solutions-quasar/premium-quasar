@@ -325,6 +325,12 @@ function mountDemos(app, { verifyToken }) {
         catch (e) { console.error('[Demos]', e.message); res.status(400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
     });
 
+    // Demo ERP: AI config + fictional data (part = core, then activity)
+    router.post('/:id/erp/generate', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./erp').generateErp(req.params.id, req.body?.part === 'activity' ? 'activity' : 'core')) }); }
+        catch (e) { console.error('[Demos ERP]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+    });
+
     app.use('/api/demos', router);
     console.log('[Demos] Routes mounted on /api/demos');
 }
