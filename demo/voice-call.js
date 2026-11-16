@@ -132,8 +132,10 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
         } catch (_) { return message(T.error); }
         maxSeconds = info.maxSeconds || 120;
         demo.voice = { ...(demo.voice || {}), callsUsed: 5 - (Number(info.remaining) || 0) };
+        if (info.provider === 'telnyx') return startTelnyx(info).catch((e) => { console.warn('Voice start failed', e); hangup(true); release(); message(T.error); });
         try {
             const Vapi = await loadVapi();
+            hangup = () => { try { vapi?.stop(); } catch (_) { } };
             vapi = new Vapi(info.publicKey);
             transcript = []; slots = freeSlots(demo, lang);
             vapi.on('call-start', () => { active = true; startedAt = Date.now(); live(); });
@@ -156,12 +158,76 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
         }
     }
 
+    // ---------- Telnyx: WebRTC straight to the assistant, offer relayed by our server ----------
+    let hangup = () => { };
+    const setWho = (txt) => { const s = ui?.querySelector('.qv-who'); if (s) s.textContent = txt; };
+    const addLine = (role, text) => {
+        transcript.push({ role, text });
+        const cap = ui?.querySelector('.qv-cap');
+        if (cap) { cap.insertAdjacentHTML('beforeend', `<p class="${role}">${esc(text)}</p>`); cap.scrollTop = cap.scrollHeight; }
+    };
+
+    async function startTelnyx(info) {
+        transcript = []; slots = freeSlots(demo, lang);
+        let stream;
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+        catch (_) { release(); return message(T.mic); }
+        const pc = new RTCPeerConnection({ iceServers: info.iceServers, iceTransportPolicy: info.policy || 'relay' });
+        const audioEl = new Audio(); audioEl.autoplay = true; audioEl.playsInline = true;
+        let closed = false, actx = null, cut = null, guard = null;
+        const dc = pc.createDataChannel('oai-events');
+        hangup = (silent) => {
+            if (closed) return; closed = true;
+            clearTimeout(cut); clearTimeout(guard);
+            stream.getTracks().forEach(tr => tr.stop());
+            try { dc.close(); } catch (_) { } try { pc.close(); } catch (_) { }
+            audioEl.srcObject = null; actx?.close().catch(() => { });
+            if (!silent) ended();
+        };
+        stream.getTracks().forEach(tr => pc.addTrack(tr, stream));
+        pc.ontrack = (e) => {
+            const s = e.streams[0] || new MediaStream([e.track]);
+            audioEl.srcObject = s; audioEl.play().catch(() => { });
+            try {   // the orb follows the agent's voice
+                actx = new AudioContext(); const an = actx.createAnalyser(); an.fftSize = 256;
+                actx.createMediaStreamSource(s).connect(an);
+                const buf = new Uint8Array(an.frequencyBinCount);
+                const tick = () => { if (closed) return; an.getByteFrequencyData(buf); let sum = 0; for (const v of buf) sum += v; setLevel(sum / buf.length / 255 * 1.6); requestAnimationFrame(tick); };
+                tick();
+            } catch (_) { }
+        };
+        let said = '';
+        dc.onopen = () => { if (!active) { active = true; startedAt = Date.now(); clearTimeout(guard); live(); cut = setTimeout(() => hangup(), (maxSeconds + 6) * 1000); } };
+        dc.onmessage = (m) => {
+            let j = {}; try { j = JSON.parse(m.data); } catch (_) { }
+            if (j.type === 'response.created') setWho(T.speaking);
+            else if (j.type === 'response.output_audio_transcript.delta') said += j.delta || '';
+            else if (j.type === 'response.done') { if (said.trim()) addLine('assistant', said.trim()); said = ''; setWho(T.listening); }
+            else if (j.type === 'conversation.item.input_audio_transcription.completed' && j.transcript) addLine('user', j.transcript);
+        };
+        dc.onclose = () => hangup();
+        pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) hangup(); };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await new Promise((r) => { if (pc.iceGatheringState === 'complete') return r(); pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r()); setTimeout(r, 5000); });
+        const res = await fetch(`/api/demos/${encodeURIComponent(demo.id)}/voice/offer`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sdp: pc.localDescription.sdp, token: info.token, slots: slots.slice(0, 6).map(s => s.label).join('; ') })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) { hangup(true); release(); return message(T.error); }
+        await pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
+        // Network blocked (no TURN, firewall…): give up after 20 s
+        guard = setTimeout(() => { if (!active) { hangup(true); message(T.error); } }, 20000);
+    }
+
     function live() {
         frame(`<div class="qv-status"><span class="live"></span><span class="qv-who">${esc(T.listening)}</span> · <span class="qv-timer">2:00</span></div>
             <div class="qv-cap" aria-live="polite"></div>
             <div class="qv-acts"><button class="qv-btn qv-end"><span class="ic">call_end</span>${esc(T.hang)}</button></div>`);
-        ui.querySelector('.qv-end').onclick = () => { try { vapi?.stop(); } catch (_) { } };
-        ui.querySelector('.qv-x').onclick = () => { try { vapi?.stop(); } catch (_) { } };
+        ui.querySelector('.qv-end').onclick = () => hangup();
+        ui.querySelector('.qv-x').onclick = () => hangup();
         clearInterval(timer);
         timer = setInterval(() => {
             const left = Math.max(0, maxSeconds - Math.round((Date.now() - startedAt) / 1000));
@@ -209,7 +275,7 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
         intro(T.left(remaining));
     }
     function close() {
-        if (active) { try { vapi?.stop(); } catch (_) { } }
+        if (active) hangup(); else hangup(true);   // also releases the microphone if still connecting
         clearInterval(timer);
         ui?.remove(); scrim?.remove(); ui = null; scrim = null;
     }

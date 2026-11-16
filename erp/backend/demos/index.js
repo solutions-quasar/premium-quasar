@@ -359,6 +359,9 @@ function mountDemos(app, { verifyToken }) {
         if (!voiceIpOk(req)) return res.status(429).json({ success: false, error: 'rate_limit' });
         try { res.json({ success: true, ...(await require('./voice').startCall(req.params.id)) }); } catch (e) { voiceErr(res, e); }
     });
+    router.post('/:id/voice/offer', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./voice').offerCall(req.params.id, req.body || {})) }); } catch (e) { voiceErr(res, e); }
+    });
     router.post('/:id/voice/release', async (req, res) => {
         if (!voiceIpOk(req)) return res.status(429).json({ success: false, error: 'rate_limit' });
         try { res.json({ success: true, ...(await require('./voice').releaseCall(req.params.id)) }); } catch (e) { voiceErr(res, e); }
