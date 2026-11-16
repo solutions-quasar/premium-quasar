@@ -42,13 +42,17 @@ Style: high-end editorial photography for a modern website in 2026, photorealist
 Strict rules: no visible faces or identifiable people (if a person is needed, only hands or a figure from behind, out of focus); no text, letters, signs, logos or watermarks; no before/after or medical result; no brand names; nothing that pretends to be the real staff, customers or premises of this business.`;
 }
 
-async function generate(prompt) {
+// Measured with gpt-image-2 at 1536x1024: medium ≈ 1 370 image tokens (~0.04 $), low ≈ 160 (~0.005 $).
+// The hero is shown full screen (medium); cards and sections look the same in low.
+const qualityFor = (slot) => process.env.DEMO_IMAGE_QUALITY || (slot === 'hero' ? 'medium' : 'low');
+
+async function generate(prompt, quality = 'low') {
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 52000, maxRetries: 0 });
     const models = workingModel ? [workingModel] : MODELS;
     let last;
     for (const model of models) {
         try {
-            const r = await openai.images.generate({ model, prompt, size: '1536x1024', quality: process.env.DEMO_IMAGE_QUALITY || 'medium', output_format: 'webp', output_compression: 82, n: 1 });
+            const r = await openai.images.generate({ model, prompt, size: '1536x1024', quality, output_format: 'webp', output_compression: 82, n: 1 });
             const b64 = r.data?.[0]?.b64_json;
             if (!b64) throw err('Image vide.', 502);
             workingModel = model;
@@ -80,7 +84,7 @@ async function generateImage(demoId, { slot } = {}) {
     const snap = await ref.get();
     if (!snap.exists) throw err('Démo introuvable.', 404);
     const d = snap.data();
-    const url = await store(ref.id, slot, await generate(promptFor(d, slot)));
+    const url = await store(ref.id, slot, await generate(promptFor(d, slot), qualityFor(slot)));
 
     // Write it on the demo (read again: other slots may have been written in parallel)
     await db.runTransaction(async (tx) => {

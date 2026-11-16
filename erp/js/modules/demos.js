@@ -64,7 +64,7 @@ window.generateDemoImages = (id) => {
             <div style="padding:22px 24px 14px; display:flex; gap:12px; align-items:flex-start;">
                 <span class="material-icons" style="color:var(--gold); background:rgba(223,165,58,.1); border-radius:10px; padding:8px;">auto_awesome</span>
                 <div style="flex:1;"><h3 style="margin:0; font-size:1.1rem;">${L('Images IA', 'AI images')} · ${escA(demo.clinicName)}</h3>
-                <p class="text-muted text-sm" style="margin:4px 0 0;">${L('Photos d\'ambiance générées pour cette démo : lieux, équipement, matériaux. Jamais de faux employés ni de faux clients. ~25 s et ~0,05 $ par image.', 'Mood photos generated for this demo: places, equipment, materials. Never fake staff or customers. ~25 s and ~$0.05 per image.')}</p></div>
+                <p class="text-muted text-sm" style="margin:4px 0 0;">${L('Photos d\'ambiance générées pour cette démo : lieux, équipement, matériaux. Jamais de faux employés ni de faux clients. ~0,04 $ pour l'image d'accueil, moins d'un cent pour les autres.', 'Mood photos generated for this demo: places, equipment, materials. Never fake staff or customers. ~$0.04 for the hero image, under 1¢ for the others.')}</p></div>
             </div>
             <div style="padding:0 24px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;" id="img-slots">
                 ${slots.map((x, i) => `<label style="display:flex; align-items:center; gap:12px; padding:8px; border:1px solid var(--border); border-radius:10px; cursor:pointer;">
@@ -82,7 +82,7 @@ window.generateDemoImages = (id) => {
         </div>`;
     document.body.appendChild(ov);
     const boxes = [...ov.querySelectorAll('input[data-i]')];
-    const count = () => { const n = boxes.filter(b => b.checked).length; ov.querySelector('#img-count').textContent = n ? L(`${n} image${n > 1 ? 's' : ''} · ~${(n * 0.05).toFixed(2).replace('.', ',')} $`, `${n} image${n > 1 ? 's' : ''} · ~$${(n * 0.05).toFixed(2)}`) : ''; };
+    const count = () => { const on = boxes.filter(b => b.checked); const n = on.length; const c = on.reduce((t, b) => t + (slots[b.dataset.i].slot === 'hero' ? 0.04 : 0.005), 0); ov.querySelector('#img-count').textContent = n ? L(`${n} image${n > 1 ? 's' : ''} · ~${c.toFixed(2).replace('.', ',')} $`, `${n} image${n > 1 ? 's' : ''} · ~$${c.toFixed(2)}`) : ''; };
     boxes.forEach(b => b.onchange = count); count();
     let running = false;
     const close = () => { if (!running) ov.remove(); };
