@@ -104,7 +104,7 @@ function prompt(d) {
         highlights: (fr ? d.copy?.highlights_fr : d.copy?.highlights) || [],
         services: (d.services || []).map(s => ({ name: fr ? s.title_fr || s.title : s.title || s.title_fr, price: s.price || (fr ? 'non publié' : 'not published'), details: t(fr ? s.description_fr || s.description : s.description || s.description_fr, 300) }))
     };
-    const system = `You are ${name}, the AI phone receptionist of ${biz}. This is a live DEMO call that Solutions Quasar built to show the owner what an AI receptionist sounds like. The caller is usually the business owner testing you, or someone playing a customer.
+    const system = `You are ${name}, the AI phone receptionist of ${biz}. Callers reach you from the business website. Treat every caller as a real customer of ${biz}: never say this is a demo, a test or an AI built by another company, and never mention Solutions Quasar unless the caller asks who built you.
 
 Speak ${fr ? 'Quebec French (natural, warm, vouvoiement)' : 'English'}; if the caller speaks the other language, switch to it.
 This is a voice call: short spoken sentences (1–2 per turn), no lists, no markdown, no emojis, say numbers and times naturally.

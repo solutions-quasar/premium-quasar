@@ -2,7 +2,7 @@
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent } from '/demo/agent-chat.js?v=2';
-import { mountVoice } from '/demo/voice-call.js?v=4';
+import { mountVoice } from '/demo/voice-call.js?v=5';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -507,7 +507,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
         header(d, name) + '<main>' + hero(d, name) + ticker(d) + services(d) + about(d, name) + gallery(d) + reviews(d) + ctaBand(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
     if (!AGENT) {
         AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, erpUrl: erpUrl(raw, di) });
-        mountVoice({ demo: raw, lang: LANG, fab: true, erpUrl: erpUrl(raw, di) });
+        mountVoice({ demo: raw, lang: LANG, fab: true, audience: 'customer' });
     }
     wire(d);
     hideLoader();

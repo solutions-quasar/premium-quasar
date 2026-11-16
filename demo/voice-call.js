@@ -30,6 +30,26 @@ const TXT = {
     }
 };
 
+// On the website the window speaks to the business's customers (no demo wording, no quota, no ERP)
+const SITE = {
+    en: {
+        fab: 'Call us', role: 'Virtual receptionist · available 24/7',
+        intro: (n, biz) => `Have a question or want to book an appointment? Talk with ${n} at ${biz} right from your browser, no phone needed.`,
+        start: 'Call now', mic: 'Please allow the microphone to talk with us.',
+        booked: 'Your appointment is booked', summary: 'Your call',
+        exhausted: 'Our virtual receptionist is not available right now. Please call us or send us a message, we will get back to you quickly.',
+        callUs: 'Call us', write: 'Send a message', powered: 'Demo by Solutions Quasar'
+    },
+    fr: {
+        fab: 'Appelez-nous', role: 'Réception virtuelle · 24 h/24, 7 j/7',
+        intro: (n, biz) => `Une question ou un rendez-vous à prendre ? Parlez à ${n}, chez ${biz}, directement depuis votre navigateur, sans téléphone.`,
+        start: 'Appeler', mic: 'Autorisez le micro pour nous parler.',
+        booked: 'Votre rendez-vous est confirmé', summary: 'Votre appel',
+        exhausted: 'Notre réception virtuelle n\'est pas disponible pour le moment. Appelez-nous ou écrivez-nous, nous vous répondrons rapidement.',
+        callUs: 'Nous appeler', write: 'Nous écrire', powered: 'Démo par Solutions Quasar'
+    }
+};
+
 let styled = false;
 function injectStyle() {
     if (styled) return; styled = true;
@@ -67,6 +87,7 @@ function injectStyle() {
     .qv .qv-card{margin-top:16px;padding:14px;border-radius:16px;background:rgba(255,255,255,.1);text-align:left;font-size:.9rem;line-height:1.45}
     .qv .qv-card b{display:block;margin-bottom:4px}.qv .qv-card a{display:inline-block;margin-top:8px;color:#fff;font-weight:800}
     .qv .qv-book{background:rgba(34,197,94,.18)}
+    .qv .qv-pw{display:block;margin-top:18px;font-size:.75rem;color:rgba(255,255,255,.55);text-decoration:none}.qv .qv-pw:hover{color:#fff}
     @media (max-width:680px){.qv-fab{right:16px;bottom:calc(132px + env(safe-area-inset-bottom));height:48px;padding:0 6px}.qv-fab .qv-lbl{display:none}.qv{width:100vw;max-height:100dvh;height:100dvh;border-radius:0;display:flex;flex-direction:column;justify-content:center}}
     @media (prefers-reduced-motion:reduce){.qv-fab .qv-dot::before{animation:none}}`;
     const s = document.createElement('style'); s.textContent = css; document.head.append(s);
@@ -84,16 +105,18 @@ async function loadVapi() {
 /**
  * mountVoice({ demo, lang, fab: bool, erpUrl, onChange }) → { open() }
  */
-export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChange = () => { } }) {
+export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', audience = 'owner', onChange = () => { } }) {
     injectStyle();
-    const T = TXT[lang] || TXT.en;
+    const site = audience === 'customer';
+    const T = { ...(TXT[lang] || TXT.en), ...(site ? SITE[lang] || SITE.en : {}) };
+    if (site) erpUrl = '';
     const name = (demo.erp?.agentName || 'Alex').slice(0, 30);
     let ui = null, scrim = null, vapi = null, active = false, transcript = [], timer = null, startedAt = 0, maxSeconds = 120, slots = [];
 
     if (fab) {
         const b = document.createElement('button');
         b.className = 'qv-fab'; b.setAttribute('aria-label', `${T.talk} ${name}`);
-        b.innerHTML = `<span class="qv-dot">mic</span><span class="qv-lbl">${esc(T.talk)} ${esc(name)}</span>`;
+        b.innerHTML = `<span class="qv-dot">${site ? 'call' : 'mic'}</span><span class="qv-lbl">${site ? esc(T.fab) : `${esc(T.talk)} ${esc(name)}`}</span>`;
         b.onclick = () => open();
         document.body.append(b);
     }
@@ -102,19 +125,25 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
     function frame(inner) {
         ui.innerHTML = `<button class="qv-x" aria-label="${esc(T.close)}">close</button>
             <div class="qv-orb"><i></i><i></i><b>${esc(name.charAt(0).toUpperCase())}</b></div>
-            <h3>${esc(name)}</h3><div class="qv-role">${esc(T.role)} · ${esc(demo.clinicName || '')}</div>${inner}`;
+            <h3>${esc(site ? demo.clinicName || name : name)}</h3><div class="qv-role">${site ? `${esc(name)} · ${esc(T.role)}` : `${esc(T.role)} · ${esc(demo.clinicName || '')}`}</div>${inner}`;
         ui.querySelector('.qv-x').onclick = close;
     }
     const setLevel = (v) => ui?.querySelectorAll('.qv-orb i').forEach((el, i) => el.style.setProperty('--s', String(1 + Math.min(1, v * 3) * (i ? .18 : .32))));
 
     function intro(remainingText = '') {
-        frame(`<p class="qv-intro">${esc(T.intro(name))}</p>${remainingText ? `<div class="qv-left">${esc(remainingText)}</div>` : ''}
+        frame(`<p class="qv-intro">${esc(T.intro(name, demo.clinicName || ''))}</p>${remainingText && !site ? `<div class="qv-left">${esc(remainingText)}</div>` : ''}
             <div class="qv-acts"><button class="qv-btn qv-go"><span class="ic">call</span>${esc(T.start)}</button></div>`);
         ui.querySelector('.qv-go').onclick = start;
     }
     function message(text, withContact = false) {
-        frame(`<p class="qv-intro">${esc(text)}</p><div class="qv-acts">${withContact ? `<a class="qv-btn qv-light" href="${contactUrl}" target="_blank" rel="noopener">${esc(T.contact)}</a>` : ''}<button class="qv-btn qv-light" data-close>${esc(T.close)}</button></div>`);
-        ui.querySelector('[data-close]').onclick = close;
+        // Website: the customer can still reach the business (phone, contact form); Quasar only as a small footnote
+        const tel = String(demo.phone || '').replace(/[^\d+]/g, '');
+        const acts = !withContact ? '' : site
+            ? `${tel ? `<a class="qv-btn qv-go" href="tel:${esc(tel)}"><span class="ic">call</span>${esc(T.callUs)}</a>` : ''}<a class="qv-btn qv-light" href="#contact" data-close>${esc(T.write)}</a>`
+            : `<a class="qv-btn qv-light" href="${contactUrl}" target="_blank" rel="noopener">${esc(T.contact)}</a>`;
+        frame(`<p class="qv-intro">${esc(text)}</p><div class="qv-acts">${acts}${withContact && site ? '' : `<button class="qv-btn qv-light" data-close>${esc(T.close)}</button>`}</div>
+            ${withContact && site ? `<a class="qv-pw" href="${contactUrl}" target="_blank" rel="noopener">${esc(T.powered)}</a>` : ''}`);
+        ui.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
     }
 
     // The call never started: give the slot back (the server checks with Vapi that no call exists)
