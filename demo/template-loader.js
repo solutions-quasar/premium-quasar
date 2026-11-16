@@ -1,8 +1,8 @@
 // Demo website template — renders a `demos` record (ERP › Démos Web)
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
-import { mountAgent } from '/demo/agent-chat.js?v=2';
-import { mountVoice } from '/demo/voice-call.js?v=5';
+import { mountAgent } from '/demo/agent-chat.js?v=3';
+import { mountVoice } from '/demo/voice-call.js?v=6';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -154,7 +154,7 @@ function hero(d, name) {
     const cta = pick(d, 'heroCta') || T.request;
     const actions = `<div class="hero-actions">
         <a href="#contact" class="btn btn-primary">${esc(cta)} ${icon('arrow_forward')}</a>
-        ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="btn btn-ghost">${icon('call')} ${esc(T.call)}</a>` : `<a href="#services" class="btn btn-ghost">${esc(T.services)}</a>`}
+        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn btn-ghost" data-call>${icon('call')} ${esc(T.call)}</a>
     </div>`;
     const meta = heroMeta(d);
     const text = `<span class="hero-name">${esc(name)}</span><h1>${esc(headline)}</h1>${sub ? `<p class="hero-sub">${esc(sub)}</p>` : ''}${actions}${meta ? `<div class="hero-meta">${meta}</div>` : ''}`;
@@ -309,18 +309,20 @@ function footer(d, name) {
         </div>
         <div class="bottom"><span>© ${year} ${esc(name)}. ${esc(T.rights)}</span><a href="https://solutionsquasar.ca" target="_blank" rel="noopener">${esc(T.credit)}</a></div>
     </div></footer>
-    <div class="mbar ${d.phone ? '' : 'single'}">
-        ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="btn btn-dark">${icon('call')} ${esc(T.call)}</a>` : ''}
+    <div class="mbar">
+        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn btn-dark" data-call>${icon('call')} ${esc(T.call)}</a>
         <a href="#contact" class="btn btn-primary" data-chat>${icon('chat')} ${esc(T.write)}</a>
     </div>`;
 }
 
 // ---------- behaviour ----------
 // Live AI agent (chat bubble), mounted once per page
-let AGENT = null;
+let AGENT = null, VOICE = null;
 
 function wire(d) {
     document.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', (e) => { if (AGENT) { e.preventDefault(); AGENT.open(); } }));
+    // "Call" buttons reach the AI receptionist (the real number stays in the contact section and footer)
+    document.querySelectorAll('[data-call]').forEach(b => b.addEventListener('click', (e) => { if (VOICE) { e.preventDefault(); VOICE.open(); } }));
     onScroll();
 
     const drawer = document.getElementById('drawer');
@@ -506,8 +508,8 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     document.getElementById('app').innerHTML =
         header(d, name) + '<main>' + hero(d, name) + ticker(d) + services(d) + about(d, name) + gallery(d) + reviews(d) + ctaBand(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
     if (!AGENT) {
-        AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, erpUrl: erpUrl(raw, di) });
-        mountVoice({ demo: raw, lang: LANG, fab: true, audience: 'customer' });
+        VOICE = mountVoice({ demo: raw, lang: LANG, fab: false, audience: 'customer' });
+        AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, audience: 'customer', onCall: () => VOICE.open() });
     }
     wire(d);
     hideLoader();

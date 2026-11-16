@@ -26,6 +26,22 @@ const TXT = {
     }
 };
 
+// Website (customers): one entry point to write or call, no demo wording
+const SITE = {
+    en: {
+        launch: 'Questions?', launchSub: 'Chat or call us', call: 'Call', write: 'Write',
+        teaser: (n) => `Hi! I'm ${n} 👋 Write to me or call me, I answer right away, 24/7.`,
+        foot: 'Instant answers, 24/7', role: 'Online · replies instantly',
+        daily_limit: 'Our assistant is not available right now. Please call us or use the contact form.'
+    },
+    fr: {
+        launch: 'Des questions ?', launchSub: 'Écrivez-nous ou appelez-nous', call: 'Appeler', write: 'Écrire',
+        teaser: (n) => `Bonjour ! Je suis ${n} 👋 Écrivez-moi ou appelez-moi, je réponds tout de suite, 24 h/24.`,
+        foot: 'Réponses instantanées, 24 h/24', role: 'En ligne · répond instantanément',
+        daily_limit: 'Notre assistant n\'est pas disponible pour le moment. Appelez-nous ou utilisez le formulaire de contact.'
+    }
+};
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pad = (n) => String(n).padStart(2, '0');
 const localIso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -106,6 +122,22 @@ function injectStyle() {
     .qa-f button:disabled{opacity:.5}
     .qa-foot{display:flex;justify-content:space-between;align-items:center;padding:6px 12px 8px;font-size:.7rem;color:#9ca3af;background:#fff}
     .qa-foot button{border:0;background:none;color:#6b7280;cursor:pointer;font-size:.7rem;font-family:inherit;padding:0}
+    .qa-launch.qa-pill{width:auto;height:64px;border-radius:999px;padding:0 22px 0 7px;display:flex;align-items:center;gap:12px;background:var(--qa-dark,var(--dark,#111827));color:#fff;text-align:left;font-family:inherit}
+    .qa-launch.qa-pill::after{display:none}
+    .qa-pill .qa-pav{width:50px;height:50px;border-radius:50%;background:var(--primary);color:var(--on-primary,#fff);display:grid;place-items:center;font-weight:800;font-size:1.15rem;position:relative;flex-shrink:0}
+    .qa-pill .qa-pav::after{content:'';position:absolute;right:1px;bottom:1px;width:12px;height:12px;border-radius:50%;background:#22c55e;border:2px solid var(--qa-dark,var(--dark,#111827))}
+    .qa-pill b{display:block;font-size:.98rem;line-height:1.2}.qa-pill small{display:block;font-size:.78rem;opacity:.75;margin-top:1px}
+    .qa-pill .qa-pic{display:flex;gap:4px;margin-left:6px}
+    .qa-pill .qa-pic span{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-family:'Material Icons Round','Material Icons';font-size:18px;background:rgba(255,255,255,.12)}
+    .qa-pill .qa-pic span.c{background:#22c55e}
+    .qa-teaser .qa-tacts{display:flex;gap:6px;margin-top:10px}
+    .qa-teaser .qa-tacts button{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;height:36px;border-radius:999px;border:0;cursor:pointer;font:inherit;font-weight:700;font-size:.82rem}
+    .qa-teaser .qa-tacts .ic{font-family:'Material Icons Round','Material Icons';font-size:17px;font-weight:normal}
+    .qa-teaser .qa-tacts .w{background:var(--primary);color:var(--on-primary,#fff)}.qa-teaser .qa-tacts .c{background:#22c55e;color:#fff}
+    .qa-teaser.qa-t2{bottom:calc(100px + env(safe-area-inset-bottom));max-width:290px}
+    .qa-call{margin-left:auto;display:flex;align-items:center;gap:6px;height:38px;padding:0 14px 0 11px;border-radius:999px;border:0;background:#22c55e;color:#fff;font:inherit;font-weight:800;font-size:.86rem;cursor:pointer;flex-shrink:0}
+    .qa-call .ic{font-family:'Material Icons Round','Material Icons';font-size:18px;font-weight:normal}
+    .qa-call+.qa-x{margin-left:6px}
     @media (max-width:680px){.qa-launch.qa-hide-mobile,.qa-teaser{display:none}.qa-panel{right:0;bottom:0;width:100vw;height:100dvh;border-radius:0}}`;
     const s = document.createElement('style'); s.textContent = css; document.head.append(s);
 }
@@ -114,25 +146,33 @@ function injectStyle() {
  * mountAgent({ demo, lang, launcher: bool, erpUrl, onChange })
  * returns { open(), close() }
  */
-export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', onChange = () => { } }) {
+export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', audience = 'owner', onCall = null, onChange = () => { } }) {
     injectStyle();
-    const T = TXT[lang] || TXT.en;
+    const site = audience === 'customer';
+    const T = { ...(TXT[lang] || TXT.en), ...(site ? SITE[lang] || SITE.en : {}) };
+    if (site) erpUrl = '';
     const name = (demo.erp?.agentName || 'Alex').slice(0, 30);
     const biz = demo.clinicName || '';
+    const initial = esc(name.charAt(0).toUpperCase());
     let panel = null, busy = false, launch = null;
+    // Voice call from the chat (website): the call window opens on top of the chat
+    const call = () => { document.querySelector('.qa-teaser')?.remove(); onCall?.(); };
 
     if (launcher) {
         launch = document.createElement('button');
-        launch.className = 'qa-launch qa-hide-mobile'; launch.setAttribute('aria-label', T.open);
-        launch.innerHTML = '<span class="qa-ic">chat</span>';
+        launch.className = 'qa-launch qa-hide-mobile' + (onCall ? ' qa-pill' : ''); launch.setAttribute('aria-label', onCall ? `${T.launch} ${T.launchSub}` : T.open);
+        launch.innerHTML = onCall
+            ? `<span class="qa-pav">${initial}</span><span><b>${esc(T.launch)}</b><small>${esc(T.launchSub)}</small></span><span class="qa-pic"><span>chat</span><span class="c">call</span></span>`
+            : '<span class="qa-ic">chat</span>';
         launch.onclick = () => open();
         document.body.append(launch);
         if (!sessionStorage.getItem('qa-teased')) setTimeout(() => {
-            if (panel || matchMedia('(max-width:680px)').matches) return;
-            const tz = document.createElement('div'); tz.className = 'qa-teaser'; tz.textContent = T.teaser(name);
-            tz.onclick = () => { tz.remove(); open(); };
+            if (panel || document.querySelector('.qv') || matchMedia('(max-width:680px)').matches) return;
+            const tz = document.createElement('div'); tz.className = 'qa-teaser' + (onCall ? ' qa-t2' : '');
+            tz.innerHTML = esc(T.teaser(name)) + (onCall ? `<div class="qa-tacts"><button type="button" class="w"><span class="ic">chat</span>${esc(T.write)}</button><button type="button" class="c"><span class="ic">call</span>${esc(T.call)}</button></div>` : '');
+            tz.onclick = (e) => { tz.remove(); if (e.target.closest('.c')) call(); else open(); };
             document.body.append(tz); try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { }
-            setTimeout(() => tz.remove(), 9000);
+            setTimeout(() => tz.remove(), onCall ? 14000 : 9000);
         }, 5000);
     }
 
@@ -189,13 +229,14 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', on
         panel = document.createElement('div');
         panel.className = 'qa-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', name);
         panel.innerHTML = `
-            <div class="qa-h"><div class="qa-av">${esc(name.charAt(0).toUpperCase())}</div><div><b>${esc(name)}</b><small>${esc(T.role)}</small></div><button class="qa-x" aria-label="${esc(T.close)}">close</button></div>
+            <div class="qa-h"><div class="qa-av">${initial}</div><div style="min-width:0"><b>${esc(name)}</b><small>${esc(T.role)}</small></div>${onCall ? `<button type="button" class="qa-call" title="${esc(T.call)} ${esc(name)}"><span class="ic">call</span>${esc(T.call)}</button>` : ''}<button class="qa-x" aria-label="${esc(T.close)}">close</button></div>
             <div class="qa-msgs" aria-live="polite"></div>
             <div class="qa-chips"></div>
             <form class="qa-f"><input placeholder="${esc(T.ph)}" maxlength="800" autocomplete="off" enterkeyhint="send"><button aria-label="${esc(T.send)}">send</button></form>
             <div class="qa-foot"><span>${esc(T.foot)}</span><button type="button" class="qa-reset">${esc(T.reset)}</button></div>`;
         document.body.append(panel);
         panel.querySelector('.qa-x').onclick = close;
+        if (onCall) panel.querySelector('.qa-call').onclick = call;
         panel.querySelector('.qa-reset').onclick = () => { const c = loadChat(demo.id); write(chatKey(demo.id), { messages: [], bookings: c.bookings || [] }); onChange(); render(); };
         panel.querySelector('.qa-f').onsubmit = (e) => { e.preventDefault(); const i = panel.querySelector('.qa-f input'); const v = i.value; i.value = ''; send(v); };
         document.addEventListener('keydown', onKey);
@@ -207,6 +248,6 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', on
         if (launch) launch.style.display = '';
         document.removeEventListener('keydown', onKey);
     }
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.qv')) close(); };
     return { open, close };
 }
