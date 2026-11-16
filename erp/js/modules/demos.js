@@ -64,7 +64,7 @@ window.generateDemoImages = (id) => {
             <div style="padding:22px 24px 14px; display:flex; gap:12px; align-items:flex-start;">
                 <span class="material-icons" style="color:var(--gold); background:rgba(223,165,58,.1); border-radius:10px; padding:8px;">auto_awesome</span>
                 <div style="flex:1;"><h3 style="margin:0; font-size:1.1rem;">${L('Images IA', 'AI images')} · ${escA(demo.clinicName)}</h3>
-                <p class="text-muted text-sm" style="margin:4px 0 0;">${L('Photos d\'ambiance générées pour cette démo : lieux, équipement, matériaux. Jamais de faux employés ni de faux clients. ~0,04 $ pour l'image d'accueil, moins d'un cent pour les autres.', 'Mood photos generated for this demo: places, equipment, materials. Never fake staff or customers. ~$0.04 for the hero image, under 1¢ for the others.')}</p></div>
+                <p class="text-muted text-sm" style="margin:4px 0 0;">${L('Photos d\'ambiance générées pour cette démo : lieux, équipement, matériaux. Jamais de faux employés ni de faux clients. ~0,04 $ pour l\'image d\'accueil, moins d\'un cent pour les autres.', 'Mood photos generated for this demo: places, equipment, materials. Never fake staff or customers. ~$0.04 for the hero image, under 1¢ for the others.')}</p></div>
             </div>
             <div style="padding:0 24px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;" id="img-slots">
                 ${slots.map((x, i) => `<label style="display:flex; align-items:center; gap:12px; padding:8px; border:1px solid var(--border); border-radius:10px; cursor:pointer;">
