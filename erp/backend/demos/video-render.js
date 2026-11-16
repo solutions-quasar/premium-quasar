@@ -1,0 +1,279 @@
+/**
+ * Renders a demo presentation video (screen-share style), manual request only.
+ *
+ * 1. Narration per scene (script from video-script.js) with Telnyx TTS (voice of the demo's AI receptionist: Katie).
+ * 2. Each scene is recorded in headless Chromium for exactly the length of its narration (+ short pauses):
+ *    CDP screencast frames → ffmpeg at a constant 30 fps (the last frame is repeated while the page is still).
+ * 3. Scenes are concatenated, the narration track is laid on top → MP4 (H.264 + AAC).
+ *
+ * Scenes: intro (card) · today (their current website + measured facts) · site (the demo website) ·
+ *         erp (the demo ERP) · compare (card: today vs with Quasar) · cta (card)
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const ffmpegPath = require('ffmpeg-static');
+
+const FPS = 30;
+const W = 1920, H = 1080;
+const VOICE = process.env.DEMO_VIDEO_VOICE || 'Telnyx.Ultra.f786b574-daa5-4673-aa0c-cbe3e8534c02';   // Katie – Friendly Fixer
+const PUBLIC_SITE = process.env.DEMO_PUBLIC_SITE || 'https://solutionsquasar.ca';
+const LEAD_IN = 0.5, TAIL = 0.8;
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function run(args, { input } = {}) {
+    return new Promise((resolve, reject) => {
+        const p = spawn(ffmpegPath, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+        let err = '';
+        p.stderr.on('data', d => { err += d; if (err.length > 20000) err = err.slice(-10000); });
+        p.on('close', code => (code === 0 ? resolve(err) : reject(new Error(`ffmpeg ${code}: ${err.slice(-600)}`))));
+        if (input) p.stdin.end(input); else p.stdin.end();
+    });
+}
+async function durationOf(file) {
+    const out = await run(['-i', file, '-f', 'null', '-']).catch(e => e.message);
+    const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(out);
+    return m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0;
+}
+
+// ---------- narration ----------
+async function tts(text, file) {
+    let last;
+    for (let i = 0; i < 4; i++) {
+        try {
+            const r = await fetch('https://api.telnyx.com/v2/text-to-speech/speech', {
+                method: 'POST', headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, voice: VOICE, language: 'en-US' })
+            });
+            if (!r.ok) throw new Error(`TTS ${r.status}: ${(await r.text()).slice(0, 200)}`);
+            fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+            return;
+        } catch (e) { last = e; await sleep(800 * (i + 1)); }
+    }
+    throw last;
+}
+
+// ---------- browser ----------
+async function launch() {
+    const { chromium } = require('playwright-core');
+    const local = process.env.CHROME_PATH || ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => fs.existsSync(p));
+    if (local && !process.env.K_SERVICE) return chromium.launch({ executablePath: local, headless: true, args: ['--hide-scrollbars', '--force-color-profile=srgb'] });
+    const sc = require('@sparticuz/chromium');
+    return chromium.launch({ executablePath: await sc.executablePath(), headless: true, args: [...sc.args, '--hide-scrollbars', '--force-color-profile=srgb'] });
+}
+
+// Records `seconds` of the page while `actions(t)` runs; returns when the file is written
+async function record(page, file, seconds, actions) {
+    const cdp = await page.context().newCDPSession(page);
+    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
+    let ffErr = ''; ff.stderr.on('data', d => { ffErr = (ffErr + d).slice(-4000); });
+    const done = new Promise((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error('ffmpeg record: ' + ffErr.slice(-400))))));
+    let last = null;
+    cdp.on('Page.screencastFrame', (f) => { last = Buffer.from(f.data, 'base64'); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => { }); });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
+    // A still page sends no frame: force one
+    for (let i = 0; i < 40 && !last; i++) { await page.evaluate(() => { document.body.style.outline = document.body.style.outline ? '' : '0 solid transparent'; }); await sleep(50); }
+    const total = Math.round(seconds * FPS);
+    let written = 0;
+    const t0 = Date.now();
+    const pump = setInterval(() => {
+        const due = Math.min(total, Math.floor((Date.now() - t0) / 1000 * FPS));
+        while (written < due && last) { ff.stdin.write(last); written++; }
+    }, 10);
+    const act = Promise.resolve(actions ? actions(seconds * 1000) : null).catch(e => console.warn('[video] scene action:', e.message));
+    while (written < total) await sleep(20);
+    clearInterval(pump);
+    ff.stdin.end();
+    await cdp.send('Page.stopScreencast').catch(() => { });
+    await Promise.race([act, sleep(500)]);
+    await done;
+}
+
+// ---------- in-page helpers (cursor, smooth scroll, captions) ----------
+const OVERLAY_CSS = `
+#qv-cursor{position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;transition:transform .9s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))}
+#qv-cursor.click::after{content:'';position:absolute;left:-14px;top:-14px;width:40px;height:40px;border-radius:50%;border:3px solid rgba(255,255,255,.9);animation:qvc .5s ease-out forwards}
+@keyframes qvc{from{transform:scale(.3);opacity:1}to{transform:scale(1.4);opacity:0}}
+#qv-label{position:fixed;left:48px;bottom:44px;z-index:2147483646;background:rgba(10,12,14,.82);color:#fff;font:600 22px/1 'Inter',system-ui,sans-serif;padding:14px 22px;border-radius:999px;backdrop-filter:blur(10px);letter-spacing:-.01em;opacity:0;transform:translateY(8px);transition:all .6s ease}
+#qv-label.on{opacity:1;transform:none}
+#qv-facts{position:fixed;left:48px;bottom:124px;z-index:2147483646;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+#qv-facts div{background:#fff;color:#111;font:600 30px/1.2 'Inter',system-ui,sans-serif;padding:20px 28px;border-radius:18px;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);display:flex;gap:14px;align-items:center;opacity:0;transform:translateX(-30px);transition:all .7s cubic-bezier(.2,.7,.2,1)}
+#qv-facts div.on{opacity:1;transform:none}
+#qv-facts i{width:14px;height:14px;border-radius:50%;background:#f59e0b;flex-shrink:0}
+[class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner{display:none!important}`;
+async function prepare(page) {
+    await page.addStyleTag({ content: OVERLAY_CSS }).catch(() => { });
+    await page.evaluate(() => {
+        if (document.getElementById('qv-cursor')) return;
+        const c = document.createElement('div'); c.id = 'qv-cursor';
+        c.innerHTML = '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 2l16 9.5-7 1.6 4.2 7.4-3 1.6-4.2-7.5L4 19z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+        c.style.transform = `translate(${innerWidth * .62}px, ${innerHeight * .7}px)`;
+        document.body.append(c);
+    }).catch(() => { });
+}
+const label = (page, text) => page.evaluate((t) => { let l = document.getElementById('qv-label'); if (!l) { l = document.createElement('div'); l.id = 'qv-label'; document.body.append(l); } l.textContent = t; requestAnimationFrame(() => l.classList.add('on')); }, text).catch(() => { });
+const scrollTo = (page, y, ms) => page.evaluate(([y, ms]) => new Promise(res => {
+    const y0 = scrollY, t0 = performance.now(), ease = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const step = (now) => { const t = Math.min(1, (now - t0) / ms); scrollTo(0, y0 + (y - y0) * ease(t)); t < 1 ? requestAnimationFrame(step) : res(); };
+    requestAnimationFrame(step);
+}), [y, ms]).catch(() => { });
+async function clickOn(page, selector) {
+    const box = await page.locator(selector).first().boundingBox().catch(() => null);
+    if (!box) return false;
+    const x = box.x + Math.min(box.width / 2, 60), y = box.y + box.height / 2;
+    await page.evaluate(([x, y]) => { const c = document.getElementById('qv-cursor'); if (c) c.style.transform = `translate(${x}px, ${y}px)`; }, [x, y]).catch(() => { });
+    await sleep(1000);
+    await page.evaluate(() => { const c = document.getElementById('qv-cursor'); if (c) { c.classList.remove('click'); void c.offsetWidth; c.classList.add('click'); } }).catch(() => { });
+    await page.locator(selector).first().click({ timeout: 3000 }).catch(() => { });
+    return true;
+}
+const elementY = (page, selector) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top + scrollY - 90 : null; }, selector).catch(() => null);
+
+// ---------- cards (intro, compare, cta) ----------
+function brandOf(d) {
+    const hex = (c, fb) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : fb);
+    return { accent: hex(d.secondaryColor && /^#[0-3]/i.test(d.secondaryColor) ? d.secondaryColor : d.primaryColor, '#1f4f5c'), deco: hex(d.primaryColor, '#c8b568'), logo: /^https?:/.test(d.logoUrl || '') ? d.logoUrl : '' };
+}
+function cardHtml(d, body) {
+    const b = brandOf(d);
+    return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:#0b1114;background:#fff;-webkit-font-smoothing:antialiased}
+    .bg{position:absolute;inset:0;background:radial-gradient(60% 70% at 85% 10%,${b.deco}33,transparent 60%),radial-gradient(60% 70% at 10% 100%,${b.accent}26,transparent 60%)}
+    .wrap{position:relative;height:100%;padding:120px 160px;display:flex;flex-direction:column;justify-content:center}
+    .in{opacity:0;transform:translateY(24px);animation:in .9s cubic-bezier(.2,.7,.2,1) forwards}
+    @keyframes in{to{opacity:1;transform:none}}
+    .eyebrow{font-size:28px;font-weight:600;color:${b.accent};display:flex;align-items:center;gap:14px}.eyebrow::before{content:'';width:12px;height:12px;border-radius:50%;background:${b.deco}}
+    h1{font-size:104px;line-height:1;letter-spacing:-.045em;font-weight:600;margin-top:30px;max-width:1400px}
+    p.sub{font-size:34px;color:#5b6366;margin-top:32px}
+    .logo{height:110px;max-width:420px;object-fit:contain;margin-bottom:48px}
+    .foot{position:absolute;left:160px;right:160px;bottom:80px;display:flex;justify-content:space-between;font-size:24px;color:#8a9194}
+    table{border-collapse:separate;border-spacing:0;width:100%;margin-top:50px;font-size:34px}
+    th{text-align:left;font-size:24px;font-weight:600;color:#8a9194;padding:0 32px 20px}
+    td{padding:28px 32px;border-top:1px solid #e9ecec}
+    td.topic{font-weight:600;width:24%}td.today{color:#7a8285;width:36%}td.q{font-weight:600;color:${b.accent}}
+    tr.in td.q::before{content:'✓  ';color:${b.accent}}
+    .btn{display:inline-flex;align-items:center;gap:16px;background:${b.accent};color:#fff;font-size:38px;font-weight:600;padding:30px 52px;border-radius:999px;margin-top:56px}
+    .url{font-size:30px;color:#5b6366;margin-top:34px}</style></head><body><div class="bg"></div><div class="wrap">${body}</div></body></html>`;
+}
+
+// ---------- scenes ----------
+function scenePlan(d, script, presence) {
+    const demoUrl = `${PUBLIC_SITE}/d/${d.slug}`;
+    const b = brandOf(d);
+    const intro = cardHtml(d, `${b.logo ? `<img class="logo in" src="${esc(b.logo)}" style="animation-delay:.1s">` : ''}
+        <div class="eyebrow in" style="animation-delay:.3s">Prepared for ${esc(d.clinicName)}</div>
+        <h1 class="in" style="animation-delay:.5s">${esc(script.title || `A new online presence for ${d.clinicName}`)}</h1>
+        <p class="sub in" style="animation-delay:.8s">A 90-second walkthrough of your website and business software demo</p>
+        <div class="foot in" style="animation-delay:1.1s"><span>Solutions Quasar</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`);
+    const compare = cardHtml(d, `<div class="eyebrow in">Today vs. with Quasar</div>
+        <table><tr class="in" style="animation-delay:.2s"><th></th><th>Today</th><th>With Quasar</th></tr>
+        ${(script.compare || []).map((r, i) => `<tr class="in" style="animation-delay:${0.6 + i * 0.7}s"><td class="topic">${esc(r.topic)}</td><td class="today">${esc(r.today)}</td><td class="q">${esc(r.withQuasar)}</td></tr>`).join('')}</table>`);
+    const cta = cardHtml(d, `<div class="eyebrow in">Next step</div>
+        <h1 class="in" style="animation-delay:.3s">Let's walk through it together.</h1>
+        <div class="in" style="animation-delay:.8s"><span class="btn">Book a 15-minute call →</span></div>
+        <p class="url in" style="animation-delay:1.2s">Explore your demo anytime: ${esc(demoUrl.replace(/^https?:\/\//, ''))}</p>
+        <div class="foot in" style="animation-delay:1.5s"><span>Solutions Quasar · solutionsquasar.ca</span><span></span></div>`);
+
+    return {
+        intro: { html: intro },
+        compare: { html: compare },
+        cta: { html: cta },
+        today: presence?.website?.reachable ? {
+            url: presence.website.url,
+            async act(page, ms) {
+                await label(page, 'Your website today');
+                const facts = script.todayFacts || [];
+                await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; box.innerHTML = f.map(x => `<div><i></i>${x.replace(/[<>&]/g, '')}</div>`).join(''); document.body.append(box); }, facts).catch(() => { });
+                const max = await page.evaluate(() => Math.max(0, Math.min(document.body.scrollHeight - innerHeight, innerHeight * 2.2))).catch(() => 0);
+                scrollTo(page, max, ms * 0.85);
+                for (let i = 0; i < facts.length; i++) {
+                    await sleep(ms * (i === 0 ? 0.28 : 0.18));
+                    await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
+                }
+            }
+        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(esc).join('<br>')}</h1>`) },
+        site: {
+            url: `${demoUrl}?lang=en`,
+            async act(page, ms) {
+                await label(page, 'Your new website');
+                await sleep(ms * 0.14);
+                for (const [sel, share] of [['#services', 0.2], ['#about', 0.16], ['#reviews', 0.12], ['#contact', 0.14]]) {
+                    const y = await elementY(page, sel);
+                    if (y === null) continue;
+                    await scrollTo(page, y, ms * share * 0.75);
+                    await sleep(ms * share * 0.25);
+                }
+                await scrollTo(page, 0, ms * 0.08);
+                await clickOn(page, '.qa-launch');
+            }
+        },
+        erp: {
+            url: `${demoUrl}/erp?lang=en`,
+            async act(page, ms) {
+                await label(page, 'Your business software');
+                await sleep(ms * 0.2);
+                for (const nav of ['crm', 'calendar', 'inbox']) {
+                    await clickOn(page, `.side [data-nav="${nav}"]`);
+                    await sleep(ms * 0.22);
+                }
+            }
+        }
+    };
+}
+
+async function renderVideo(d, script, presence, { out, onProgress = () => { } } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvid-'));
+    const plan = scenePlan(d, script, presence);
+    const scenes = script.scenes.filter(s => plan[s.id]);
+
+    onProgress('voice');
+    await Promise.all(scenes.map((s, i) => tts(s.text, path.join(dir, `a${i}.mp3`))));
+    const durs = [];
+    for (let i = 0; i < scenes.length; i++) durs.push(LEAD_IN + await durationOf(path.join(dir, `a${i}.mp3`)) + TAIL);
+
+    onProgress('recording');
+    const browser = await launch();
+    try {
+        const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, locale: 'en-US' });
+        await ctx.addInitScript(() => { try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { } });
+        for (let i = 0; i < scenes.length; i++) {
+            const sc = plan[scenes[i].id];
+            const page = await ctx.newPage();
+            if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
+            else {
+                await page.goto(sc.url, { waitUntil: 'networkidle', timeout: 30000 }).catch(() => { });
+                await sleep(1500);
+                await prepare(page);
+                await page.evaluate(() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('in'))).catch(() => { });
+            }
+            if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
+            await record(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms) => {
+                if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
+                else await sc.act(page, ms);
+            });
+            await page.close();
+            onProgress(`scene ${i + 1}/${scenes.length}`);
+        }
+    } finally { await browser.close().catch(() => { }); }
+
+    onProgress('editing');
+    // Narration: each scene's audio delayed by LEAD_IN and padded to the scene length
+    const aParts = [];
+    for (let i = 0; i < scenes.length; i++) {
+        const f = path.join(dir, `p${i}.wav`);
+        await run(['-y', '-i', path.join(dir, `a${i}.mp3`), '-af', `adelay=${LEAD_IN * 1000}:all=1,apad=whole_dur=${durs[i].toFixed(3)},atrim=0:${durs[i].toFixed(3)}`, '-ar', '48000', '-ac', '2', f]);
+        aParts.push(f);
+    }
+    fs.writeFileSync(path.join(dir, 'v.txt'), scenes.map((_, i) => `file '${path.join(dir, `v${i}.mp4`).replace(/\\/g, '/')}'`).join('\n'));
+    fs.writeFileSync(path.join(dir, 'a.txt'), aParts.map(f => `file '${f.replace(/\\/g, '/')}'`).join('\n'));
+    await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'a.txt'), '-c:a', 'aac', '-b:a', '160k', path.join(dir, 'voice.m4a')]);
+    await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'v.txt'), '-i', path.join(dir, 'voice.m4a'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', '-shortest', out]);
+    const total = durs.reduce((a, b) => a + b, 0);
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { }
+    return { out, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1) })) };
+}
+
+module.exports = { renderVideo, _tts: tts };
