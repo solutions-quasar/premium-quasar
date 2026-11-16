@@ -48,7 +48,7 @@ import { initAiAgents } from './modules/ai_agents.js';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=3';
-import { initDemos } from './modules/demos.js?v=9';
+import { initDemos } from './modules/demos.js?v=10';
 import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
 import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=66';
 import { openAuditConfigModal } from './modules/audit.js?v=48';

@@ -163,12 +163,14 @@ async function crawl(startUrl) {
 // ---------- AI ----------
 
 const S = { type: 'string' };
+// Curated modern type pairings, rendered by demo/template-loader.js (FONTS)
+const FONT_KEYS = ['geist', 'intertight', 'manrope', 'instrument', 'newsreader', 'bricolage', 'outfit', 'spacegrotesk'];
 const DESIGN = {
     type: 'object', additionalProperties: false,
     required: ['style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'why', 'why_fr'],
     properties: {
         style: { type: 'string', enum: ['editorial', 'immersive'] },
-        headingFont: { type: 'string', enum: ['serif', 'sans'] },
+        headingFont: { type: 'string', enum: FONT_KEYS },
         primaryColor: S, secondaryColor: S, bgColor: S,
         btnRadius: { type: 'integer' }, cardRadius: { type: 'integer' }, imgRadius: { type: 'integer' },
         why: S, why_fr: S
@@ -207,8 +209,11 @@ Rules:
 - Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
 - Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
 - designs: EXACTLY 2 design proposals, the one you recommend FIRST. One must use style "editorial" (split hero: text beside a framed photo, refined) and the other "immersive" (full-screen photo hero, bold and cinematic). Recommend "immersive" when the business has strong photos and sells something visual (food, renovation, landscaping, real estate, events…), "editorial" for professional or care services (clinics, lawyers, accountants, consultants…) or when photos are weak/absent.
-  Each design has its own palette (hex #RRGGBB) built from the brand colors/logo: design 1 faithful to the current brand, design 2 a bolder or more refined variation that still feels like the same business. primaryColor = accent (buttons, highlights), secondaryColor = a deep, very dark brand-tinted color (footer, dark sections), bgColor = a light, slightly warm or cool page background (never pure white, never dark). Make the palettes elegant and high-contrast; avoid muddy or neon colors.
-  headingFont: "serif" (elegant, premium, traditional) or "sans" (modern, strong, technical). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 24 means pill buttons.
+  The page itself is always white with near-black text: you choose ONLY two brand colors per design (hex #RRGGBB), taken from the logo/brand:
+  primaryColor = the ACTION color (every button): the most distinctive brand color, saturated enough and dark enough for white text on it (contrast with white ≥ 4.5:1); deepen it if the raw brand color is too light (no beige, mustard, pastel or grey buttons).
+  secondaryColor = a second brand color used only for small accents and to tint the dark closing section; may be light or dark.
+  bgColor = "#FFFFFF". Design 1 stays faithful to the brand; design 2 is a bolder or more refined variation using the SAME brand hues (another shade, or the other brand color leading) — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand.
+  headingFont (modern pairings only): "geist" (clean tech/medical/modern), "intertight" (neutral, professional, all-purpose), "manrope" (friendly, rounded, services), "instrument" (elegant editorial serif: beauty, wellness, restaurants, boutiques, real estate), "newsreader" (classic serif: law, finance, heritage), "bricolage" (bold, characterful: food, trades, events, youth), "outfit" (soft geometric: kids, fitness, cleaning), "spacegrotesk" (technical: IT, engineering, auto). The two designs use DIFFERENT fonts. Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
   why / why_fr: one short sentence for the business owner explaining the design choice.
 - copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
 - lang: the language the demo opens in. "fr" ONLY when the business is clearly francophone (its website or listings are in French, or it is located in Quebec or a francophone community); otherwise "en" (English is the default).
@@ -242,7 +247,7 @@ function designFields(x, color, radius, t) {
     const style = x.style === 'immersive' ? 'immersive' : 'editorial';
     return {
         style, theme: style === 'immersive' ? 'full' : 'split',
-        headingFont: x.headingFont === 'sans' ? 'sans' : 'serif',
+        headingFont: FONT_KEYS.includes(x.headingFont) ? x.headingFont : (style === 'immersive' ? 'geist' : 'intertight'),
         primaryColor: color(x.primaryColor, '#B5A18C'), secondaryColor: color(x.secondaryColor, '#1A1A1A'), bgColor: color(x.bgColor, '#F9F8F6'),
         btnRadius: radius(x.btnRadius), cardRadius: radius(x.cardRadius), imgRadius: radius(x.imgRadius),
         designWhy: t(x.why, 300), designWhy_fr: t(x.why_fr, 300)
@@ -331,6 +336,12 @@ function mountDemos(app, { verifyToken }) {
     router.post('/:id/erp/generate', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./erp').generateErp(req.params.id, req.body?.part === 'activity' ? 'activity' : 'core')) }); }
         catch (e) { console.error('[Demos ERP]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+    });
+
+    // AI images (staff): one slot per request — hero, about, service:<i>, gallery
+    router.post('/:id/images', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./images').generateImage(req.params.id, req.body || {})) }); }
+        catch (e) { console.error('[Demo images]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'image a pris trop de temps, réessayez.' : /safety|moderation|rejected/i.test(e.message) ? 'Image refusée par le filtre de sécurité, réessayez.' : e.message }); }
     });
 
     // Live AI agent of a demo (public: website chat + "Test the agent"), rate limited in agent.js

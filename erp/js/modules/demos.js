@@ -45,6 +45,80 @@ window.generateDemoErp = async (id, btn) => {
     }
 };
 
+// AI images: pick the slots (hero, about, each service), generated in parallel (one request per image, ~25 s each)
+window.generateDemoImages = (id) => {
+    const demo = demosList.find(d => d.id === id);
+    if (!demo) return;
+    const urls = [demo.heroImage, demo.aboutImage, ...(demo.services || []).map(s => s.image)].filter(Boolean);
+    const dup = (u) => !u || urls.filter(x => x === u).length > 1;
+    const slots = [
+        { slot: 'hero', label: L('Image d\'accueil', 'Hero image'), url: demo.heroImage },
+        ...(demo.services || []).map((s, i) => ({ slot: `service:${i}`, label: `${L('Service', 'Service')} · ${s.title_fr || s.title}`, url: s.image })),
+        { slot: 'about', label: L('Section À propos', 'About section'), url: demo.aboutImage }
+    ].map(x => ({ ...x, on: dup(x.url) || x.slot.startsWith('service') && !x.url }));
+    const ov = document.createElement('div');
+    ov.className = 'crm-modal-overlay';
+    ov.style.cssText = 'z-index:9999; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
+    ov.innerHTML = `
+        <div class="card" style="width:min(620px,100%); max-height:calc(100dvh - 32px); display:flex; flex-direction:column; padding:0; background:var(--bg-card); overflow:hidden;">
+            <div style="padding:22px 24px 14px; display:flex; gap:12px; align-items:flex-start;">
+                <span class="material-icons" style="color:var(--gold); background:rgba(223,165,58,.1); border-radius:10px; padding:8px;">auto_awesome</span>
+                <div style="flex:1;"><h3 style="margin:0; font-size:1.1rem;">${L('Images IA', 'AI images')} · ${escA(demo.clinicName)}</h3>
+                <p class="text-muted text-sm" style="margin:4px 0 0;">${L('Photos d\'ambiance générées pour cette démo : lieux, équipement, matériaux. Jamais de faux employés ni de faux clients. ~25 s et ~0,05 $ par image.', 'Mood photos generated for this demo: places, equipment, materials. Never fake staff or customers. ~25 s and ~$0.05 per image.')}</p></div>
+            </div>
+            <div style="padding:0 24px; overflow-y:auto; display:flex; flex-direction:column; gap:8px;" id="img-slots">
+                ${slots.map((x, i) => `<label style="display:flex; align-items:center; gap:12px; padding:8px; border:1px solid var(--border); border-radius:10px; cursor:pointer;">
+                    <input type="checkbox" data-i="${i}" ${x.on ? 'checked' : ''} style="width:18px; height:18px; accent-color:var(--gold);">
+                    <span style="width:64px; height:44px; border-radius:6px; flex-shrink:0; background:rgba(255,255,255,.05) center/cover no-repeat; ${x.url ? `background-image:url('${escA(x.url)}')` : ''}" data-thumb="${i}"></span>
+                    <span style="flex:1; min-width:0;"><span style="display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escA(x.label)}</span>
+                    <small class="text-muted" data-st="${i}">${!x.url ? L('Aucune image', 'No image') : dup(x.url) ? L('Image répétée ailleurs sur la page', 'Image repeated elsewhere on the page') : L('Image du site actuel', 'Current website image')}</small></span>
+                </label>`).join('')}
+            </div>
+            <div style="padding:16px 24px 20px; display:flex; gap:10px; justify-content:flex-end; align-items:center; border-top:1px solid var(--border); margin-top:14px;">
+                <span class="text-sm text-muted" id="img-count" style="margin-right:auto;"></span>
+                <button type="button" class="btn btn-secondary" data-x>${L('Fermer', 'Close')}</button>
+                <button type="button" class="btn btn-primary" data-go style="display:flex; align-items:center; gap:6px;"><span class="material-icons" style="font-size:18px;">auto_awesome</span> ${L('Générer', 'Generate')}</button>
+            </div>
+        </div>`;
+    document.body.appendChild(ov);
+    const boxes = [...ov.querySelectorAll('input[data-i]')];
+    const count = () => { const n = boxes.filter(b => b.checked).length; ov.querySelector('#img-count').textContent = n ? L(`${n} image${n > 1 ? 's' : ''} · ~${(n * 0.05).toFixed(2).replace('.', ',')} $`, `${n} image${n > 1 ? 's' : ''} · ~$${(n * 0.05).toFixed(2)}`) : ''; };
+    boxes.forEach(b => b.onchange = count); count();
+    let running = false;
+    const close = () => { if (!running) ov.remove(); };
+    ov.querySelector('[data-x]').onclick = close;
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    ov.querySelector('[data-go]').onclick = async (e) => {
+        const todo = boxes.filter(b => b.checked).map(b => Number(b.dataset.i));
+        if (!todo.length) return;
+        running = true;
+        const go = e.currentTarget; go.disabled = true; ov.querySelector('[data-x]').disabled = true;
+        boxes.forEach(b => b.disabled = true);
+        go.innerHTML = `<span class="material-icons rotating" style="font-size:18px;">sync</span> ${L('Génération…', 'Generating…')}`;
+        let ok = 0, fail = 0;
+        const run = async (i) => {
+            const st = ov.querySelector(`[data-st="${i}"]`);
+            st.style.color = 'var(--gold)'; st.textContent = L('Génération…', 'Generating…');
+            try {
+                const res = await fetch(`${API_BASE}/api/demos/${id}/images`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify({ slot: slots[i].slot }) });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+                ov.querySelector(`[data-thumb="${i}"]`).style.backgroundImage = `url('${data.url}')`;
+                st.style.color = '#22c55e'; st.textContent = L('✓ Nouvelle image', '✓ New image'); ok++;
+            } catch (err) { st.style.color = '#ef4444'; st.textContent = err.message; fail++; }
+        };
+        // 3 at a time
+        const queue = [...todo];
+        await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => { while (queue.length) await run(queue.shift()); }));
+        running = false;
+        go.innerHTML = `<span class="material-icons" style="font-size:18px;">open_in_new</span> ${L('Voir la démo', 'View demo')}`;
+        go.disabled = false; ov.querySelector('[data-x]').disabled = false;
+        go.onclick = () => window.open(demoUrl(demo), '_blank');
+        window.showToast?.(fail ? L(`${ok} image(s) créée(s), ${fail} en échec.`, `${ok} image(s) created, ${fail} failed.`) : L(`${ok} image(s) créée(s).`, `${ok} image(s) created.`), fail ? 'error' : 'success');
+        await loadDemos();
+    };
+};
+
 // AI: read the business website and open the form pre-filled
 function openGenerateDialog() {
     const ov = document.createElement('div');
@@ -235,6 +309,9 @@ async function renderDemosGrid() {
                         ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()"><span class="material-icons" style="font-size:16px;">dashboard</span> ERP</a>
                            <button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons" style="font-size:18px;">auto_awesome</span></button>`
                         : `<button class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px;" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons" style="font-size:16px;">auto_awesome</span> ERP</button>`}
+                    <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}">
+                        <span class="material-icons" style="font-size:18px;">add_photo_alternate</span>
+                    </button>
                     <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}">
                         <span class="material-icons" style="font-size:18px;">settings</span>
                     </button>
@@ -451,7 +528,7 @@ window.closeDemoModal = closeDemoModal;
 
 window.openDemoModal = (existingDemo = null) => {
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
