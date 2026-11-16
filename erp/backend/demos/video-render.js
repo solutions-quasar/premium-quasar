@@ -6,7 +6,7 @@
  *    CDP screencast frames → ffmpeg at a constant 30 fps (the last frame is repeated while the page is still).
  * 3. Scenes are concatenated, the narration track is laid on top → MP4 (H.264 + AAC).
  *
- * Scenes: intro (card) · today (their current website + measured facts) · site (the demo website) ·
+ * Scenes: intro (card) · today (their current website + measured facts) · site (the demo website) · agent (live chat) ·
  *         erp (the demo ERP) · compare (card: today vs with Quasar) · cta (card)
  */
 const fs = require('fs');
@@ -207,7 +207,21 @@ function scenePlan(d, script, presence) {
                     await sleep(ms * share * 0.25);
                 }
                 await scrollTo(page, 0, ms * 0.08);
+            }
+        },
+        // Harper answers a visitor live (real agent); the conversation then shows up in the ERP inbox
+        agent: {
+            url: `${demoUrl}?lang=en`,
+            async act(page, ms) {
+                await label(page, `${d.erp?.agentName || 'Your AI receptionist'} · AI receptionist, 24/7`);
+                await sleep(700);
                 await clickOn(page, '.qa-launch');
+                await sleep(900);
+                await clickOn(page, '.qa-f input');
+                await page.locator('.qa-f input').pressSequentially(script.chatQuestion || 'Hi, how can I book an appointment?', { delay: 42 }).catch(() => { });
+                await sleep(350);
+                await page.keyboard.press('Enter').catch(() => { });
+                await page.waitForFunction(() => !document.querySelector('.qa-typing') && document.querySelectorAll('.qa-m.ai').length >= 2, null, { timeout: 15000 }).catch(() => { });
             }
         },
         erp: {
@@ -232,20 +246,46 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     onProgress('voice');
     await Promise.all(scenes.map((s, i) => tts(s.text, path.join(dir, `a${i}.mp3`))));
     const durs = [];
-    for (let i = 0; i < scenes.length; i++) durs.push(LEAD_IN + await durationOf(path.join(dir, `a${i}.mp3`)) + TAIL);
+    // The live chat needs ~15 s (open, type, Harper's answer): the agent scene never runs shorter
+    for (let i = 0; i < scenes.length; i++) durs.push(Math.max(scenes[i].id === 'agent' ? 17 : 0, LEAD_IN + await durationOf(path.join(dir, `a${i}.mp3`)) + TAIL));
 
     onProgress('recording');
     const browser = await launch();
     try {
         const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, locale: 'en-US' });
         await ctx.addInitScript(() => { try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { } });
+        // Harper answers in ~8–10 s: ask the same question off camera first, then replay her real answer quickly on camera
+        let agentAnswer = null;
+        if (scenes.some(s => s.id === 'agent')) {
+            const warm = await ctx.newPage();
+            try {
+                warm.on('response', async (r) => { if (/\/api\/demos\/[^/]+\/agent$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST' && r.ok()) { try { agentAnswer = await r.text(); } catch (_) { } } });
+                await warm.goto(plan.agent.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+                await warm.waitForSelector('.qa-launch', { timeout: 20000 });
+                await warm.click('.qa-launch');
+                await warm.fill('.qa-f input', script.chatQuestion || 'Hi, how can I book an appointment?');
+                await warm.keyboard.press('Enter');
+                for (let k = 0; k < 60 && !agentAnswer; k++) await sleep(500);
+                await warm.evaluate((id) => { localStorage.removeItem(`qdemo-chat-${id}`); }, d.id);
+            } catch (e) { console.warn('[video] agent warm-up:', e.message); }
+            await warm.close().catch(() => { });
+        }
         for (let i = 0; i < scenes.length; i++) {
             const sc = plan[scenes[i].id];
             const page = await ctx.newPage();
+            if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(1300); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
             if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
             else {
-                await page.goto(sc.url, { waitUntil: 'networkidle', timeout: 30000 }).catch(() => { });
-                await sleep(1500);
+                // Pages with a map or live data never reach "network idle": wait for the content itself, retry a failed load
+                const ready = { site: '.hero h1', agent: '.hero h1', erp: '.side .nav-item' }[scenes[i].id] || 'body';
+                for (let k = 0; k < 3; k++) {
+                    await page.goto(sc.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+                    const ok = await page.waitForSelector(ready, { timeout: 20000 }).then(() => true).catch(() => false);
+                    if (ok && !(await page.$('.notfound'))) break;
+                    await sleep(1500);
+                }
+                await page.waitForLoadState('load', { timeout: 15000 }).catch(() => { });
+                await sleep(1800);
                 await prepare(page);
                 await page.evaluate(() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('in'))).catch(() => { });
             }
