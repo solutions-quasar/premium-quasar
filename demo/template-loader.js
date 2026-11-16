@@ -420,7 +420,18 @@ function hideLoader() {
     l.style.opacity = '0'; setTimeout(() => l.remove(), 500);
 }
 
+// A browser may still hold the previous page (old HTML + this new script): rebuild the shell
+function ensureShell() {
+    if (document.getElementById('app')) return;
+    document.querySelectorAll('link[rel=stylesheet][href*="/demo/style.css"]').forEach(l => l.remove());
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=1"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
+    if (!document.querySelector('meta[name=description]')) document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
+    if (!document.getElementById('demo-favicon')) document.head.insertAdjacentHTML('beforeend', '<link rel="icon" id="demo-favicon" href="/demo/assets/images/logo.png">');
+    document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="loader-ring"></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
+}
+
 async function load() {
+    ensureShell();
     let id = params.get('id');
     const slug = (location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
     try {
