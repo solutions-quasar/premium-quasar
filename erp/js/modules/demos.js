@@ -271,379 +271,471 @@ async function loadDemos() {
 
 // AI-made fields the form does not show (section titles, 2nd design…): kept as-is on save
 let demoExtras = {};
+
+const DM_CSS = `
+.dm-ov{position:fixed;inset:0;z-index:9999;background:var(--bg-dark);display:flex;flex-direction:column;color:var(--text-main)}
+.dm-head{display:flex;align-items:center;gap:14px;padding:12px 24px;border-bottom:1px solid var(--border);background:var(--bg-card);flex-shrink:0}
+.dm-logo{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;overflow:hidden;flex-shrink:0;font-weight:700;font-size:18px;color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+.dm-logo img{width:100%;height:100%;object-fit:contain;background:#fff;padding:4px}
+.dm-ttl{flex:1;min-width:0}
+.dm-ttl h2{margin:0;font-size:1.15rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-ttl a,.dm-ttl span{display:block;font-size:.8rem;color:var(--text-muted);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-ttl a:hover{color:var(--gold)}
+.dm-hact{display:flex;gap:8px;align-items:center}
+.dm-hact .btn{display:flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}
+.dm-hact .material-icons{font-size:18px}
+.dm-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) 380px}
+.dm-nav{border-right:1px solid var(--border);padding:20px 12px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.dm-nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:var(--text-muted);text-decoration:none;font-size:.9rem;cursor:pointer;white-space:nowrap}
+.dm-nav a .material-icons{font-size:18px}
+.dm-nav a:hover{background:rgba(255,255,255,.04);color:var(--text-main)}
+.dm-nav a.on{background:rgba(223,165,58,.12);color:var(--gold)}
+.dm-nav a i{margin-left:auto;font-style:normal;font-size:.72rem;background:rgba(255,255,255,.07);padding:1px 7px;border-radius:99px}
+.dm-main{overflow-y:auto;padding:28px 32px 60px;scroll-behavior:smooth}
+.dm-inner{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+.dm-note{padding:14px 18px;border:1px solid rgba(223,165,58,.35);background:rgba(223,165,58,.07);border-radius:12px;display:flex;gap:12px;font-size:.88rem;line-height:1.45}
+.dm-note a{color:var(--gold)}
+.dm-sec{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:22px 24px;scroll-margin-top:12px}
+.dm-sh{display:flex;align-items:flex-start;gap:12px;margin-bottom:18px}
+.dm-sh>.material-icons{color:var(--gold);background:rgba(223,165,58,.1);border-radius:9px;padding:7px;font-size:18px}
+.dm-sh h3{margin:0;font-size:1rem;font-weight:700}
+.dm-sh p{margin:2px 0 0;font-size:.8rem;color:var(--text-muted)}
+.dm-sh .btn{margin-left:auto;display:flex;align-items:center;gap:4px;flex-shrink:0}
+.dm-g{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.dm-g3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+.dm-span{grid-column:1/-1}
+.dm-f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dm-f>label{font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.dm-f .form-input{margin:0;width:100%}
+.dm-f textarea.form-input{resize:vertical;line-height:1.45;font-family:inherit;font-size:.9rem}
+.dm-lg{font-size:.62rem;font-weight:700;letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:rgba(255,255,255,.08);color:var(--text-main)}
+.dm-lg.fr{background:rgba(59,130,246,.18);color:#93c5fd}
+.dm-sub{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted);margin:22px 0 10px;padding-top:18px;border-top:1px dashed var(--border)}
+.dm-slug{display:flex;align-items:center;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg-dark)}
+.dm-slug span{padding:0 2px 0 12px;color:var(--text-muted);font-size:.85rem;white-space:nowrap}
+.dm-slug .form-input{border:0!important;padding-left:0;background:transparent}
+.dm-slug button{background:none;border:0;color:var(--text-muted);padding:0 10px;cursor:pointer;display:grid;place-items:center}
+.dm-slug button:hover{color:var(--gold)}
+.dm-col{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:8px;padding:5px;background:var(--bg-dark)}
+.dm-col input[type=color]{width:34px;height:34px;border:0;padding:0;background:none;cursor:pointer;border-radius:6px;flex-shrink:0}
+.dm-col input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+.dm-col input[type=color]::-webkit-color-swatch{border:1px solid rgba(255,255,255,.15);border-radius:6px}
+.dm-col .form-input{border:0!important;background:transparent;padding:4px;font-family:monospace;text-transform:uppercase}
+.dm-why{font-size:.84rem;color:var(--text-muted);line-height:1.5;background:rgba(255,255,255,.03);border-radius:10px;padding:12px 14px;margin-top:14px}
+.dm-why b{color:var(--text-main)}
+.dm-alt{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.8rem;color:var(--text-muted)}
+.dm-dot{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.2);display:inline-block}
+.dm-img{display:flex;align-items:center;gap:8px}
+.dm-thumb{width:42px;height:42px;border-radius:8px;flex-shrink:0;background:rgba(255,255,255,.05) center/cover no-repeat;border:1px solid var(--border);display:grid;place-items:center;color:var(--text-muted)}
+.dm-thumb.has .material-icons{display:none}
+.dm-img .form-input{flex:1;min-width:0}
+.dm-img .btn{padding:0 10px;height:42px;display:grid;place-items:center;flex-shrink:0}
+.dm-list{display:flex;flex-direction:column;gap:12px}
+.dm-row{position:relative;background:rgba(0,0,0,.18);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.dm-row .dm-g{gap:10px 12px}
+.dm-x{position:absolute;top:8px;right:8px;width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:var(--text-muted);cursor:pointer;display:grid;place-items:center}
+.dm-x:hover{background:rgba(239,68,68,.12);color:#ef4444}
+.dm-x .material-icons{font-size:18px}
+.dm-svc-top{display:grid;grid-template-columns:1fr 1fr 120px;gap:10px 12px;padding-right:34px}
+.dm-rev-top{display:grid;grid-template-columns:1fr 1fr 1fr 90px;gap:10px 12px}
+.dm-gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.dm-gal .dm-row{padding:0;overflow:hidden;gap:0}
+.dm-gal .dm-big{aspect-ratio:4/3;background:rgba(255,255,255,.04) center/cover no-repeat;display:grid;place-items:center;color:var(--text-muted)}
+.dm-gal .dm-big.has .material-icons{display:none}
+.dm-gal .dm-gi{display:flex;gap:6px;padding:8px}
+.dm-gal .dm-gi .form-input{flex:1;min-width:0;padding:6px 8px;font-size:.78rem}
+.dm-gal .dm-gi .btn{padding:0 8px;display:grid;place-items:center}
+.dm-gal .dm-x{background:rgba(0,0,0,.55);color:#fff}
+.dm-empty{font-size:.85rem;color:var(--text-muted);text-align:center;padding:18px;border:1px dashed var(--border);border-radius:12px}
+.dm-list:not(:empty)+.dm-empty,.dm-gal:not(:empty)+.dm-empty{display:none}
+.dm-aside{border-left:1px solid var(--border);background:var(--bg-card);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.dm-aside-h{display:flex;align-items:center;justify-content:space-between;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
+.dm-tog{display:flex;background:rgba(255,255,255,.05);border-radius:8px;padding:2px}
+.dm-tog button{border:0;background:none;color:var(--text-muted);font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer}
+.dm-tog button.on{background:var(--gold);color:#000}
+.dm-pv{border-radius:14px;overflow:hidden;background:var(--pv-bg);color:var(--pv-ink);box-shadow:0 18px 50px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08);font-size:11px}
+.dm-pv-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--pv-bg);border-bottom:1px solid rgba(0,0,0,.06)}
+.dm-pv-bar img{height:20px;max-width:60px;object-fit:contain}
+.dm-pv-bar b{font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--pv-font)}
+.dm-pv-btn{background:var(--pv-p);color:#fff;padding:5px 10px;border-radius:var(--pv-br);font-weight:600;font-size:10px;white-space:nowrap;display:inline-block}
+.dm-pv-hero{position:relative;min-height:190px;display:flex;align-items:flex-end;background:var(--pv-s) center/cover no-repeat}
+.dm-pv-hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.1),rgba(0,0,0,.7))}
+.dm-pv-txt{position:relative;padding:16px;color:#fff}
+.dm-pv-txt h4{margin:0 0 6px;font-size:17px;line-height:1.15;font-family:var(--pv-font)}
+.dm-pv-txt p{margin:0 0 10px;opacity:.85;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dm-pv.split .dm-pv-hero{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;background:var(--pv-bg)!important}
+.dm-pv.split .dm-pv-hero::before{display:none}
+.dm-pv.split .dm-pv-txt{color:var(--pv-ink)}
+.dm-pv-side{display:none}
+.dm-pv.split .dm-pv-side{display:block;height:100%;min-height:190px;background:var(--pv-s) center/cover no-repeat;border-radius:var(--pv-ir);margin:10px 10px 10px 0}
+.dm-pv-svcs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px}
+.dm-pv-svc{background:rgba(127,127,127,.08);border-radius:var(--pv-cr);overflow:hidden}
+.dm-pv-svc div{aspect-ratio:4/3;background:var(--pv-p) center/cover no-repeat;opacity:.9}
+.dm-pv-svc span{display:block;padding:6px;font-size:9.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-sw{display:flex;gap:6px;align-items:center;font-size:.75rem;color:var(--text-muted)}
+.dm-links{display:flex;flex-direction:column;gap:8px}
+.dm-links a{display:flex;align-items:center;gap:8px;justify-content:center;text-decoration:none}
+.dm-foot{display:flex;align-items:center;gap:12px;padding:12px 24px;border-top:1px solid var(--border);background:var(--bg-card);flex-shrink:0}
+.dm-foot .dm-hint{flex:1;font-size:.8rem;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+.dm-foot .btn{display:flex;align-items:center;gap:6px;justify-content:center}
+@media (max-width:1280px){.dm-body{grid-template-columns:200px minmax(0,1fr)}.dm-aside{display:none}}
+@media (max-width:900px){
+ .dm-head{padding:10px 14px;gap:10px}.dm-logo{width:38px;height:38px}
+ .dm-hact .dm-tx{display:none}.dm-hact .btn{padding:8px}
+ .dm-body{display:flex;flex-direction:column}
+ .dm-nav{flex-direction:row;border-right:0;border-bottom:1px solid var(--border);padding:8px 10px;overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+ .dm-nav::-webkit-scrollbar{display:none}
+ .dm-nav a{padding:7px 11px;font-size:.84rem}
+ .dm-main{padding:16px 14px 40px;flex:1}
+ .dm-sec{padding:18px 16px;border-radius:12px}
+ .dm-g,.dm-g3,.dm-svc-top,.dm-rev-top{grid-template-columns:1fr}
+ .dm-svc-top{padding-right:30px}
+ .dm-g3.dm-keep{grid-template-columns:repeat(3,1fr)}
+ .dm-gal{grid-template-columns:1fr 1fr}
+ .dm-foot{padding:10px 14px}.dm-foot .dm-hint{display:none}.dm-foot .btn{flex:1}
+}
+`;
+
+const dmLabel = (text, lang) => `<label>${text}${lang ? ` <span class="dm-lg ${lang === 'FR' ? 'fr' : ''}">${lang}</span>` : ''}</label>`;
+const dmInput = (id, label, value, { lang, ph = '', type = 'text', rows, cls = '', span } = {}) => `
+    <div class="dm-f${span ? ' dm-span' : ''}">${dmLabel(label, lang)}
+        ${rows ? `<textarea id="${id}" class="form-input ${cls}" rows="${rows}" placeholder="${escA(ph)}">${escA(value)}</textarea>`
+        : `<input type="${type}" id="${id}" class="form-input ${cls}" placeholder="${escA(ph)}" value="${escA(value)}">`}
+    </div>`;
+// EN | FR side by side (stacks on mobile)
+const dmPair = (label, idEn, idFr, vEn, vFr, opts = {}) => dmInput(idEn, label, vEn, { ...opts, lang: 'EN' }) + dmInput(idFr, label, vFr, { ...opts, lang: 'FR', ph: opts.phFr || '' });
+const dmImg = (value, attrs) => `
+    <div class="dm-img"><div class="dm-thumb${value ? ' has' : ''}" style="${value ? `background-image:url('${escA(value)}')` : ''}"><span class="material-icons" style="font-size:18px;">image</span></div><input type="url" ${attrs} placeholder="https://…" value="${escA(value)}"><button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)" title="${L('Téléverser', 'Upload')}"><span class="material-icons" style="font-size:18px;">upload</span></button></div>`;
+const dmColor = (id, label, value) => `
+    <div class="dm-f">${dmLabel(label)}
+        <div class="dm-col"><input type="color" id="${id}-picker" value="${escA(value)}"><input type="text" id="${id}" class="form-input" value="${escA(value)}" maxlength="7"></div>
+    </div>`;
+const dmX = `<button type="button" class="dm-x" onclick="this.closest('.dm-row').remove()" title="${L('Retirer', 'Remove')}"><span class="material-icons">close</span></button>`;
+
+const serviceRowHtml = (s = {}) => `
+    <div class="service-row dm-row">${dmX}
+        <div class="dm-svc-top">
+            <div class="dm-f">${dmLabel(L('Nom', 'Name'), 'EN')}<input type="text" class="form-input service-title-input" value="${escA(s.title || '')}"></div>
+            <div class="dm-f">${dmLabel(L('Nom', 'Name'), 'FR')}<input type="text" class="form-input service-title-fr-input" value="${escA(s.title_fr || '')}"></div>
+            <div class="dm-f">${dmLabel(L('Prix', 'Price'))}<input type="text" class="form-input service-price-input" placeholder="199 $" value="${escA(s.price || '')}"></div>
+        </div>
+        <div class="dm-g">
+            <div class="dm-f">${dmLabel('Description', 'EN')}<textarea class="form-input service-desc-input" rows="3">${escA(s.description || '')}</textarea></div>
+            <div class="dm-f">${dmLabel('Description', 'FR')}<textarea class="form-input service-desc-fr-input" rows="3">${escA(s.description_fr || '')}</textarea></div>
+        </div>
+        <div class="dm-f">${dmLabel('Image')}${dmImg(s.image || '', 'class="form-input service-img-input"')}</div>
+    </div>`;
+
+const reviewRowHtml = (r = {}) => `
+    <div class="review-row dm-row">${dmX}
+        <div class="dm-g" style="padding-right:34px;">
+            <div class="dm-f">${dmLabel(L('Témoignage', 'Quote'), 'EN')}<textarea class="form-input review-quote-input" rows="3">${escA(r.quote || '')}</textarea></div>
+            <div class="dm-f">${dmLabel(L('Témoignage', 'Quote'), 'FR')}<textarea class="form-input review-quote-fr-input" rows="3">${escA(r.quote_fr || '')}</textarea></div>
+        </div>
+        <div class="dm-rev-top">
+            <div class="dm-f">${dmLabel(L('Auteur', 'Author'))}<input type="text" class="form-input review-author-input" value="${escA(r.author || '')}"></div>
+            <div class="dm-f">${dmLabel(L('Détail', 'Detail'), 'EN')}<input type="text" class="form-input review-role-input" placeholder="Montréal" value="${escA(r.role || '')}"></div>
+            <div class="dm-f">${dmLabel(L('Détail', 'Detail'), 'FR')}<input type="text" class="form-input review-role-fr-input" placeholder="Montréal" value="${escA(r.role_fr || '')}"></div>
+            <div class="dm-f">${dmLabel(L('Étoiles', 'Stars'))}<input type="number" class="form-input review-rating-input" value="${escA(r.rating || 5)}" min="1" max="5"></div>
+        </div>
+    </div>`;
+
+const galleryRowHtml = (url = '') => `
+    <div class="gallery-row dm-row">${dmX}
+        <div class="dm-big${url ? ' has' : ''}" style="${url ? `background-image:url('${escA(url)}')` : ''}"><span class="material-icons">add_photo_alternate</span></div>
+        <div class="dm-gi"><input type="url" class="form-input gallery-img-input" placeholder="https://…" value="${escA(url)}"><button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:16px;">upload</span></button></div>
+    </div>`;
+
+const closeDemoModal = () => { document.getElementById('modal-container').innerHTML = ''; document.body.style.overflow = ''; };
+window.closeDemoModal = closeDemoModal;
+
 window.openDemoModal = (existingDemo = null) => {
     demoExtras = {};
     ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    if (!document.getElementById('dm-style')) {
+        const st = document.createElement('style');
+        st.id = 'dm-style';
+        st.textContent = DM_CSS;
+        document.head.appendChild(st);
+    }
     let host = document.getElementById('modal-container');
     if (!host) {
         host = document.createElement('div');
         host.id = 'modal-container';
         document.body.appendChild(host);
     }
+    const d = existingDemo || {};
+    const saved = !!(d.id && d.slug);
+    const why = L(d.designWhy_fr || d.designWhy, d.designWhy || d.designWhy_fr);
+    const alt = d.altDesign;
+    const NAV = [
+        ['general', 'tune', L('Général', 'General')],
+        ['design', 'palette', 'Design'],
+        ['content', 'article', L('Contenu', 'Content')],
+        ['services', 'list_alt', 'Services', 'services-list-container'],
+        ['reviews', 'reviews', L('Avis', 'Reviews'), 'reviews-list-container'],
+        ['gallery', 'photo_library', L('Galerie', 'Gallery'), 'gallery-list-container'],
+        ['contact', 'contact_page', L('Coordonnées', 'Contact')],
+    ];
+    const secHead = (icon, title, hint, addFn) => `
+        <div class="dm-sh"><span class="material-icons">${icon}</span><div><h3>${title}</h3>${hint ? `<p>${hint}</p>` : ''}</div>
+        ${addFn ? `<button type="button" class="btn btn-sm btn-secondary" onclick="${addFn}()"><span class="material-icons" style="font-size:16px;">add</span> ${L('Ajouter', 'Add')}</button>` : ''}</div>`;
 
     host.innerHTML = `
-        <div class="crm-modal-overlay" style="z-index:9999; padding: 0; background: rgba(0,0,0,0.9); backdrop-filter: blur(5px);" onclick="if(event.target === this) document.getElementById('modal-container').innerHTML=''">
-            <div class="crm-modal-content" style="max-width: none; width: 100vw; height: 100vh; margin: 0; border-radius: 0; position: relative; display:flex; flex-direction:column; overflow: hidden; background: var(--bg-dark);" id="demo-modal-body">
-                <div style="display:flex; justify-content:space-between; align-items:center; padding: 20px 40px; border-bottom: 1px solid var(--border); background: var(--bg-card); flex-shrink: 0;">
-                    <div style="display:flex; align-items:center; gap:15px;">
-                        <div style="width:40px; height:40px; border-radius:8px; background:rgba(223, 165, 58, 0.1); color:var(--gold); display:flex; align-items:center; justify-content:center;">
-                            <span class="material-icons">web</span>
-                        </div>
-                        <div>
-                            <h2 class="text-xl font-bold" style="color:var(--text-main); margin:0;">${existingDemo ? t('demos_edit') : t('demos_new')}</h2>
-                            <p class="text-muted text-xs" style="margin:0;">Configure the dynamic template properties for this client.</p>
-                        </div>
-                    </div>
-                    <button type="button" class="icon-btn" onclick="document.getElementById('modal-container').innerHTML=''"><span class="material-icons">close</span></button>
-                </div>
-
-                <form id="new-demo-form" onsubmit="handleDemoSubmit(event)" style="flex:1; display:flex; flex-direction:column; overflow:hidden;">
-                    <input type="hidden" id="demo-id" value="${escA(existingDemo ? existingDemo.id : '')}">
-                    
-                    <div style="flex:1; overflow-y:auto; padding: 40px;">
-                        ${existingDemo?._generated ? `<div style="max-width:1400px; margin:0 auto 24px; padding:14px 18px; border:1px solid rgba(223,165,58,.4); background:rgba(223,165,58,.08); border-radius:10px; display:flex; gap:12px;">
-                            <span class="material-icons" style="color:var(--gold);">auto_awesome</span>
-                            <div class="text-sm"><b>${L('Généré par l\'IA', 'AI generated')}${existingDemo.websiteUrl ? ` ${L('depuis', 'from')} <a href="${escA(existingDemo.websiteUrl)}" target="_blank" rel="noopener" style="color:var(--gold);">${escA(existingDemo.websiteUrl.replace(/^https?:\/\//, ''))}</a>` : ''}</b> — ${L('relisez avant d\'enregistrer.', 'review before saving.')}
-                            ${existingDemo._notes ? `<div class="text-muted" style="margin-top:6px; white-space:pre-line;">${escA(existingDemo._notes)}</div>` : ''}</div>
-                        </div>` : ''}
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; max-width: 1400px; margin: 0 auto;">
-                        
-                        <!-- LEFT COLUMN -->
-                        <div style="display:flex; flex-direction:column; gap:30px;">
-                            
-                            <div class="card" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div class="text-gold font-bold mb-4" style="display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding-bottom:10px;">
-                                    <span class="material-icons" style="font-size:18px;">business</span> Core Configuration
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Nom de l\'entreprise', 'Business Name')} *</label>
-                                    <input type="text" id="demo-name" class="form-input" placeholder="e.g. Premium Clinic" value="${escA(existingDemo?.clinicName || '')}">
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Adresse de la démo', 'Demo address')}</label>
-                                    <div style="display:flex; align-items:center; border:1px solid var(--border); border-radius:8px; overflow:hidden;">
-                                        <span class="text-muted text-sm" style="padding:0 4px 0 12px; white-space:nowrap;">solutionsquasar.ca/d/</span>
-                                        <input type="text" id="demo-slug" class="form-input" style="border:0; padding-left:0;" placeholder="garage-tremblay" value="${escA(existingDemo?.slug || '')}">
-                                    </div>
-                                    <input type="hidden" id="demo-website" value="${escA(existingDemo?.websiteUrl || '')}">
-                                    <input type="hidden" id="demo-industry" value="${escA(existingDemo?.industry || '')}">
-                                </div>
-                                <div class="form-group mb-0">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Design 1 (recommandé)', 'Design 1 (recommended)')} *</label>
-                                    <select id="demo-theme" class="form-input" style="background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-main);">
-                                        <option value="full" ${existingDemo?.theme === 'full' ? 'selected' : ''}>${L('Immersif : photo plein écran', 'Immersive: full-screen photo')}</option>
-                                        <option value="split" ${existingDemo?.theme === 'split' ? 'selected' : ''}>${L('Éditorial : texte et photo côte à côte', 'Editorial: text beside a photo')}</option>
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div class="card" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div class="text-gold font-bold mb-4" style="display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding-bottom:10px;">
-                                    <span class="material-icons" style="font-size:18px;">palette</span> Brand Identity
-                                </div>
-                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">Primary Color</label>
-                                        <div style="display: flex; gap: 10px;">
-                                            <input type="color" id="demo-color-primary-picker" value="${escA(existingDemo?.primaryColor || '#B5A18C')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                            <input type="text" id="demo-color-primary" class="form-input" value="${escA(existingDemo?.primaryColor || '#B5A18C')}" placeholder="#HEX">
-                                        </div>
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">Secondary Color</label>
-                                        <div style="display: flex; gap: 10px;">
-                                            <input type="color" id="demo-color-secondary-picker" value="${escA(existingDemo?.secondaryColor || '#1A1A1A')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                            <input type="text" id="demo-color-secondary" class="form-input" value="${escA(existingDemo?.secondaryColor || '#1A1A1A')}" placeholder="#HEX">
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Background Color</label>
-                                    <div style="display: flex; gap: 10px;">
-                                        <input type="color" id="demo-color-bg-picker" value="${escA(existingDemo?.bgColor || '#F9F8F6')}" style="height: 42px; width: 42px; padding:0; background: none; border: 1px solid var(--border); border-radius: 4px; cursor: pointer;">
-                                        <input type="text" id="demo-color-bg" class="form-input" value="${escA(existingDemo?.bgColor || '#F9F8F6')}" placeholder="#HEX">
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Border Radius (px)</label>
-                                    <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 15px;">
-                                        <div>
-                                            <label class="form-label" style="font-size: 11px; opacity: 0.7;">Buttons</label>
-                                            <input type="number" id="demo-radius-btn" class="form-input" value="${escA(existingDemo?.btnRadius !== undefined ? existingDemo.btnRadius : 0)}" min="0" max="100">
-                                        </div>
-                                        <div>
-                                            <label class="form-label" style="font-size: 11px; opacity: 0.7;">Cards/Widgets</label>
-                                            <input type="number" id="demo-radius-card" class="form-input" value="${escA(existingDemo?.cardRadius !== undefined ? existingDemo.cardRadius : 0)}" min="0" max="100">
-                                        </div>
-                                        <div>
-                                            <label class="form-label" style="font-size: 11px; opacity: 0.7;">Images</label>
-                                            <input type="number" id="demo-radius-img" class="form-input" value="${escA(existingDemo?.imgRadius !== undefined ? existingDemo.imgRadius : 0)}" min="0" max="100">
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Logo URL</label>
-                                    <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-logo" class="form-input" placeholder="https://..." value="${escA(existingDemo?.logoUrl || '')}" style="flex:1;">
-                                        <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="card" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div class="text-gold font-bold mb-4" style="display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding-bottom:10px;">
-                                    <span class="material-icons" style="font-size:18px;">contact_page</span> Contact & Location
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Email</label>
-                                    <input type="email" id="demo-email" class="form-input" placeholder="contact@clinic.com" value="${escA(existingDemo?.email || '')}">
-                                </div>
-                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">Phone</label>
-                                        <input type="text" id="demo-phone" class="form-input" placeholder="+1..." value="${escA(existingDemo?.phone || '')}">
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">Address</label>
-                                        <input type="text" id="demo-address" class="form-input" placeholder="Street, City" value="${escA(existingDemo?.address || '')}">
-                                    </div>
-                                </div>
-                            </div>
-
-                        </div>
-
-                        <!-- RIGHT COLUMN -->
-                        <div style="display:flex; flex-direction:column; gap:30px;">
-                            
-                            <div class="card" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div class="text-gold font-bold mb-4" style="display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding-bottom:10px;">
-                                    <span class="material-icons" style="font-size:18px;">auto_awesome</span> Main Content
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Headline (EN)</label>
-                                    <input type="text" id="demo-hero-headline" class="form-input" placeholder="Elevate your beauty..." value="${escA(existingDemo?.heroHeadline || '')}">
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Headline (FR)</label>
-                                    <input type="text" id="demo-hero-headline-fr" class="form-input" placeholder="Élevez votre beauté..." value="${escA(existingDemo?.heroHeadline_fr || '')}">
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Sub-headline (EN)</label>
-                                    <textarea id="demo-hero-subhead" class="form-input" rows="2" placeholder="Description (EN)...">${escA(existingDemo?.heroSubhead || '')}</textarea>
-                                </div>
-                                <div class="form-group mb-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Sub-headline (FR)</label>
-                                    <textarea id="demo-hero-subhead-fr" class="form-input" rows="2" placeholder="Description (FR)...">${escA(existingDemo?.heroSubhead_fr || '')}</textarea>
-                                </div>
-                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">CTA Text (EN)</label>
-                                        <input type="text" id="demo-hero-cta" class="form-input" placeholder="Book Now" value="${escA(existingDemo?.heroCta || '')}">
-                                    </div>
-                                    <div class="form-group">
-                                        <label class="form-label text-xs uppercase text-muted tracking-wider">CTA Text (FR)</label>
-                                        <input type="text" id="demo-hero-cta-fr" class="form-input" placeholder="Réserver" value="${escA(existingDemo?.heroCta_fr || '')}">
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Hero Image URL</label>
-                                    <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-hero-image" class="form-input" placeholder="https://..." value="${escA(existingDemo?.heroImage || '')}" style="flex:1;">
-                                        <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Image</label>
-                                    <div style="display:flex; gap:10px;">
-                                        <input type="url" id="demo-about-image" class="form-input" placeholder="https://..." value="${escA(existingDemo?.aboutImage || '')}" style="flex:1;">
-                                        <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons">upload</span></button>
-                                    </div>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Text (EN)</label>
-                                    <textarea id="demo-about-text" class="form-input" rows="4" placeholder="About us description (EN)...">${escA(existingDemo?.aboutText || '')}</textarea>
-                                </div>
-                                <div class="form-group mt-4">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">About Section Text (FR)</label>
-                                    <textarea id="demo-about-text-fr" class="form-input" rows="4" placeholder="About us description (FR)...">${escA(existingDemo?.aboutText_fr || '')}</textarea>
-                                </div>
-                            </div>
-
-                            <div class="card" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:15px;">
-                                    <div class="text-gold font-bold" style="display:flex; align-items:center; gap:10px;">
-                                        <span class="material-icons" style="font-size:18px;">list_alt</span> Services
-                                    </div>
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="addServiceFieldRow()">
-                                        <span class="material-icons" style="font-size:14px;">add</span> Add
-                                    </button>
-                                </div>
-                                <div id="services-list-container" style="display:flex; flex-direction:column; gap:10px; max-height: 200px; overflow-y: auto; padding-right: 5px;">
-                                    ${(existingDemo?.services || [{ title: '', title_fr: '', description: '', description_fr: '', price: '', image: '' }]).map((s, idx) => `
-                                        <div class="service-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border); margin-bottom:10px;">
-                                            <div style="display:flex; gap:10px;">
-                                                <input type="text" class="form-input service-title-input mb-2" placeholder="Service Name (EN)" value="${escA(s.title)}" style="flex:2;">
-                                                <input type="text" class="form-input service-title-fr-input mb-2" placeholder="Service Name (FR)" value="${escA(s.title_fr || '')}" style="flex:2;">
-                                                <input type="text" class="form-input service-price-input mb-2" placeholder="Price (e.g. $199)" value="${escA(s.price || '')}" style="flex:1;">
-                                            </div>
-                                            <textarea class="form-input service-desc-input mb-2" rows="3" placeholder="Service Detailed Description (EN)">${escA(s.description || '')}</textarea>
-                                            <textarea class="form-input service-desc-fr-input mb-2" rows="3" placeholder="Service Detailed Description (FR)">${escA(s.description_fr || '')}</textarea>
-                                            <div style="display:flex; gap:10px;">
-                                                <input type="url" class="form-input service-img-input" placeholder="Image URL" value="${escA(s.image)}" style="flex:1;">
-                                                <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
-                                            </div>
-                                            <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            </div>
-
-                            <div class="card mt-4" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:15px;">
-                                    <div class="text-gold font-bold" style="display:flex; align-items:center; gap:10px;">
-                                        <span class="material-icons" style="font-size:18px;">comment</span> Patient Reviews
-                                    </div>
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="addReviewFieldRow()">
-                                        <span class="material-icons" style="font-size:14px;">add</span> Add
-                                    </button>
-                                </div>
-                                <div id="reviews-list-container" style="display:flex; flex-direction:column; gap:15px; max-height: 350px; overflow-y: auto; padding-right: 5px;">
-                                    ${(existingDemo?.reviews || []).map((r) => `
-                                        <div class="review-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border);">
-                                            <textarea class="form-input review-quote-input mb-2" rows="2" placeholder="Patient Quote (EN)">${escA(r.quote)}</textarea>
-                                            <textarea class="form-input review-quote-fr-input mb-2" rows="2" placeholder="Patient Quote (FR)">${escA(r.quote_fr || '')}</textarea>
-                                            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 80px; gap:10px;">
-                                                <input type="text" class="form-input review-author-input" placeholder="Author Name" value="${escA(r.author)}">
-                                                <input type="text" class="form-input review-role-input" placeholder="Role/Loc (EN)" value="${escA(r.role)}">
-                                                <input type="text" class="form-input review-role-fr-input" placeholder="Role/Loc (FR)" value="${escA(r.role_fr || '')}">
-                                                <input type="number" class="form-input review-rating-input" placeholder="Stars" value="${escA(r.rating || 5)}" min="1" max="5">
-                                            </div>
-                                            <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            </div>
-
-                            <div class="card mt-4" style="padding: 25px; background: rgba(255,255,255,0.02);">
-                                <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:15px;">
-                                    <div class="text-gold font-bold" style="display:flex; align-items:center; gap:10px;">
-                                        <span class="material-icons" style="font-size:18px;">photo_library</span> Gallery
-                                    </div>
-                                    <button type="button" class="btn btn-sm btn-secondary" onclick="addGalleryFieldRow()">
-                                        <span class="material-icons" style="font-size:14px;">add</span> Add
-                                    </button>
-                                </div>
-                                <div id="gallery-list-container" style="display:flex; flex-direction:column; gap:10px; max-height: 250px; overflow-y: auto; padding-right: 5px;">
-                                    ${(existingDemo?.gallery || []).map((imgUrl) => `
-                                        <div class="gallery-row" style="background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border);">
-                                            <div style="display:flex; gap:10px;">
-                                                <input type="url" class="form-input gallery-img-input" placeholder="Image URL" value="${escA(imgUrl)}" style="flex:1;">
-                                                <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
-                                            </div>
-                                            <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            </div>
-
-                        </div>
-                        </div>
-                    </div>
-
-                    <div style="display: flex; justify-content: flex-end; gap: 15px; padding: 25px 40px; border-top: 1px solid var(--border); background: var(--bg-card); flex-shrink: 0;">
-                        <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-container').innerHTML=''">Cancel</button>
-                        <button type="submit" class="btn btn-primary" id="btn-save-demo" style="min-width: 180px;">
-                            <span class="material-icons">auto_fix_high</span> ${existingDemo ? 'Update Template' : 'Generate Portfolio'}
-                        </button>
-                    </div>
-                </form>
+    <div class="dm-ov" id="demo-modal-body">
+        <div class="dm-head">
+            <div class="dm-logo" id="dm-logo"></div>
+            <div class="dm-ttl">
+                <h2 id="dm-name">${escA(d.clinicName || L('Nouvelle démo', 'New demo'))}</h2>
+                ${saved ? `<a href="${demoUrl(d)}" target="_blank" rel="noopener">solutionsquasar.ca/d/${escA(d.slug)} ↗</a>` : `<span>${existingDemo?._generated ? L('Générée par l\'IA, pas encore enregistrée', 'AI generated, not saved yet') : L('Pas encore enregistrée', 'Not saved yet')}</span>`}
+            </div>
+            <div class="dm-hact">
+                ${saved ? `<a class="btn btn-secondary btn-sm" href="${demoUrl(d)}" target="_blank" rel="noopener" title="${L('Voir le site', 'View site')}"><span class="material-icons">visibility</span><span class="dm-tx">${L('Site', 'Site')}</span></a>` : ''}
+                ${saved && d.erp?.contacts?.length ? `<a class="btn btn-secondary btn-sm" href="${erpUrl(d)}" target="_blank" rel="noopener" title="ERP"><span class="material-icons">dashboard</span><span class="dm-tx">ERP</span></a>` : ''}
+                <button type="button" class="icon-btn" onclick="closeDemoModal()" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button>
             </div>
         </div>
-    `;
 
-    // Sync color pickers
-    const pPicker = document.getElementById('demo-color-primary-picker');
-    const pInput = document.getElementById('demo-color-primary');
-    pPicker.oninput = (e) => pInput.value = e.target.value.toUpperCase();
-    pInput.oninput = (e) => { if (/^#([0-9A-F]{3}){1,2}$/i.test(e.target.value)) pPicker.value = e.target.value; };
+        <form id="new-demo-form" onsubmit="handleDemoSubmit(event)" style="display:contents;">
+            <input type="hidden" id="demo-id" value="${escA(d.id || '')}">
+            <div class="dm-body">
+                <nav class="dm-nav" id="dm-nav">
+                    ${NAV.map(([k, ic, lb, cnt], i) => `<a data-k="${k}" class="${i ? '' : 'on'}"><span class="material-icons">${ic}</span>${lb}${cnt ? `<i data-c="${cnt}">0</i>` : ''}</a>`).join('')}
+                </nav>
 
-    const sPicker = document.getElementById('demo-color-secondary-picker');
-    const sInput = document.getElementById('demo-color-secondary');
-    sPicker.oninput = (e) => sInput.value = e.target.value.toUpperCase();
-    sInput.oninput = (e) => { if (/^#([0-9A-F]{3}){1,2}$/i.test(e.target.value)) sPicker.value = e.target.value; };
+                <div class="dm-main" id="dm-main"><div class="dm-inner">
+                    ${existingDemo?._generated ? `<div class="dm-note"><span class="material-icons" style="color:var(--gold);">auto_awesome</span>
+                        <div><b>${L('Généré par l\'IA', 'AI generated')}${d.websiteUrl ? ` ${L('depuis', 'from')} <a href="${escA(d.websiteUrl)}" target="_blank" rel="noopener">${escA(d.websiteUrl.replace(/^https?:\/\//, ''))}</a>` : ''}</b> — ${L('relisez avant d\'enregistrer.', 'review before saving.')}
+                        ${d._notes ? `<div style="margin-top:6px; white-space:pre-line; color:var(--text-muted);">${escA(d._notes)}</div>` : ''}</div></div>` : ''}
 
-    const bgPicker = document.getElementById('demo-color-bg-picker');
-    const bgInput = document.getElementById('demo-color-bg');
-    bgPicker.oninput = (e) => bgInput.value = e.target.value.toUpperCase();
-    bgInput.oninput = (e) => { if (/^#([0-9A-F]{3}){1,2}$/i.test(e.target.value)) bgPicker.value = e.target.value; };
+                    <section class="dm-sec" id="dm-general">
+                        ${secHead('tune', L('Général', 'General'), L('Le nom affiché partout et l\'adresse publique de la démo.', 'The name shown everywhere and the public address of the demo.'))}
+                        <div class="dm-g">
+                            ${dmInput('demo-name', L('Nom de l\'entreprise *', 'Business name *'), d.clinicName || '', { ph: 'Garage Tremblay' })}
+                            <div class="dm-f">${dmLabel(L('Adresse de la démo', 'Demo address'))}
+                                <div class="dm-slug"><span>solutionsquasar.ca/d/</span><input type="text" id="demo-slug" class="form-input" placeholder="garage-tremblay" value="${escA(d.slug || '')}">
+                                <button type="button" id="dm-copy" title="${L('Copier le lien', 'Copy link')}"><span class="material-icons" style="font-size:18px;">content_copy</span></button></div>
+                            </div>
+                            ${dmInput('demo-website', L('Site web actuel', 'Current website'), d.websiteUrl || '', { type: 'url', ph: 'https://…' })}
+                            ${dmInput('demo-industry', L('Secteur d\'activité', 'Industry'), d.industry || '', { ph: L('Clinique dentaire', 'Dental clinic') })}
+                        </div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-design">
+                        ${secHead('palette', 'Design', L('Mise en page, couleurs et logo. Sur grand écran, l\'aperçu suit vos changements en direct.', 'Layout, colors and logo. On a wide screen, the preview follows your changes live.'))}
+                        <div class="dm-g">
+                            <div class="dm-f">${dmLabel(L('Design principal (recommandé)', 'Main design (recommended)'))}
+                                <select id="demo-theme" class="form-input">
+                                    <option value="full" ${d.theme === 'full' ? 'selected' : ''}>${L('Immersif : photo plein écran', 'Immersive: full-screen photo')}</option>
+                                    <option value="split" ${d.theme === 'split' ? 'selected' : ''}>${L('Éditorial : texte et photo côte à côte', 'Editorial: text beside a photo')}</option>
+                                </select>
+                            </div>
+                            <div class="dm-f">${dmLabel('Logo')}${dmImg(d.logoUrl || '', 'id="demo-logo" class="form-input"')}</div>
+                        </div>
+                        ${why ? `<div class="dm-why"><b>${L('Pourquoi ce design', 'Why this design')}</b> — ${escA(why)}</div>` : ''}
+                        ${alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : ${alt.style === 'immersive' ? L('Immersif', 'Immersive') : L('Éditorial', 'Editorial')}
+                            ${['primaryColor', 'secondaryColor', 'bgColor'].filter(k => alt[k]).map(k => `<span class="dm-dot" style="background:${escA(alt[k])}"></span>`).join('')}</div>` : ''}
+                        <div class="dm-sub">${L('Couleurs', 'Colors')}</div>
+                        <div class="dm-g3">
+                            ${dmColor('demo-color-primary', L('Principale', 'Primary'), d.primaryColor || '#B5A18C')}
+                            ${dmColor('demo-color-secondary', L('Secondaire', 'Secondary'), d.secondaryColor || '#1A1A1A')}
+                            ${dmColor('demo-color-bg', L('Fond', 'Background'), d.bgColor || '#F9F8F6')}
+                        </div>
+                        <div class="dm-sub">${L('Arrondis (px)', 'Corner radius (px)')}</div>
+                        <div class="dm-g3 dm-keep">
+                            ${dmInput('demo-radius-btn', L('Boutons', 'Buttons'), d.btnRadius ?? 0, { type: 'number' })}
+                            ${dmInput('demo-radius-card', L('Cartes', 'Cards'), d.cardRadius ?? 0, { type: 'number' })}
+                            ${dmInput('demo-radius-img', 'Images', d.imgRadius ?? 0, { type: 'number' })}
+                        </div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-content">
+                        ${secHead('article', L('Contenu', 'Content'), L('Textes de l\'accueil et de la section À propos, en anglais et en français.', 'Home and About copy, in English and French.'))}
+                        <div class="dm-g">
+                            ${dmPair(L('Titre principal', 'Headline'), 'demo-hero-headline', 'demo-hero-headline-fr', d.heroHeadline || '', d.heroHeadline_fr || '')}
+                            ${dmPair(L('Sous-titre', 'Sub-headline'), 'demo-hero-subhead', 'demo-hero-subhead-fr', d.heroSubhead || '', d.heroSubhead_fr || '', { rows: 3 })}
+                            ${dmPair(L('Bouton d\'action', 'Call to action'), 'demo-hero-cta', 'demo-hero-cta-fr', d.heroCta || '', d.heroCta_fr || '', { ph: 'Book now', phFr: 'Réserver' })}
+                            <div class="dm-f dm-span">${dmLabel(L('Image d\'accueil', 'Hero image'))}${dmImg(d.heroImage || '', 'id="demo-hero-image" class="form-input"')}</div>
+                        </div>
+                        <div class="dm-sub">${L('À propos', 'About')}</div>
+                        <div class="dm-g">
+                            ${dmPair(L('Texte', 'Text'), 'demo-about-text', 'demo-about-text-fr', d.aboutText || '', d.aboutText_fr || '', { rows: 5 })}
+                            <div class="dm-f dm-span">${dmLabel('Image')}${dmImg(d.aboutImage || '', 'id="demo-about-image" class="form-input"')}</div>
+                        </div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-services">
+                        ${secHead('list_alt', 'Services', L('Les cartes de services du site.', 'The service cards on the site.'), 'addServiceFieldRow')}
+                        <div class="dm-list" id="services-list-container">${(d.services?.length ? d.services : [{}]).map(serviceRowHtml).join('')}</div>
+                        <div class="dm-empty">${L('Aucun service.', 'No services.')}</div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-reviews">
+                        ${secHead('reviews', L('Avis clients', 'Reviews'), L('Gardez seulement de vrais avis, ou laissez vide.', 'Keep real reviews only, or leave empty.'), 'addReviewFieldRow')}
+                        <div class="dm-list" id="reviews-list-container">${(d.reviews || []).map(reviewRowHtml).join('')}</div>
+                        <div class="dm-empty">${L('Aucun avis.', 'No reviews.')}</div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-gallery">
+                        ${secHead('photo_library', L('Galerie', 'Gallery'), L('Photos affichées dans la galerie du site.', 'Photos shown in the site gallery.'), 'addGalleryFieldRow')}
+                        <div class="dm-gal" id="gallery-list-container">${(d.gallery || []).map(galleryRowHtml).join('')}</div>
+                        <div class="dm-empty">${L('Aucune photo.', 'No photos.')}</div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-contact">
+                        ${secHead('contact_page', L('Coordonnées', 'Contact'), L('Affichées dans le pied de page et la section contact.', 'Shown in the footer and the contact section.'))}
+                        <div class="dm-g">
+                            ${dmInput('demo-email', L('Courriel', 'Email'), d.email || '', { type: 'email', ph: 'info@entreprise.ca' })}
+                            ${dmInput('demo-phone', L('Téléphone', 'Phone'), d.phone || '', { ph: '514 555-0123' })}
+                            ${dmInput('demo-address', L('Adresse', 'Address'), d.address || '', { ph: L('123 rue Principale, Ville, QC', '123 Main St, City, QC'), span: true })}
+                        </div>
+                    </section>
+                </div></div>
+
+                <aside class="dm-aside">
+                    <div class="dm-aside-h">${L('Aperçu', 'Preview')}<div class="dm-tog" id="dm-tog"><button type="button" data-l="en">EN</button><button type="button" data-l="fr">FR</button></div></div>
+                    <div class="dm-pv" id="dm-pv">
+                        <div class="dm-pv-bar"><span id="pv-logo"></span><b id="pv-name"></b><span class="dm-pv-btn" id="pv-cta1"></span></div>
+                        <div class="dm-pv-hero" id="pv-hero"><div class="dm-pv-txt"><h4 id="pv-h"></h4><p id="pv-p"></p><span class="dm-pv-btn" id="pv-cta2"></span></div><div class="dm-pv-side" id="pv-side"></div></div>
+                        <div class="dm-pv-svcs" id="pv-svcs"></div>
+                    </div>
+                    <div class="dm-sw" id="pv-sw"></div>
+                    ${saved ? `<div class="dm-links">
+                        <a class="btn btn-secondary btn-sm" href="${demoUrl(d)}" target="_blank" rel="noopener"><span class="material-icons" style="font-size:16px;">open_in_new</span> ${L('Ouvrir le site de démo', 'Open the demo site')}</a>
+                        ${d.erp?.contacts?.length ? `<a class="btn btn-secondary btn-sm" href="${erpUrl(d)}" target="_blank" rel="noopener"><span class="material-icons" style="font-size:16px;">dashboard</span> ${L('Ouvrir l\'ERP de démo', 'Open the demo ERP')}</a>` : ''}
+                    </div>` : ''}
+                </aside>
+            </div>
+
+            <div class="dm-foot">
+                <div class="dm-hint"><span class="material-icons" style="font-size:16px;">link</span>${L('Le lien de la démo est copié à l\'enregistrement.', 'The demo link is copied when you save.')}</div>
+                <button type="button" class="btn btn-secondary" onclick="closeDemoModal()">${L('Annuler', 'Cancel')}</button>
+                <button type="submit" class="btn btn-primary" id="btn-save-demo" style="min-width:170px;"><span class="material-icons" style="font-size:18px;">check</span> ${existingDemo?.id ? L('Enregistrer', 'Save') : L('Créer la démo', 'Create demo')}</button>
+            </div>
+        </form>
+    </div>`;
+    document.body.style.overflow = 'hidden';
+
+    const $id = (i) => document.getElementById(i);
+    const val = (i) => ($id(i)?.value || '').trim();
+    const modal = $id('demo-modal-body');
+    const main = $id('dm-main');
+    const isHex = (v) => /^#([0-9A-F]{3}){1,2}$/i.test(v);
+
+    // Color picker <-> hex text
+    ['demo-color-primary', 'demo-color-secondary', 'demo-color-bg'].forEach(id => {
+        const pick = $id(id + '-picker'), txt = $id(id);
+        pick.addEventListener('input', () => { txt.value = pick.value.toUpperCase(); });
+        txt.addEventListener('input', () => { if (isHex(txt.value)) pick.value = txt.value; });
+    });
 
     // Demo address follows the name until edited by hand
-    const nameIn = document.getElementById('demo-name');
-    const slugIn = document.getElementById('demo-slug');
+    const nameIn = $id('demo-name'), slugIn = $id('demo-slug');
     let slugTouched = !!slugIn.value;
     slugIn.addEventListener('input', () => { slugTouched = true; });
     slugIn.addEventListener('blur', () => { slugIn.value = slugify(slugIn.value); });
     nameIn.addEventListener('input', () => { if (!slugTouched) slugIn.value = slugify(nameIn.value); });
+    $id('dm-copy').onclick = async () => {
+        const s = slugify(slugIn.value) || slugify(nameIn.value);
+        if (!s) return;
+        try { await navigator.clipboard.writeText(`${PUBLIC_SITE}/d/${s}`); window.showToast?.(L('Lien copié', 'Link copied'), 'success'); } catch (_) { }
+    };
+
+    // Image thumbnails follow their URL field
+    const setThumb = (box, url) => { if (!box) return; box.style.backgroundImage = url ? `url("${url.replace(/"/g, '%22')}")` : ''; box.classList.toggle('has', !!url); };
+    modal.addEventListener('input', (e) => {
+        const el = e.target;
+        if (el.closest('.dm-img')) setThumb(el.closest('.dm-img').querySelector('.dm-thumb'), el.value.trim());
+        if (el.classList.contains('gallery-img-input')) setThumb(el.closest('.gallery-row').querySelector('.dm-big'), el.value.trim());
+    });
+
+    // Live preview
+    let pvLang = (d.lang || demoExtras.lang) === 'fr' ? 'fr' : 'en';
+    const paint = () => {
+        const fr = pvLang === 'fr';
+        const pick = (en, frv) => (fr ? val(frv) || val(en) : val(en) || val(frv));
+        const color = (i, fb) => (isHex(val(i)) ? val(i) : fb);
+        const p = color('demo-color-primary', '#B5A18C'), s = color('demo-color-secondary', '#1A1A1A'), bg = color('demo-color-bg', '#F9F8F6');
+        const name = val('demo-name') || L('Nouvelle démo', 'New demo');
+        const logo = val('demo-logo');
+        $id('dm-name').textContent = name;
+        const lg = $id('dm-logo');
+        lg.style.background = p;
+        lg.innerHTML = logo ? `<img src="${escA(logo)}" alt="">` : escA(name.trim().charAt(0).toUpperCase());
+        const pv = $id('dm-pv');
+        if (!pv) return;
+        const hero = val('demo-hero-image');
+        pv.className = 'dm-pv' + (val('demo-theme') === 'split' ? ' split' : '');
+        pv.style.cssText = `--pv-p:${p};--pv-s:${s};--pv-bg:${bg};--pv-ink:${s};--pv-br:${Math.min(+val('demo-radius-btn') || 0, 30)}px;--pv-cr:${Math.min(+val('demo-radius-card') || 0, 20)}px;--pv-ir:${Math.min(+val('demo-radius-img') || 0, 20)}px;--pv-font:${demoExtras.headingFont ? `'${demoExtras.headingFont}',` : ''}Georgia,serif`;
+        $id('pv-logo').innerHTML = logo ? `<img src="${escA(logo)}" alt="">` : '';
+        $id('pv-name').textContent = name;
+        const cta = pick('demo-hero-cta', 'demo-hero-cta-fr') || (fr ? 'Réserver' : 'Book now');
+        $id('pv-cta1').textContent = cta; $id('pv-cta2').textContent = cta;
+        $id('pv-h').textContent = pick('demo-hero-headline', 'demo-hero-headline-fr') || name;
+        $id('pv-p').textContent = pick('demo-hero-subhead', 'demo-hero-subhead-fr');
+        const bgImg = hero ? `url("${hero.replace(/"/g, '%22')}")` : 'none';
+        $id('pv-hero').style.backgroundImage = bgImg;
+        $id('pv-side').style.backgroundImage = bgImg;
+        const svcs = [...document.querySelectorAll('.service-row')].map(r => ({
+            t: fr ? (r.querySelector('.service-title-fr-input').value || r.querySelector('.service-title-input').value) : (r.querySelector('.service-title-input').value || r.querySelector('.service-title-fr-input').value),
+            i: r.querySelector('.service-img-input').value.trim(),
+        })).filter(x => x.t.trim()).slice(0, 3);
+        $id('pv-svcs').innerHTML = svcs.map(x => `<div class="dm-pv-svc"><div style="${x.i ? `background-image:url('${escA(x.i)}')` : ''}"></div><span>${escA(x.t)}</span></div>`).join('');
+        $id('pv-svcs').style.display = svcs.length ? '' : 'none';
+        $id('pv-sw').innerHTML = [[p, L('Principale', 'Primary')], [s, L('Secondaire', 'Secondary')], [bg, L('Fond', 'Background')]].map(([c, n]) => `<span class="dm-dot" style="background:${c}"></span>${n}`).join('&nbsp;&nbsp;');
+        $id('dm-tog').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.l === pvLang));
+    };
+    let raf = 0;
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); };
+    modal.addEventListener('input', schedule);
+    modal.addEventListener('change', schedule);
+    $id('dm-tog').addEventListener('click', (e) => { const l = e.target.closest('button')?.dataset.l; if (l) { pvLang = l; paint(); } });
+    paint();
+
+    // Counters in the side menu
+    const counts = () => document.querySelectorAll('#dm-nav i[data-c]').forEach(i => { i.textContent = $id(i.dataset.c).children.length; });
+    ['services-list-container', 'reviews-list-container', 'gallery-list-container'].forEach(id => new MutationObserver(() => { counts(); schedule(); }).observe($id(id), { childList: true }));
+    counts();
+
+    // Side menu: jump to a section, highlight the one in view
+    const nav = $id('dm-nav');
+    const links = [...nav.querySelectorAll('a')];
+    const activate = (k) => links.forEach(a => {
+        const on = a.dataset.k === k;
+        a.classList.toggle('on', on);
+        if (on && nav.scrollWidth > nav.clientWidth) a.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
+    let lock = 0;
+    nav.addEventListener('click', (e) => {
+        const a = e.target.closest('a[data-k]');
+        if (!a) return;
+        const sec = $id('dm-' + a.dataset.k);
+        activate(a.dataset.k);
+        lock = Date.now() + 700;
+        main.scrollTo({ top: sec.offsetTop - main.offsetTop - 12, behavior: 'smooth' });
+    });
+    main.addEventListener('scroll', () => {
+        if (Date.now() < lock) return;
+        const top = main.getBoundingClientRect().top + 120;
+        let cur = NAV[0][0];
+        NAV.forEach(([k]) => { if ($id('dm-' + k).getBoundingClientRect().top <= top) cur = k; });
+        if (main.scrollTop + main.clientHeight >= main.scrollHeight - 4) cur = NAV[NAV.length - 1][0];
+        if (!links.find(a => a.dataset.k === cur)?.classList.contains('on')) activate(cur);
+    }, { passive: true });
+
+    if (!existingDemo?.id) setTimeout(() => nameIn.focus(), 50);
 };
 
-window.addServiceFieldRow = () => {
-    const container = document.getElementById('services-list-container');
-    const row = document.createElement('div');
-    row.className = 'service-row';
-    row.style.cssText = 'background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border); margin-bottom:10px;';
-    row.innerHTML = `
-        <div style="display:flex; gap:10px;">
-            <input type="text" class="form-input service-title-input mb-2" placeholder="Service Name (EN)" style="flex:2;">
-            <input type="text" class="form-input service-title-fr-input mb-2" placeholder="Service Name (FR)" style="flex:2;">
-            <input type="text" class="form-input service-price-input mb-2" placeholder="Price (e.g. $199)" style="flex:1;">
-        </div>
-        <textarea class="form-input service-desc-input mb-2" rows="3" placeholder="Service Detailed Description (EN)"></textarea>
-        <textarea class="form-input service-desc-fr-input mb-2" rows="3" placeholder="Service Detailed Description (FR)"></textarea>
-        <div style="display:flex; gap:10px;">
-            <input type="url" class="form-input service-img-input" placeholder="Image URL" style="flex:1;">
-            <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
-        </div>
-        <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-    `;
-    container.appendChild(row);
-    container.scrollTop = container.scrollHeight;
+const addRow = (containerId, html) => {
+    const container = document.getElementById(containerId);
+    container.insertAdjacentHTML('beforeend', html);
+    const row = container.lastElementChild;
+    row.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    row.querySelector('input, textarea')?.focus({ preventScroll: true });
 };
-
-window.addReviewFieldRow = () => {
-    const container = document.getElementById('reviews-list-container');
-    const row = document.createElement('div');
-    row.className = 'review-row';
-    row.style.cssText = 'background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border); margin-bottom:15px;';
-    row.innerHTML = `
-        <textarea class="form-input review-quote-input mb-2" rows="2" placeholder="Patient Quote (EN)"></textarea>
-        <textarea class="form-input review-quote-fr-input mb-2" rows="2" placeholder="Patient Quote (FR)"></textarea>
-        <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 80px; gap:10px;">
-            <input type="text" class="form-input review-author-input" placeholder="Author Name">
-            <input type="text" class="form-input review-role-input" placeholder="Role/Loc (EN)">
-            <input type="text" class="form-input review-role-fr-input" placeholder="Role/Loc (FR)">
-            <input type="number" class="form-input review-rating-input" placeholder="Stars" value="5" min="1" max="5">
-        </div>
-        <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-    `;
-    container.appendChild(row);
-    container.scrollTop = container.scrollHeight;
-};
-
-window.addGalleryFieldRow = () => {
-    const container = document.getElementById('gallery-list-container');
-    const row = document.createElement('div');
-    row.className = 'gallery-row';
-    row.style.cssText = 'background: rgba(0,0,0,0.2); padding:15px; border-radius:8px; position:relative; border: 1px solid var(--border); margin-bottom:10px;';
-    row.innerHTML = `
-        <div style="display:flex; gap:10px;">
-            <input type="url" class="form-input gallery-img-input" placeholder="Image URL" style="flex:1;">
-            <button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:18px;">upload</span></button>
-        </div>
-        <button type="button" class="icon-btn text-danger" onclick="this.parentElement.remove()" style="position:absolute; top:8px; right:8px;"><span class="material-icons">close</span></button>
-    `;
-    container.appendChild(row);
-    container.scrollTop = container.scrollHeight;
-};
+window.addServiceFieldRow = () => addRow('services-list-container', serviceRowHtml());
+window.addReviewFieldRow = () => addRow('reviews-list-container', reviewRowHtml());
+window.addGalleryFieldRow = () => addRow('gallery-list-container', galleryRowHtml());
 
 window.handleDemoSubmit = async (e) => {
     e.preventDefault();
@@ -733,7 +825,7 @@ window.handleDemoSubmit = async (e) => {
         const link = `${PUBLIC_SITE}/d/${slug}`;
         try { await navigator.clipboard.writeText(link); window.showToast(L(`Lien copié : ${link}`, `Link copied: ${link}`), 'success'); } catch (_) { }
 
-        document.getElementById('modal-container').innerHTML = '';
+        closeDemoModal();
         await loadDemos();
     } catch (error) {
         console.error(error);
@@ -806,6 +898,7 @@ window.triggerImageUpload = (btn) => {
             async () => {
                 const url = await getDownloadURL(uploadTask.snapshot.ref);
                 input.value = url;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
                 btn.innerHTML = '<span class="material-icons">upload</span>';
                 btn.disabled = false;
                 window.showToast("Asset uploaded!", "success");
