@@ -163,14 +163,30 @@ async function crawl(startUrl) {
 // ---------- AI ----------
 
 const S = { type: 'string' };
-const SCHEMA = {
+const DESIGN = {
     type: 'object', additionalProperties: false,
-    required: ['clinicName', 'industry', 'websiteUrl', 'theme', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    required: ['style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'why', 'why_fr'],
     properties: {
-        clinicName: S, industry: S, websiteUrl: S,
-        theme: { type: 'string', enum: ['full', 'split'] },
+        style: { type: 'string', enum: ['editorial', 'immersive'] },
+        headingFont: { type: 'string', enum: ['serif', 'sans'] },
         primaryColor: S, secondaryColor: S, bgColor: S,
         btnRadius: { type: 'integer' }, cardRadius: { type: 'integer' }, imgRadius: { type: 'integer' },
+        why: S, why_fr: S
+    }
+};
+const COPY_KEYS = ['svcEyebrow', 'svcTitle', 'svcSub', 'aboutEyebrow', 'aboutTitle', 'galEyebrow', 'galTitle', 'revEyebrow', 'revTitle', 'ctaTitle', 'ctaText', 'ctEyebrow', 'ctTitle', 'ctSub', 'formTitle', 'formSub'];
+const COPY = {
+    type: 'object', additionalProperties: false,
+    required: [...COPY_KEYS.flatMap(k => [k, k + '_fr']), 'highlights', 'highlights_fr'],
+    properties: { ...Object.fromEntries(COPY_KEYS.flatMap(k => [[k, S], [k + '_fr', S]])), highlights: { type: 'array', items: S }, highlights_fr: { type: 'array', items: S } }
+};
+const SCHEMA = {
+    type: 'object', additionalProperties: false,
+    required: ['clinicName', 'industry', 'websiteUrl', 'designs', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    properties: {
+        clinicName: S, industry: S, websiteUrl: S,
+        designs: { type: 'array', items: DESIGN },
+        copy: COPY,
         email: S, phone: S, address: S, logoUrl: S,
         heroHeadline: S, heroHeadline_fr: S, heroSubhead: S, heroSubhead_fr: S, heroCta: S, heroCta_fr: S,
         heroImage: S, aboutImage: S, aboutText: S, aboutText_fr: S,
@@ -189,8 +205,11 @@ Rules:
 - Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). Headline ≤ 9 words, sub-headline 1–2 sentences, CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
 - Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
 - Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
-- Colors: derive the brand palette from the site colors/logo (hex #RRGGBB). primaryColor = main brand accent, secondaryColor = dark text/contrast color, bgColor = light background that suits the brand. Radii 0–24 matching the brand feel (classic/luxury → small, friendly/modern → larger).
-- theme: "split" for professional services / clinics, "full" for visual businesses (restaurants, renovation, landscaping…).
+- designs: EXACTLY 2 design proposals, the one you recommend FIRST. One must use style "editorial" (split hero: text beside a framed photo, refined) and the other "immersive" (full-screen photo hero, bold and cinematic). Recommend "immersive" when the business has strong photos and sells something visual (food, renovation, landscaping, real estate, events…), "editorial" for professional or care services (clinics, lawyers, accountants, consultants…) or when photos are weak/absent.
+  Each design has its own palette (hex #RRGGBB) built from the brand colors/logo: design 1 faithful to the current brand, design 2 a bolder or more refined variation that still feels like the same business. primaryColor = accent (buttons, highlights), secondaryColor = a deep, very dark brand-tinted color (footer, dark sections), bgColor = a light, slightly warm or cool page background (never pure white, never dark). Make the palettes elegant and high-contrast; avoid muddy or neon colors.
+  headingFont: "serif" (elegant, premium, traditional) or "sans" (modern, strong, technical). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 24 means pill buttons.
+  why / why_fr: one short sentence for the business owner explaining the design choice.
+- copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
 - industry: one or two words in French (ex. "clinique dentaire", "paysagement").
 - notes: in French, 1–3 short lines for the Quasar team: what was missing or uncertain and should be checked.`;
 
@@ -217,17 +236,32 @@ async function uniqueSlug(name) {
     return `${base}-${Date.now().toString(36)}`;
 }
 
+function designFields(x, color, radius, t) {
+    const style = x.style === 'immersive' ? 'immersive' : 'editorial';
+    return {
+        style, theme: style === 'immersive' ? 'full' : 'split',
+        headingFont: x.headingFont === 'sans' ? 'sans' : 'serif',
+        primaryColor: color(x.primaryColor, '#B5A18C'), secondaryColor: color(x.secondaryColor, '#1A1A1A'), bgColor: color(x.bgColor, '#F9F8F6'),
+        btnRadius: radius(x.btnRadius), cardRadius: radius(x.cardRadius), imgRadius: radius(x.imgRadius),
+        designWhy: t(x.why, 300), designWhy_fr: t(x.why_fr, 300)
+    };
+}
+
 function clean(d, site) {
     const allowed = new Set(site ? [site.ogImage, ...site.logos, ...site.icons, ...site.images.map(i => i.src)].filter(Boolean) : []);
     const img = (u) => (u && allowed.has(u) ? u : '');
     const color = (c, fb) => (HEX.test(c || '') ? c.toUpperCase() : fb);
     const radius = (n) => Math.max(0, Math.min(40, Math.round(Number(n) || 0)));
     const t = (v, max = 1500) => str(v, max);
+    const ds = Array.isArray(d.designs) ? d.designs : [];
+    const d1 = ds[0] || { style: 'editorial' };
+    let d2 = ds[1] || { ...d1 };
+    if (d2.style === d1.style) d2 = { ...d2, style: d1.style === 'immersive' ? 'editorial' : 'immersive' };
     return {
         clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), websiteUrl: site?.url || t(d.websiteUrl, 300),
-        theme: d.theme === 'full' ? 'full' : 'split',
-        primaryColor: color(d.primaryColor, '#B5A18C'), secondaryColor: color(d.secondaryColor, '#1A1A1A'), bgColor: color(d.bgColor, '#F9F8F6'),
-        btnRadius: radius(d.btnRadius), cardRadius: radius(d.cardRadius), imgRadius: radius(d.imgRadius),
+        ...designFields(d1, color, radius, t),
+        altDesign: designFields(d2, color, radius, t),
+        copy: Object.fromEntries([...COPY_KEYS.flatMap(k => [[k, t(d.copy?.[k], 300)], [k + '_fr', t(d.copy?.[k + '_fr'], 300)]]), ['highlights', (d.copy?.highlights || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)], ['highlights_fr', (d.copy?.highlights_fr || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)]]),
         email: t(d.email, 120), phone: t(d.phone, 40), address: t(d.address, 200), logoUrl: img(d.logoUrl),
         heroHeadline: t(d.heroHeadline, 140), heroHeadline_fr: t(d.heroHeadline_fr, 140),
         heroSubhead: t(d.heroSubhead, 400), heroSubhead_fr: t(d.heroSubhead_fr, 400),

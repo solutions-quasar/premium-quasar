@@ -235,7 +235,11 @@ async function loadDemos() {
     }
 }
 
+// AI-made fields the form does not show (section titles, 2nd design…): kept as-is on save
+let demoExtras = {};
 window.openDemoModal = (existingDemo = null) => {
+    demoExtras = {};
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     let host = document.getElementById('modal-container');
     if (!host) {
         host = document.createElement('div');
@@ -291,10 +295,10 @@ window.openDemoModal = (existingDemo = null) => {
                                     <input type="hidden" id="demo-industry" value="${escA(existingDemo?.industry || '')}">
                                 </div>
                                 <div class="form-group mb-0">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">Template Theme *</label>
+                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${L('Design 1 (recommandé)', 'Design 1 (recommended)')} *</label>
                                     <select id="demo-theme" class="form-input" style="background: var(--bg-dark); border: 1px solid var(--border); color: var(--text-main);">
-                                        <option value="full" ${existingDemo?.theme === 'full' ? 'selected' : ''}>Theme 1: Full-width Hero</option>
-                                        <option value="split" ${existingDemo?.theme === 'split' ? 'selected' : ''}>Theme 2: 50/50 Split Hero</option>
+                                        <option value="full" ${existingDemo?.theme === 'full' ? 'selected' : ''}>${L('Immersif : photo plein écran', 'Immersive: full-screen photo')}</option>
+                                        <option value="split" ${existingDemo?.theme === 'split' ? 'selected' : ''}>${L('Éditorial : texte et photo côte à côte', 'Editorial: text beside a photo')}</option>
                                     </select>
                                 </div>
                             </div>
@@ -649,7 +653,10 @@ window.handleDemoSubmit = async (e) => {
             while (await taken(`${base}-${n}`)) n++;
             slug = `${base}-${n}`;
         }
+        const theme = document.getElementById('demo-theme').value;
         const demoData = {
+            ...demoExtras,
+            style: theme === 'full' ? 'immersive' : 'editorial',
             slug,
             websiteUrl: document.getElementById('demo-website').value,
             industry: document.getElementById('demo-industry').value,
