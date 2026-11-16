@@ -102,7 +102,8 @@ const OVERLAY_CSS = `
 #qv-facts{position:fixed;left:48px;bottom:124px;z-index:2147483646;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
 #qv-facts div{background:#fff;color:#111;font:600 30px/1.2 'Inter',system-ui,sans-serif;padding:20px 28px;border-radius:18px;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);display:flex;gap:14px;align-items:center;opacity:0;transform:translateX(-30px);transition:all .7s cubic-bezier(.2,.7,.2,1)}
 #qv-facts div.on{opacity:1;transform:none}
-#qv-facts i{width:14px;height:14px;border-radius:50%;background:#f59e0b;flex-shrink:0}
+#qv-facts i{width:14px;height:14px;border-radius:50%;background:#f59e0b;flex-shrink:0;align-self:flex-start;margin-top:10px}
+#qv-facts span{display:flex;flex-direction:column;gap:6px}#qv-facts small{font:500 22px/1.25 'Inter',system-ui,sans-serif;color:#b45309}
 .qv{transform:translate(-50%,-50%) scale(1.5)!important;animation:none!important}
 [class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner{display:none!important}`;
 async function prepare(page) {
@@ -138,9 +139,40 @@ function brandOf(d) {
     const hex = (c, fb) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : fb);
     return { accent: hex(d.secondaryColor && /^#[0-3]/i.test(d.secondaryColor) ? d.secondaryColor : d.primaryColor, '#1f4f5c'), deco: hex(d.primaryColor, '#c8b568'), logo: /^https?:/.test(d.logoUrl || '') ? d.logoUrl : '' };
 }
+const QUASAR = { bg: '#0B0D10', card: '#15171C', gold: '#DFA53A', goldLight: '#F0C468', text: '#F0F2F5', muted: '#A0A5B0', logo: `${PUBLIC_SITE}/logo.png` };
+function quasarCard(body) {
+    const q = QUASAR;
+    return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <style>*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:${q.text};background:${q.bg};-webkit-font-smoothing:antialiased}
+    .bg{position:absolute;inset:0;background:radial-gradient(50% 60% at 88% 8%,rgba(223,165,58,.20),transparent 62%),radial-gradient(45% 55% at 0% 100%,rgba(223,165,58,.10),transparent 60%)}
+    .bg::after{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);background-size:80px 80px;mask-image:radial-gradient(70% 70% at 50% 40%,#000,transparent)}
+    .star{position:absolute;right:-140px;top:50%;width:760px;height:760px;margin-top:-380px;background:url('${q.logo}') center/contain no-repeat;mix-blend-mode:lighten;opacity:.16;animation:spin 90s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .brand{position:absolute;left:160px;top:84px;display:flex;align-items:center;gap:18px;font-size:26px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:${q.text}}
+    .brand i{width:58px;height:58px;background:url('${q.logo}') center/contain no-repeat;mix-blend-mode:lighten}
+    .wrap{position:relative;height:100%;padding:150px 160px 120px;display:flex;flex-direction:column;justify-content:center}
+    .in{opacity:0;transform:translateY(24px);animation:in .9s cubic-bezier(.2,.7,.2,1) forwards}
+    @keyframes in{to{opacity:1;transform:none}}
+    .eyebrow{font-size:28px;font-weight:600;color:${q.gold};display:flex;align-items:center;gap:14px;letter-spacing:.02em}.eyebrow::before{content:'';width:34px;height:2px;background:${q.gold}}
+    h1{font-size:104px;line-height:1;letter-spacing:-.045em;font-weight:600;margin-top:30px;max-width:1350px;color:#fff}
+    h1 em{font-style:normal;background:linear-gradient(90deg,${q.gold},${q.goldLight});-webkit-background-clip:text;background-clip:text;color:transparent}
+    p.sub{font-size:34px;color:${q.muted};margin-top:32px;max-width:1200px}
+    .for{display:inline-flex;align-items:center;gap:22px;margin-bottom:44px}
+    .for .chip{background:#fff;border-radius:20px;padding:14px 22px;display:flex;align-items:center}
+    .for .chip img{height:76px;max-width:300px;object-fit:contain}
+    .foot{position:absolute;left:160px;right:160px;bottom:72px;display:flex;justify-content:space-between;font-size:24px;color:${q.muted}}
+    .btn{display:inline-flex;align-items:center;gap:16px;background:linear-gradient(135deg,${q.gold},${q.goldLight});color:#0B0D10;font-size:38px;font-weight:700;padding:30px 52px;border-radius:999px;margin-top:56px;box-shadow:0 24px 60px -20px rgba(223,165,58,.6)}
+    .url{font-size:30px;color:${q.muted};margin-top:34px}.url b{color:${q.text};font-weight:500}
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;margin-top:52px}
+    .tile{background:${q.card};border:1px solid rgba(255,255,255,.08);border-radius:26px;padding:34px 30px;display:flex;flex-direction:column;gap:12px}
+    .tile .mi{font-family:'Material Icons Round';font-size:42px;line-height:1;color:${q.gold};width:74px;height:74px;border-radius:20px;background:rgba(223,165,58,.12);border:1px solid rgba(223,165,58,.3);display:grid;place-items:center;margin-bottom:10px}
+    .tile b{font-size:31px;letter-spacing:-.02em;line-height:1.15;color:#fff}.tile small{font-size:23px;color:${q.muted};line-height:1.35}</style></head>
+    <body><div class="bg"></div><div class="star"></div><div class="brand in"><i></i>Solutions Quasar</div><div class="wrap">${body}</div></body></html>`;
+}
+
 function cardHtml(d, body) {
     const b = brandOf(d);
-    return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+    return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
     <style>*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:#0b1114;background:#fff;-webkit-font-smoothing:antialiased}
     .bg{position:absolute;inset:0;background:radial-gradient(60% 70% at 85% 10%,${b.deco}33,transparent 60%),radial-gradient(60% 70% at 10% 100%,${b.accent}26,transparent 60%)}
     .wrap{position:relative;height:100%;padding:120px 160px;display:flex;flex-direction:column;justify-content:center}
@@ -157,37 +189,55 @@ function cardHtml(d, body) {
     td.topic{font-weight:600;width:24%}td.today{color:#7a8285;width:36%}td.q{font-weight:600;color:${b.accent}}
     tr.in td.q::before{content:'✓  ';color:${b.accent}}
     .btn{display:inline-flex;align-items:center;gap:16px;background:${b.accent};color:#fff;font-size:38px;font-weight:600;padding:30px 52px;border-radius:999px;margin-top:56px}
-    .url{font-size:30px;color:#5b6366;margin-top:34px}</style></head><body><div class="bg"></div><div class="wrap">${body}</div></body></html>`;
+    .url{font-size:30px;color:#5b6366;margin-top:34px}
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:56px}
+    .tile{background:#fff;border:1px solid #e9ecec;border-radius:28px;padding:36px 32px;box-shadow:0 24px 50px -30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:12px}
+    .tile .mi{font-family:'Material Icons Round';font-size:44px;line-height:1;color:${b.accent};width:76px;height:76px;border-radius:22px;background:${b.accent}14;display:grid;place-items:center;margin-bottom:10px}
+    .tile b{font-size:32px;letter-spacing:-.02em;line-height:1.15}.tile small{font-size:23px;color:#5b6366;line-height:1.35}</style></head><body><div class="bg"></div><div class="wrap">${body}</div></body></html>`;
 }
 
 // ---------- scenes ----------
 function scenePlan(d, script, presence) {
     const demoUrl = `${PUBLIC_SITE}/d/${d.slug}`;
     const b = brandOf(d);
-    const intro = cardHtml(d, `${b.logo ? `<img class="logo in" src="${esc(b.logo)}" style="animation-delay:.1s">` : ''}
+    const intro = quasarCard(`${b.logo ? `<div class="for in" style="animation-delay:.1s"><span class="chip"><img src="${esc(b.logo)}"></span></div>` : ''}
         <div class="eyebrow in" style="animation-delay:.3s">Prepared for ${esc(d.clinicName)}</div>
         <h1 class="in" style="animation-delay:.5s">${esc(script.title || `A new online presence for ${d.clinicName}`)}</h1>
-        <p class="sub in" style="animation-delay:.8s">A 90-second walkthrough of your website and business software demo</p>
-        <div class="foot in" style="animation-delay:1.1s"><span>Solutions Quasar</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`);
+        <p class="sub in" style="animation-delay:.8s">A short walkthrough of your new website and business software</p>
+        <div class="foot in" style="animation-delay:1.1s"><span>Custom digital systems, built for you</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`);
     const compare = cardHtml(d, `<div class="eyebrow in">Today vs. with Quasar</div>
         <table><tr class="in" style="animation-delay:.2s"><th></th><th>Today</th><th>With Quasar</th></tr>
         ${(script.compare || []).map((r, i) => `<tr class="in" style="animation-delay:${0.6 + i * 0.7}s"><td class="topic">${esc(r.topic)}</td><td class="today">${esc(r.today)}</td><td class="q">${esc(r.withQuasar)}</td></tr>`).join('')}</table>`);
-    const cta = cardHtml(d, `<div class="eyebrow in">Next step</div>
-        <h1 class="in" style="animation-delay:.3s">Let's walk through it together.</h1>
+    // Benefits: only what Quasar delivers; anything else is offered as "built for you"
+    const tiles = [
+        ['call', 'No more missed calls', `${esc(d.erp?.agentName || 'Your AI receptionist')} answers 24/7, phone and chat`],
+        ['trending_up', 'Stop losing business', 'Every request captured and followed up'],
+        ['hub', 'Everything in one place', 'Contacts, calendar, messages and calls'],
+        ['devices', 'On every device', 'Desktop, tablet and phone'],
+        ['lock', 'Your data, secured', 'Private, protected, backed up'],
+        ['key', 'You own it', 'Your system, not a rental'],
+        ['tune', 'Built 100% for you', 'Exactly what you need, nothing extra'],
+        ['translate', 'Bilingual', 'Answers in English and French']
+    ];
+    const benefits = quasarCard(`<div class="eyebrow in">What changes for you</div>
+        <div class="tiles">${tiles.map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.4 + i * 0.55}s"><span class="mi">${ic}</span><b>${t}</b><small>${s}</small></div>`).join('')}</div>`);
+    const cta = quasarCard(`<div class="eyebrow in">Next step</div>
+        <h1 class="in" style="animation-delay:.3s">Let's build <em>your</em> system, together.</h1>
         <div class="in" style="animation-delay:.8s"><span class="btn">Book a 15-minute call →</span></div>
-        <p class="url in" style="animation-delay:1.2s">Explore your demo anytime: ${esc(demoUrl.replace(/^https?:\/\//, ''))}</p>
-        <div class="foot in" style="animation-delay:1.5s"><span>Solutions Quasar · solutionsquasar.ca</span><span></span></div>`);
+        <p class="url in" style="animation-delay:1.2s">Your demo: <b>${esc(demoUrl.replace(/^https?:\/\//, ''))}</b></p>
+        <div class="foot in" style="animation-delay:1.5s"><span>solutionsquasar.ca</span><span>100% custom · You own it</span></div>`);
 
     return {
         intro: { html: intro },
         compare: { html: compare },
         cta: { html: cta },
+        benefits: { html: benefits },
         today: presence?.website?.reachable ? {
             url: presence.website.url,
             async act(page, ms) {
                 await label(page, 'Your website today');
                 const facts = script.todayFacts || [];
-                await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; box.innerHTML = f.map(x => `<div><i></i>${x.replace(/[<>&]/g, '')}</div>`).join(''); document.body.append(box); }, facts).catch(() => { });
+                await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; const c = (t) => String(t || '').replace(/[<>&]/g, ''); box.innerHTML = f.map(x => (typeof x === 'string' ? `<div><i></i>${c(x)}</div>` : `<div><i></i><span>${c(x.fact)}${x.impact ? `<small>${c(x.impact)}</small>` : ''}</span></div>`)).join(''); document.body.append(box); }, facts).catch(() => { });
                 const max = await page.evaluate(() => Math.max(0, Math.min(document.body.scrollHeight - innerHeight, innerHeight * 2.2))).catch(() => 0);
                 scrollTo(page, max, ms * 0.85);
                 for (let i = 0; i < facts.length; i++) {
@@ -195,7 +245,7 @@ function scenePlan(d, script, presence) {
                     await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
                 }
             }
-        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(esc).join('<br>')}</h1>`) },
+        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`) },
         site: {
             url: `${demoUrl}?lang=en`,
             async act(page, ms) {
