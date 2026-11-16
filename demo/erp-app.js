@@ -3,7 +3,7 @@
 // Changes made by the visitor stay in their browser (localStorage) and can be reset.
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=2';
-import { mountVoice, loadCalls } from '/demo/voice-call.js?v=3';
+import { mountVoice, loadCalls } from '/demo/voice-call.js?v=4';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);

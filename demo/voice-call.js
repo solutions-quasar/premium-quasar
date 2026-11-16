@@ -204,9 +204,18 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', onChang
             else if (j.type === 'response.output_audio_transcript.delta') said += j.delta || '';
             else if (j.type === 'response.done') { if (said.trim()) addLine('assistant', said.trim()); said = ''; setWho(T.listening); }
             else if (j.type === 'conversation.item.input_audio_transcription.completed' && j.transcript) addLine('user', j.transcript);
+            // The agent ended the call (hangup tool after its goodbye): let the last words play out
+            else if ((j.type === 'response.tool_call.completed' && j.tool_call?.name === 'hangup') || j.error?.code === 'conversation_ended') setTimeout(() => hangup(), 700);
         };
         dc.onclose = () => hangup();
-        pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) hangup(); };
+        // Telnyx ends the call (agent hung up, time limit): the connection drops
+        let drop = null;
+        pc.onconnectionstatechange = () => {
+            const s = pc.connectionState;
+            if (['failed', 'closed'].includes(s)) hangup();
+            else if (s === 'disconnected') { clearTimeout(drop); drop = setTimeout(() => { if (pc.connectionState !== 'connected') hangup(); }, 1500); }
+        };
+        pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'closed') hangup(); };
 
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
