@@ -343,6 +343,29 @@ function mountDemos(app, { verifyToken }) {
         }
     });
 
+    // Voice agent (Vapi web call): 5 calls per demo for its whole life, 2 min each — see voice.js
+    const voiceIpHits = new Map();
+    const voiceIpOk = (req) => {
+        const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+        const now = Date.now(); const hits = (voiceIpHits.get(ip) || []).filter(x => now - x < 3600e3);
+        if (hits.length >= 10) return false; hits.push(now); voiceIpHits.set(ip, hits); if (voiceIpHits.size > 5000) voiceIpHits.clear(); return true;
+    };
+    const voiceErr = (res, e) => {
+        if (e.status === 429) return res.status(429).json({ success: false, error: e.message === 'exhausted' ? 'exhausted' : 'rate_limit' });
+        console.error('[Demo voice]', e.message);
+        res.status(e.status === 404 ? 404 : 400).json({ success: false, error: e.status === 404 ? 'not_found' : 'error' });
+    };
+    router.post('/:id/voice/start', async (req, res) => {
+        if (!voiceIpOk(req)) return res.status(429).json({ success: false, error: 'rate_limit' });
+        try { res.json({ success: true, ...(await require('./voice').startCall(req.params.id)) }); } catch (e) { voiceErr(res, e); }
+    });
+    router.post('/:id/voice/summary', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./voice').summarizeCall(req.params.id, req.body || {})) }); } catch (e) { voiceErr(res, e); }
+    });
+    router.delete('/:id/voice', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./voice').deleteVoice(req.params.id)) }); } catch (e) { voiceErr(res, e); }
+    });
+
     app.use('/api/demos', router);
     console.log('[Demos] Routes mounted on /api/demos');
 }

@@ -55,17 +55,20 @@ export function freeSlots(demo, lang) {
 }
 
 // Booking → sandbox ERP (contact + calendar event), read by erp-app.js
-function saveBooking(demo, b) {
+export function saveBooking(demo, b, linkChat = true) {
     const store = read(erpKey(demo.id), {});
     store.contacts ||= []; store.events ||= [];
     const id = `n${Date.now()}`;
     store.contacts.push({ id, name: b.name, company: '', email: b.email || '', phone: b.phone, city: '', source: 'website', stage: '', value: 0, service: b.service || '', tags: ['AI'], notes: '', createdAt: new Date().toISOString(), owner: 0, live: true });
     store.events.push({ id: `ne${Date.now()}`, title: `${b.service || 'Appointment'} – ${b.name}`, contactId: id, start: new Date(b.slot).toISOString(), duration: 60, type: 'appointment', owner: 0, ai: true });
     write(erpKey(demo.id), store);
-    const chat = loadChat(demo.id);
-    chat.contactId = id; chat.name = b.name;
-    chat.bookings = [...(chat.bookings || []), b];
-    write(chatKey(demo.id), chat);
+    if (linkChat) {
+        const chat = loadChat(demo.id);
+        chat.contactId = id; chat.name = b.name;
+        chat.bookings = [...(chat.bookings || []), b];
+        write(chatKey(demo.id), chat);
+    }
+    return id;
 }
 
 let styled = false;

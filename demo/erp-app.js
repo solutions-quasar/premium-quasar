@@ -2,7 +2,8 @@
 // URLs: /d/<slug>/erp   or   /demo/erp.html?id=<id>     (+ ?lang=fr|en, ?design=2)
 // Changes made by the visitor stay in their browser (localStorage) and can be reset.
 import { db } from '../erp/js/firebase-config.js';
-import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=1';
+import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=2';
+import { mountVoice, loadCalls } from '/demo/voice-call.js?v=1';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -30,7 +31,7 @@ const TXT = {
         ago: { now: 'à l\'instant', m: 'min', h: 'h', d: 'j' }, days: ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'],
         sources: { website: 'Site web', facebook: 'Facebook', instagram: 'Instagram', whatsapp: 'WhatsApp', google: 'Google', referral: 'Référence', phone: 'Téléphone', 'walk-in': 'En personne' },
         types: { appointment: 'Rendez-vous', call: 'Appel', visit: 'Visite', meeting: 'Rencontre', task: 'Tâche' },
-        testAgent: 'Tester l\'agent', visitor: 'Visiteur du site (vous)', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.', noEvents: 'Rien de prévu.'
+        callAgent: 'Appeler l\'agent', caller: 'Appelant (vous)', callLog: (m, s) => `Appel de ${m}:${String(s).padStart(2, '0')} avec l'agent IA`, testAgent: 'Tester l\'agent', visitor: 'Visiteur du site (vous)', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.', noEvents: 'Rien de prévu.'
     },
     en: {
         dashboard: 'Dashboard', crm: 'CRM', calendar: 'Calendar', inbox: 'Messages', more: 'More', menu: 'Menu',
@@ -47,7 +48,7 @@ const TXT = {
         ago: { now: 'just now', m: 'min', h: 'h', d: 'd' }, days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
         sources: { website: 'Website', facebook: 'Facebook', instagram: 'Instagram', whatsapp: 'WhatsApp', google: 'Google', referral: 'Referral', phone: 'Phone', 'walk-in': 'Walk-in' },
         types: { appointment: 'Appointment', call: 'Call', visit: 'Visit', meeting: 'Meeting', task: 'Task' },
-        testAgent: 'Test the agent', visitor: 'Website visitor (you)', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.', noEvents: 'Nothing planned.'
+        callAgent: 'Call the agent', caller: 'Caller (you)', callLog: (m, s) => `${m}:${String(s).padStart(2, '0')} call with the AI agent`, testAgent: 'Test the agent', visitor: 'Website visitor (you)', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.', noEvents: 'Nothing planned.'
     }
 };
 let T = TXT.en;
@@ -55,7 +56,8 @@ let T = TXT.en;
 const CH = {
     messenger: { icon: 'chat', color: '#0084FF', name: 'Messenger' }, instagram: { icon: 'photo_camera', color: '#E1306C', name: 'Instagram' },
     whatsapp: { icon: 'call', color: '#25D366', name: 'WhatsApp' }, email: { icon: 'mail', color: '#6B7280', name: 'Email' },
-    sms: { icon: 'sms', color: '#7C3AED', name: 'SMS' }, webchat: { icon: 'language', color: '#0EA5E9', name: 'Web' }
+    sms: { icon: 'sms', color: '#7C3AED', name: 'SMS' }, webchat: { icon: 'language', color: '#0EA5E9', name: 'Web' },
+    phone: { icon: 'phone_in_talk', color: '#16A34A', name: 'Phone · AI' }
 };
 const TYPE_COLOR = { appointment: '#2563eb', call: '#7c3aed', visit: '#059669', meeting: '#d97706', task: '#64748b' };
 const AV_COLORS = ['#2563eb', '#7c3aed', '#db2777', '#059669', '#d97706', '#0891b2', '#4f46e5', '#be123c'];
@@ -84,8 +86,9 @@ function applyBrand(design) {
 }
 
 // ---------- state ----------
-let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {}, LIVE = {}, AGENT = null;
+let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {}, LIVE = {}, AGENT = null, VOICE = null;
 let DATA = { contacts: [], events: [], convs: [] };
+let CALLS = [];
 let VIEW = 'dashboard', CRM_MODE = 'board', WEEK_OFFSET = 0, OPEN_CONV = null, SEARCH = '';
 
 const loadLocal = () => { try { LOCAL = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (_) { LOCAL = {}; } LOCAL.stages ||= {}; LOCAL.contacts ||= []; LOCAL.events ||= []; LOCAL.sent ||= {}; LOCAL.read ||= {}; };
@@ -136,6 +139,8 @@ function buildData(webLeads) {
     const live = loadChat(DEMO.id);
     if (live.messages?.length && !contacts.some(c => c.id === live.contactId)) contacts.unshift({ id: 'live', name: T.visitor, company: '', email: '', phone: '', city: '', source: 'website', stage: CFG.stages[0].key, value: 0, service: '', tags: ['AI'], notes: '', createdAt: new Date(live.messages[0].at), owner: 0, live: true });
     LIVE = live;
+    CALLS = loadCalls(DEMO.id);
+    CALLS.forEach((c, i) => { if (!c.contactId || !contacts.some(x => x.id === c.contactId)) contacts.unshift({ id: `call${i}`, name: c.name || T.caller, company: '', email: '', phone: c.phone || '', city: '', source: 'phone', stage: CFG.stages[0].key, value: 0, service: c.booking?.service || '', tags: ['AI'], notes: c.summary || '', createdAt: new Date(c.at), owner: 0, live: true }); });
 
     const events = CFG.events.map((e, i) => {
         const [h, m] = e.start.split(':').map(Number);
@@ -144,6 +149,12 @@ function buildData(webLeads) {
     }).concat(LOCAL.events.map(e => ({ ...e, start: new Date(e.start), end: new Date(new Date(e.start).getTime() + e.duration * 60000) })));
 
     const convs = CFG.conversations.map((c, i) => ({ id: `v${i}`, contactId: `c${c.contact}`, channel: c.channel, unread: c.unread && !LOCAL.read[`v${i}`], messages: c.messages.map(m => ({ ...m, at: new Date(now - m.minutesAgo * 60000) })) }));
+    CALLS.forEach((c, i) => {
+        const at = new Date(c.at).getTime();
+        const msgs = (c.transcript || []).map((m, k) => ({ from: m.role === 'user' ? 'client' : 'ai', text: m.text, at: new Date(at + k * 4000) }));
+        msgs.unshift({ from: 'ai', text: `📞 ${T.callLog(Math.floor(c.duration / 60), c.duration % 60)}${c.summary ? ` — ${c.summary}` : ''}`, at: new Date(at) });
+        convs.unshift({ id: `vcall${i}`, contactId: c.contactId && contacts.some(x => x.id === c.contactId) ? c.contactId : `call${i}`, channel: 'phone', unread: !LOCAL.read[`vcall${i}`], messages: msgs });
+    });
     if (LIVE.messages?.length) {
         const msgs = LIVE.messages.map(m => ({ from: m.from === 'client' ? 'client' : 'ai', text: m.text, at: new Date(m.at) }));
         convs.unshift({ id: 'vlive', live: true, contactId: LIVE.contactId || 'live', channel: 'webchat', unread: LOCAL.read.vlive !== msgs.length, messages: msgs });
@@ -204,6 +215,7 @@ function setLang(l) {
 function moreSheet() {
     const s = overlay(`<div class="modal"><h3>${esc(DEMO.clinicName)}</h3>
         <button class="agent-pill" data-agent style="background:var(--side);color:#fff;border:0;cursor:pointer;font:inherit;text-align:left"><span class="pulse"></span><span><b>${esc(T.agentTitle(CFG.agentName))}</b> · ${esc(T.testAgent)}</span></button>
+        <button class="btn" data-voice>${mi('mic')} ${esc(T.callAgent)}</button>
         <div class="row"><button class="btn" data-l="fr" style="flex:1">Français</button><button class="btn" data-l="en" style="flex:1">English</button></div>
         <a class="btn" href="${siteUrl()}">${mi('language')} ${esc(T.back)}</a>
         <button class="btn" data-reset>${mi('restart_alt')} ${esc(T.reset)}</button>
@@ -211,6 +223,7 @@ function moreSheet() {
     $$('[data-l]', s).forEach(b => b.onclick = () => { s.close(); setLang(b.dataset.l); });
     $('[data-reset]', s).onclick = () => { s.close(); $('#reset').click(); };
     $('[data-agent]', s).onclick = () => { s.close(); AGENT?.open(); };
+    $('[data-voice]', s).onclick = () => { s.close(); VOICE?.open(); };
 }
 
 function go(view) {
@@ -286,7 +299,7 @@ function dashboard(v) {
         </div>
         <div>
             <div class="card agent-card"><h3><span class="pulse"></span>${esc(T.agentTitle(CFG.agentName))}</h3><div style="opacity:.65;font-size:.82rem;margin-top:4px;position:relative;z-index:1">${esc(T.agentOn)}</div>
-                <button class="btn" data-agent style="position:relative;z-index:1;margin-top:14px;background:var(--primary);color:var(--on-primary);border:0">${mi('chat')} ${esc(T.testAgent)}</button>
+                <div class="row" style="position:relative;z-index:1;margin-top:14px;flex-wrap:wrap"><button class="btn" data-agent style="background:var(--primary);color:var(--on-primary);border:0">${mi('chat')} ${esc(T.testAgent)}</button><button class="btn" data-voice style="background:rgba(255,255,255,.12);color:#fff;border:0">${mi('mic')} ${esc(T.callAgent)}</button></div>
                 <div class="agent-stats"><div><b>${aiMsgs}</b><small>${esc(T.agentReplies)}</small></div><div><b>${aiBooked}</b><small>${esc(T.agentBooked)}</small></div><div><b>&lt; 5 s</b><small>${esc(T.agentTime)}</small></div></div></div>
             <div class="card"><div class="card-h"><h3>${esc(T.upcoming(term('appointments')))}</h3><button class="link" data-go="calendar">${esc(T.seeAll)}</button></div>
                 <div class="card-b">${upcoming.map(eventRow).join('') || `<div class="empty">${esc(T.noEvents)}</div>`}</div></div>
@@ -294,6 +307,7 @@ function dashboard(v) {
     </div>`;
     $$('[data-go]', v).forEach(b => b.onclick = () => go(b.dataset.go));
     $$('[data-agent]', v).forEach(b => b.onclick = () => AGENT?.open());
+    $$('[data-voice]', v).forEach(b => b.onclick = () => VOICE?.open());
     $$('[data-conv]', v).forEach(b => b.onclick = () => { OPEN_CONV = b.dataset.conv; go('inbox'); });
     $$('[data-event]', v).forEach(b => b.onclick = () => eventDetail(b.dataset.event));
 }
@@ -538,6 +552,7 @@ async function load() {
     shell();
     const refresh = () => { loadLocal(); buildData(WEB); const n = unread(); $$('[data-unread]').forEach(b => { b.textContent = n; b.style.display = n ? '' : 'none'; }); if (!document.querySelector('.drawer, .modal')) renderView(); };
     AGENT = mountAgent({ demo: DEMO, lang: LANG, launcher: false, onChange: refresh });
+    VOICE = mountVoice({ demo: DEMO, lang: LANG, fab: false, onChange: refresh });
     // The website demo (other tab) writes the same browser storage: update live
     addEventListener('storage', (e) => { if (e.key && e.key.startsWith('qdemo-')) refresh(); });
     const start = (location.hash || '').replace('#', '');

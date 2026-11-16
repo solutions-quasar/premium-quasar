@@ -743,6 +743,12 @@ window.handleDemoSubmit = async (e) => {
     }
 };
 
+// Deleting a demo also deletes its Vapi voice assistant (server side, needs the private key)
+async function removeDemo(id) {
+    try { await fetch(API_BASE + '/api/demos/' + id + '/voice', { method: 'DELETE', headers: { Authorization: 'Bearer ' + (await token()) } }); } catch (_) { }
+    await deleteDoc(doc(db, 'demos', id));
+}
+
 window.deleteDemoRecord = async (id) => {
     if (window.showConfirmModal) {
         return window.showConfirmModal({
@@ -752,7 +758,7 @@ window.deleteDemoRecord = async (id) => {
             cancelText: 'Annuler',
             onConfirm: async () => {
                 try {
-                    await deleteDoc(doc(db, 'demos', id));
+                    await removeDemo(id);
                     window.showToast("Demo deleted successfully", "success");
                     await loadDemos();
                 } catch (e) {
@@ -762,7 +768,7 @@ window.deleteDemoRecord = async (id) => {
         });
     }
     try {
-        await deleteDoc(doc(db, 'demos', id));
+        await removeDemo(id);
         window.showToast("Demo deleted successfully", "success");
         await loadDemos();
     } catch (e) {
