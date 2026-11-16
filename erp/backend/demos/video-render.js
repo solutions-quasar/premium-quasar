@@ -40,13 +40,13 @@ async function durationOf(file) {
 }
 
 // ---------- narration ----------
-async function tts(text, file) {
+async function tts(text, file, voice = VOICE) {
     let last;
     for (let i = 0; i < 4; i++) {
         try {
             const r = await fetch('https://api.telnyx.com/v2/text-to-speech/speech', {
                 method: 'POST', headers: { Authorization: `Bearer ${process.env.TELNYX_API_KEY}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({ text, voice: VOICE, language: 'en-US' })
+                body: JSON.stringify({ text, voice, language: 'en-US' })
             });
             if (!r.ok) throw new Error(`TTS ${r.status}: ${(await r.text()).slice(0, 200)}`);
             fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
@@ -103,6 +103,7 @@ const OVERLAY_CSS = `
 #qv-facts div{background:#fff;color:#111;font:600 30px/1.2 'Inter',system-ui,sans-serif;padding:20px 28px;border-radius:18px;box-shadow:0 20px 50px -16px rgba(0,0,0,.45);display:flex;gap:14px;align-items:center;opacity:0;transform:translateX(-30px);transition:all .7s cubic-bezier(.2,.7,.2,1)}
 #qv-facts div.on{opacity:1;transform:none}
 #qv-facts i{width:14px;height:14px;border-radius:50%;background:#f59e0b;flex-shrink:0}
+.qv{transform:translate(-50%,-50%) scale(1.5)!important;animation:none!important}
 [class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner{display:none!important}`;
 async function prepare(page) {
     await page.addStyleTag({ content: OVERLAY_CSS }).catch(() => { });
@@ -224,6 +225,42 @@ function scenePlan(d, script, presence) {
                 await page.waitForFunction(() => !document.querySelector('.qa-typing') && document.querySelectorAll('.qa-m.ai').length >= 2, null, { timeout: 15000 }).catch(() => { });
             }
         },
+        // Example phone call: the real voice window of the site, Harper's real voice and real answers (asked off camera),
+        // captions and the pulsing orb follow the call audio. No real call is placed (the quota is untouched).
+        call: {
+            url: `${demoUrl}?lang=en`,
+            timeline: [],
+            async act(page) {
+                const t0 = Date.now();
+                await label(page, `${d.erp?.agentName || 'Your AI receptionist'} answers the phone too · 24/7`);
+                await sleep(400);
+                await clickOn(page, '.qa-launch');
+                await sleep(500);
+                await clickOn(page, '.qa-call');
+                await sleep(600);
+                await page.evaluate(() => { const b = document.querySelector('.qv-go'); if (b) b.onclick = (e) => e.preventDefault(); }).catch(() => { });
+                await clickOn(page, '.qv-go');
+                await page.evaluate(() => {
+                    const ui = document.querySelector('.qv'); const role = ui?.querySelector('.qv-role');
+                    if (!role) return;
+                    while (role.nextSibling) role.nextSibling.remove();
+                    role.insertAdjacentHTML('afterend', '<div class="qv-status"><span class="live"></span><span class="qv-who">Connecting…</span> · <span class="qv-timer">2:00</span></div><div class="qv-cap" aria-live="polite" style="max-height:220px"></div><div class="qv-acts"><button class="qv-btn qv-end"><span class="ic">call_end</span>Hang up</button></div>');
+                }).catch(() => { });
+                await page.evaluate(([tl, now]) => {
+                    const ui = document.querySelector('.qv'); if (!ui) return;
+                    const who = ui.querySelector('.qv-who'), cap = ui.querySelector('.qv-cap'), timer = ui.querySelector('.qv-timer');
+                    const orbs = [...ui.querySelectorAll('.qv-orb i')]; let speaking = false; const start = performance.now();
+                    setInterval(() => { const left = Math.max(0, 120 - Math.floor((performance.now() - start) / 1000)); timer.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; }, 250);
+                    setInterval(() => { const v = speaking ? 0.12 + Math.random() * 0.5 : 0; orbs.forEach((el, i) => el.style.setProperty('--s', String(1 + Math.min(1, v * 3) * (i ? 0.18 : 0.32)))); }, 90);
+                    who.textContent = 'Listening…';
+                    tl.forEach((t) => setTimeout(() => {
+                        speaking = t.role === 'assistant'; who.textContent = speaking ? 'Speaking…' : 'Listening…';
+                        const p = document.createElement('p'); p.className = t.role; p.textContent = t.text; cap.append(p); cap.scrollTop = cap.scrollHeight;
+                        setTimeout(() => { if (t.role === 'assistant') { speaking = false; who.textContent = 'Listening…'; } }, t.dur);
+                    }, Math.max(0, t.at - now)));
+                }, [this.timeline, Date.now() - t0]).catch(() => { });
+            }
+        },
         erp: {
             url: `${demoUrl}/erp?lang=en`,
             async act(page, ms) {
@@ -243,41 +280,100 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     const plan = scenePlan(d, script, presence);
     const scenes = script.scenes.filter(s => plan[s.id]);
 
-    onProgress('voice');
-    await Promise.all(scenes.map((s, i) => tts(s.text, path.join(dir, `a${i}.mp3`))));
+    const audio = scenes.map((_, i) => path.join(dir, `a${i}.mp3`));
     const durs = [];
-    // The live chat needs ~15 s (open, type, Harper's answer): the agent scene never runs shorter
-    for (let i = 0; i < scenes.length; i++) durs.push(Math.max(scenes[i].id === 'agent' ? 17 : 0, LEAD_IN + await durationOf(path.join(dir, `a${i}.mp3`)) + TAIL));
-
-    onProgress('recording');
     const browser = await launch();
     try {
         const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, locale: 'en-US' });
         await ctx.addInitScript(() => { try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { } });
-        // Harper answers in ~8–10 s: ask the same question off camera first, then replay her real answer quickly on camera
-        let agentAnswer = null;
-        if (scenes.some(s => s.id === 'agent')) {
+
+        // Off camera: ask the demo's real agent (same chat as visitors) — its answers are replayed / spoken on camera
+        const askAgent = async (questions) => {
+            const replies = [];
             const warm = await ctx.newPage();
             try {
-                warm.on('response', async (r) => { if (/\/api\/demos\/[^/]+\/agent$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST' && r.ok()) { try { agentAnswer = await r.text(); } catch (_) { } } });
+                warm.on('response', async (r) => { if (/\/api\/demos\/[^/]+\/agent$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST' && r.ok()) { try { replies.push(await r.text()); } catch (_) { } } });
                 await warm.goto(plan.agent.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
                 await warm.waitForSelector('.qa-launch', { timeout: 20000 });
                 await warm.click('.qa-launch');
-                await warm.fill('.qa-f input', script.chatQuestion || 'Hi, how can I book an appointment?');
-                await warm.keyboard.press('Enter');
-                for (let k = 0; k < 60 && !agentAnswer; k++) await sleep(500);
+                for (const q of questions) {
+                    const n = replies.length;
+                    await warm.fill('.qa-f input', q);
+                    await warm.keyboard.press('Enter');
+                    for (let k = 0; k < 70 && replies.length === n; k++) await sleep(500);
+                    await sleep(400);
+                }
+                // The chat itself is not kept (bookings made on the call stay in the demo ERP calendar)
                 await warm.evaluate((id) => { localStorage.removeItem(`qdemo-chat-${id}`); }, d.id);
             } catch (e) { console.warn('[video] agent warm-up:', e.message); }
             await warm.close().catch(() => { });
+            return replies;
+        };
+        onProgress('agent');
+        // Harper answers in ~8–10 s: ask the chat question first, then replay her real answer quickly on camera
+        const agentAnswer = scenes.some(s => s.id === 'agent') ? (await askAgent([script.chatQuestion || 'Hi, how can I book an appointment?']))[0] || null : null;
+
+        // Example call: the caller asks, then books the first time offered; Harper's answers are the agent's real ones
+        const ci = scenes.findIndex(s => s.id === 'call');
+        let callTurns = null;
+        if (ci >= 0) {
+            const male = require('./voice').isMale(d.erp?.agentName);
+            const caller = male ? { voice: 'Telnyx.Ultra.2747b6cf-fa34-460c-97db-267566918881', name: 'Sarah Miller' } : { voice: 'Telnyx.Ultra.565510e8-6b45-45de-8758-13588fbaec73', name: 'Mike Carter' };
+            const second = `Your earliest opening works for me. My name is ${caller.name}, and my number is 555-0142.`;
+            const replies = (await askAgent([script.callQuestion || 'Hi, I would like to book an appointment. What do you have this week?', second])).map(r => { try { return JSON.parse(r).reply || ''; } catch (_) { return ''; } });
+            const short = (t) => (String(t).match(/[^.!?]+[.!?]+/g) || [String(t)]).reduce((a, s) => (a.length + s.length <= 190 || !a ? a + s : a), '').trim();
+            if (replies.length === 2 && replies.every(Boolean)) {
+                callTurns = [
+                    { role: 'assistant', text: `Hi, thanks for calling ${d.clinicName}, this is ${d.erp?.agentName || 'the front desk'}. How can I help you today?` },
+                    { role: 'user', text: script.callQuestion },
+                    { role: 'assistant', text: short(replies[0]) },
+                    { role: 'user', text: second },
+                    { role: 'assistant', text: short(replies[1]) }
+                ].map(t => ({ ...t, voice: t.role === 'assistant' ? (male ? 'Azure.en-US-AndrewNeural' : VOICE) : caller.voice }));
+            }
         }
+
+        onProgress('voice');
+        await Promise.all(scenes.map((s, i) => tts(s.text, audio[i])));
+        if (callTurns) {
+            // Narration, a short pause, then the call: one track for the scene, with the moment each line starts
+            await Promise.all(callTurns.map((t, k) => tts(t.text, path.join(dir, `c${k}.mp3`), t.voice).catch(() => tts(t.text, path.join(dir, `c${k}.mp3`), 'Telnyx.Ultra.79f8b5fb-2cc8-479a-80df-29f7a7cf1a3e'))));
+            const wav = async (src, dst) => run(['-y', '-i', src, '-ar', '48000', '-ac', '2', dst]);
+            const silence = async (sec, dst) => run(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(sec), dst]);
+            const pieces = [];
+            let t = LEAD_IN + await durationOf(audio[ci]);
+            await wav(audio[ci], path.join(dir, 'cn.wav')); pieces.push(path.join(dir, 'cn.wav'));
+            await silence(1.1, path.join(dir, 's0.wav')); pieces.push(path.join(dir, 's0.wav')); t += 1.1;
+            await silence(0.45, path.join(dir, 'sg.wav'));
+            const timeline = [];
+            for (let k = 0; k < callTurns.length; k++) {
+                const f = path.join(dir, `c${k}.wav`);
+                await wav(path.join(dir, `c${k}.mp3`), f);
+                const dur = await durationOf(f);
+                timeline.push({ at: Math.round(t * 1000), dur: Math.round(dur * 1000), role: callTurns[k].role, text: callTurns[k].text });
+                pieces.push(f); t += dur;
+                if (k < callTurns.length - 1) { pieces.push(path.join(dir, 'sg.wav')); t += 0.45; }
+            }
+            fs.writeFileSync(path.join(dir, 'call.txt'), pieces.map(p => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
+            audio[ci] = path.join(dir, 'call.wav');
+            await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'call.txt'), '-c', 'copy', audio[ci]]);
+            plan.call.timeline = timeline;
+        }
+        // The live chat needs ~15 s (open, type, Harper's answer): the agent scene never runs shorter
+        for (let i = 0; i < scenes.length; i++) durs.push(Math.max(scenes[i].id === 'agent' ? 17 : 0, LEAD_IN + await durationOf(audio[i]) + TAIL));
+        if (ci >= 0 && !callTurns) { durs.splice(ci, 1); audio.splice(ci, 1); scenes.splice(ci, 1); }   // no answers: skip the call scene
+
+        onProgress('recording');
         for (let i = 0; i < scenes.length; i++) {
             const sc = plan[scenes[i].id];
             const page = await ctx.newPage();
             if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(1300); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
+            // Never place a real call from the renderer (it would use one of the demo's 5 calls)
+            await page.route('**/api/demos/*/voice/**', (route) => route.abort());
             if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
             else {
                 // Pages with a map or live data never reach "network idle": wait for the content itself, retry a failed load
-                const ready = { site: '.hero h1', agent: '.hero h1', erp: '.side .nav-item' }[scenes[i].id] || 'body';
+                const ready = { site: '.hero h1', agent: '.hero h1', call: '.hero h1', erp: '.side .nav-item' }[scenes[i].id] || 'body';
                 for (let k = 0; k < 3; k++) {
                     await page.goto(sc.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
                     const ok = await page.waitForSelector(ready, { timeout: 20000 }).then(() => true).catch(() => false);
@@ -304,7 +400,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     const aParts = [];
     for (let i = 0; i < scenes.length; i++) {
         const f = path.join(dir, `p${i}.wav`);
-        await run(['-y', '-i', path.join(dir, `a${i}.mp3`), '-af', `adelay=${LEAD_IN * 1000}:all=1,apad=whole_dur=${durs[i].toFixed(3)},atrim=0:${durs[i].toFixed(3)}`, '-ar', '48000', '-ac', '2', f]);
+        await run(['-y', '-i', audio[i], '-af', `adelay=${LEAD_IN * 1000}:all=1,apad=whole_dur=${durs[i].toFixed(3)},atrim=0:${durs[i].toFixed(3)}`, '-ar', '48000', '-ac', '2', f]);
         aParts.push(f);
     }
     fs.writeFileSync(path.join(dir, 'v.txt'), scenes.map((_, i) => `file '${path.join(dir, `v${i}.mp4`).replace(/\\/g, '/')}'`).join('\n'));

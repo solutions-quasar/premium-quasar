@@ -293,4 +293,4 @@ async function deleteVoice(demoId) {
     return { ok: true };
 }
 
-module.exports = { startCall, offerCall, summarizeCall, deleteVoice, releaseCall, MAX_CALLS, MAX_SECONDS, _assistantConfig: assistantConfig, _telnyxConfig: telnyxConfig, _telnyxIce: telnyxIce };
+module.exports = { startCall, offerCall, summarizeCall, deleteVoice, releaseCall, isMale, MAX_CALLS, MAX_SECONDS, _assistantConfig: assistantConfig, _telnyxConfig: telnyxConfig, _telnyxIce: telnyxIce };

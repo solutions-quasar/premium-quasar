@@ -8,20 +8,21 @@ const OpenAI = require('openai');
 
 const MODEL = process.env.DEMO_VIDEO_MODEL || process.env.DEMO_AI_MODEL || process.env.QUOTE_AI_MODEL || 'gpt-5.5';
 const S = { type: 'string' };
-const SCENE_IDS = ['intro', 'today', 'site', 'agent', 'erp', 'compare', 'cta'];
+const SCENE_IDS = ['intro', 'today', 'site', 'agent', 'call', 'erp', 'compare', 'cta'];
 const SCHEMA = {
     type: 'object', additionalProperties: false,
-    required: ['title', 'scenes', 'todayFacts', 'compare', 'chatQuestion'],
+    required: ['title', 'scenes', 'todayFacts', 'compare', 'chatQuestion', 'callQuestion'],
     properties: {
         title: S,
         scenes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['id', 'text'], properties: { id: { type: 'string', enum: SCENE_IDS }, text: S } } },
         todayFacts: { type: 'array', items: S },
         chatQuestion: S,
+        callQuestion: S,
         compare: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['topic', 'today', 'withQuasar'], properties: { topic: S, today: S, withQuasar: S } } }
     }
 };
 
-const INSTRUCTIONS = `You write the narration of a short screen-share video (about 90 seconds: 200–220 words in total, hard limit 230) that Solutions Quasar sends to a local business owner who showed interest. The video shows: their current website, then the new website demo Quasar built for them, then their AI receptionist answering a visitor live in the website chat, then the demo of their business software (ERP with CRM pipeline, calendar, inbox, AI receptionist that answers chat and phone 24/7), then a today-vs-with-Quasar comparison.
+const INSTRUCTIONS = `You write the narration of a short screen-share video (about 90 seconds: 200–220 words in total, hard limit 230) that Solutions Quasar sends to a local business owner who showed interest. The video shows: their current website, then the new website demo Quasar built for them, then their AI receptionist answering a visitor live in the website chat, then the same AI receptionist answering a phone call (an example call plays out loud), then the demo of their business software (ERP with CRM pipeline, calendar, inbox, AI receptionist that answers chat and phone 24/7), then a today-vs-with-Quasar comparison.
 
 Voice and tone: warm, confident, consultative, plain spoken English, like a friendly agency founder talking to the owner. Address the owner as "you". Short sentences that sound natural out loud. No hype words (revolutionary, game-changer), no exclamation marks, no emojis, no markdown, numbers written as they are spoken.
 
@@ -30,6 +31,7 @@ Scenes (one entry each, in this order, word budget in brackets):
 - today [35–45]: their online presence today, from FACTS ONLY. Start by acknowledging what is good (rating, reviews, booking, mobile…), then 2–3 concrete gaps with the measured numbers (e.g. mobile speed score, seconds until the page shows, no chat, no online booking, few reviews). Respectful: never "bad", "outdated", "terrible".
 - site [30–35]: the new website: benefits for their customers and for them (fast on mobile, clear services, one clear way to book). Mention what the viewer sees on screen.
 - agent [28–35]: introduce the AI receptionist by name (demoHas.aiReceptionistName) while a visitor asks it a question in the chat on screen and it answers live: it knows the business, answers 24/7 by chat and phone, and books appointments. Don't quote its answer (it is live).
+- call [10–16]: one sentence leading into the example call that follows (the call itself is heard after your sentence), e.g. "And when someone prefers to call, Harper picks up, day or night. Listen." Use the receptionist's name.
 - erp [35–40]: what happens behind the scenes: every request lands in one pipeline, the AI receptionist books into the calendar, conversations in one inbox, less admin and no missed calls.
 - compare [15–20]: a one-line wrap-up of the comparison table on screen.
 - cta [12–18]: invite them to a short call to go over it, and that the demo link is theirs to explore.
@@ -37,6 +39,7 @@ Scenes (one entry each, in this order, word budget in brackets):
 todayFacts: 3 short on-screen captions (≤ 7 words each) from FACTS ONLY, e.g. "Mobile speed score: 33/100".
 compare: 4 rows (topic ≤ 3 words, today ≤ 6 words from FACTS ONLY or "Not available", withQuasar ≤ 6 words).
 chatQuestion: a realistic question a customer of THIS business would type in the chat (≤ 12 words, natural, about a real service from demoHas.services, ideally ending with wanting to book or get a quote), e.g. "Do you offer weekly home checks while I'm away? How do I book?".
+callQuestion: what a customer says first when calling THIS business (≤ 20 words, spoken style, different from chatQuestion, about a real service, asking for availability), e.g. "Hi, I'm away for the winter. Could someone check on my house every week?".
 title: "A new online presence for <business>" or similar, ≤ 8 words.
 
 Google reviews: present the rating as a strength only with 10+ reviews; with fewer, the small number of reviews is a gentle gap ("only 1 review on Google so far"), never "a 5 star rating". Don't list every service in the site scene: name at most 2.
@@ -75,6 +78,7 @@ async function writeScript(d, presence) {
         scenes: SCENE_IDS.map(id => ({ id, text: byId[id] || '' })).filter(x => x.text),
         todayFacts: (s.todayFacts || []).slice(0, 3).map(x => String(x).slice(0, 60)),
         chatQuestion: String(s.chatQuestion || '').slice(0, 120),
+        callQuestion: String(s.callQuestion || '').slice(0, 160),
         compare: (s.compare || []).slice(0, 4).map(c => ({ topic: String(c.topic).slice(0, 30), today: String(c.today).slice(0, 50), withQuasar: String(c.withQuasar).slice(0, 50) })),
         facts: factsOf(d, presence)
     };
