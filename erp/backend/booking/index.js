@@ -80,19 +80,25 @@ async function members() {
         db.collection('settings').doc('booking_settings').get()
     ]);
     const masterEmail = String(cfg.exists ? cfg.data().googleEmail || '' : '').toLowerCase();
+    // Hours of the Quasar calendar ("Horaires réservables")
+    const legacyHours = () => {
+        const s = legacy.exists ? legacy.data() : {};
+        const sh = String(Math.min(23, Number(s.startHour ?? 9))).padStart(2, '0'), eh = String(Math.min(23, Number(s.endHour ?? 17))).padStart(2, '0');
+        return { timeZone: s.timeZone, weekly: Object.fromEntries((s.daysOfWeek || [1, 2, 3, 4, 5]).map(dd => [String(dd), [[`${sh}:00`, `${eh}:00`]]])) };
+    };
     const list = [];
     for (const d of team.docs) {
         const m = d.data();
-        const booking = cleanBooking(m.booking, m.name);
         const src = await accounts.sourceOf(d.id, m);
+        // The member who is the Quasar calendar keeps its hours until their own card sets some
+        const booking = cleanBooking(src === accounts.MASTER && !Object.keys(m.booking?.weekly || {}).length ? { ...(m.booking || {}), ...legacyHours(), timeZone: m.booking?.timeZone || legacyHours().timeZone } : m.booking, m.name);
         list.push({ id: d.id, name: m.name || m.email || 'Quasar', role: m.role || '', email: m.email || '', photo: m.photoURL || m.photo || '', booking, connected: !!src });
     }
-    if (masterEmail && !list.some(m => m.email.toLowerCase() === masterEmail) && cfg.data()?.googleTokens?.refresh_token) {
+    // A member owns the Quasar calendar by their team email, or by connecting that same Google account
+    const ownsMaster = team.docs.some(d => [d.data().email, d.data().calendar?.email].some(e => String(e || '').toLowerCase() === masterEmail));
+    if (masterEmail && !ownsMaster && cfg.data()?.googleTokens?.refresh_token) {
         // Nobody of the team owns the Quasar calendar yet: it books with the "Horaires réservables" hours
-        const s = legacy.exists ? legacy.data() : {};
-        const sh = String(Math.min(23, Number(s.startHour ?? 9))).padStart(2, '0'), eh = String(Math.min(23, Number(s.endHour ?? 17))).padStart(2, '0');
-        const weekly = Object.fromEntries((s.daysOfWeek || [1, 2, 3, 4, 5]).map(dd => [String(dd), [[`${sh}:00`, `${eh}:00`]]]));
-        list.push({ id: 'master', name: 'Solutions Quasar', role: '', email: masterEmail, photo: '', booking: cleanBooking({ slug: 'quasar', timeZone: s.timeZone, weekly }), connected: true });
+        list.push({ id: 'master', name: 'Solutions Quasar', role: '', email: masterEmail, photo: '', booking: cleanBooking({ slug: 'quasar', ...legacyHours() }), connected: true });
     }
     return list;
 }

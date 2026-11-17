@@ -23,10 +23,12 @@ async function master() {
 async function sourceOf(memberId, member = null) {
     if (!memberId) return MASTER;
     const acc = await db.collection('calendar_accounts').doc(String(memberId)).get();
-    if (acc.exists && acc.data().googleTokens?.refresh_token) return 'own';
-    const m = member || (await db.collection('team').doc(String(memberId)).get()).data() || {};
     const mst = await master();
-    if (mst && m.email && mst.googleEmail && String(m.email).toLowerCase() === String(mst.googleEmail).toLowerCase()) return MASTER;
+    const same = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+    // A member who connected the very Google account of the Quasar calendar: it is the same calendar (shown once)
+    if (acc.exists && acc.data().googleTokens?.refresh_token) return mst && same(acc.data().googleEmail, mst.googleEmail) ? MASTER : 'own';
+    const m = member || (await db.collection('team').doc(String(memberId)).get()).data() || {};
+    if (mst && same(m.email, mst.googleEmail)) return MASTER;
     return null;
 }
 
