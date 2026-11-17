@@ -1,4 +1,4 @@
-import { db } from '../firebase-config.js';
+import { db, auth } from '../firebase-config.js';
 import { collection, query, getDocs, orderBy, onSnapshot, where, doc, getDoc, updateDoc, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { openSequencesConfigModal } from './sequences.js';
@@ -1621,7 +1621,7 @@ async function runSearchIntelligence(query, instanceId = null) {
         if (instanceId) logActivity(instanceId, `Initiating Neural Search for: ${query}...`);
 
         const backendUrl = "http://localhost:5000"; // Assuming local backend
-        const resp = await fetch(`${backendUrl}/api/neural/search?q=${encodeURIComponent(query)}`);
+        const resp = await fetch(`${backendUrl}/api/neural/search?q=${encodeURIComponent(query)}`, { headers: { 'Authorization': `Bearer ${await auth.currentUser?.getIdToken() || localStorage.getItem('authToken')}` } });
         const searchData = await resp.json();
 
         if (!searchData.success || !searchData.results?.length) {

@@ -2,7 +2,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, orderBy, onSnapshot, doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { getAuditConfig, getAuditStats, renderAuditConfigTab } from './audit.js';
-import { REGIONS_LIST, INDUSTRIES_LIST, buildRegionOptionsHtml, buildIndustryOptionsHtml, runAgentJob } from './leadhunter.js?v=43';
+import { REGIONS_LIST, INDUSTRIES_LIST, buildRegionOptionsHtml, buildIndustryOptionsHtml, runAgentJob } from './leadhunter.js?v=44';
 
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
     ? 'http://localhost:5000'
@@ -3784,7 +3784,8 @@ async function initSeqModalLiveStream() {
 
     // 2. Open SSE
     try {
-        seqModalEventSource = new EventSource(`${API_BASE}/api/ai/activity/stream`);
+        const sseToken = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken') || '';
+        seqModalEventSource = new EventSource(`${API_BASE}/api/ai/activity/stream?token=${encodeURIComponent(sseToken)}`);
         const badge = document.getElementById('seq-modal-sse-badge');
 
         seqModalEventSource.onopen = () => {

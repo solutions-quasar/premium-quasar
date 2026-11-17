@@ -933,7 +933,7 @@ export async function runAgentJob() {
                         log(`  > Scraping website contact signals: ${website}...`);
                         const enrichResp = await fetch(`${API_BASE}/api/leads/enrich-website`, {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${await auth.currentUser?.getIdToken() || localStorage.getItem('authToken')}` },
                             body: JSON.stringify({ website, businessName: name, address: place.formattedAddress })
                         });
                         const enrichData = await enrichResp.json();
@@ -1273,7 +1273,8 @@ export async function initAiActivityFeed() {
 
     // 2. Open Server-Sent Events (SSE) Stream
     try {
-        const sseUrl = `${API_BASE}/api/ai/activity/stream`;
+        const sseToken = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken') || '';
+        const sseUrl = `${API_BASE}/api/ai/activity/stream?token=${encodeURIComponent(sseToken)}`;
         aiActivityEventSource = new EventSource(sseUrl);
 
         const badge = document.getElementById('ai-feed-sse-badge');

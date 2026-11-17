@@ -186,7 +186,7 @@ if (resendApiKey) {
 
 // --- NEURAL SEARCH ENDPOINT (OSINT FALLBACK) ---
 // This uses Bing + Window-based Context Extraction for maximum reliability
-app.get('/api/neural/search', async (req, res) => {
+app.get('/api/neural/search', verifyToken, async (req, res) => {
     const { q } = req.query;
     if (!q) return res.status(400).json({ success: false, error: "Query 'q' is required." });
 
@@ -582,60 +582,8 @@ app.post('/api/contact', async (req, res) => {
     }
 });
 
-// Generic Email Sending Endpoint (Used by Web Demos)
-app.post('/api/emails/send', async (req, res) => {
-    const { to, subject, html } = req.body;
-
-    if (!to || !subject || !html) {
-        return res.status(400).json({ success: false, error: "Missing required fields: to, subject, html" });
-    }
-
-    if (!resend) {
-        return res.status(500).json({ success: false, error: "Email service not configured. Please check server logs." });
-    }
-
-    try {
-        const fromEmail = process.env.EMAIL_FROM && !process.env.EMAIL_FROM.includes('resend.dev')
-            ? process.env.EMAIL_FROM
-            : 'info@solutionsquasar.ca';
-
-        const data = await resend.emails.send({
-            from: 'AI ERP Demo <' + fromEmail + '>',
-            to: [to],
-            subject: subject,
-            html: html
-        });
-
-        if (data.error) throw new Error(data.error.message);
-
-        res.json({ success: true, message: "Email sent successfully." });
-    } catch (error) {
-        console.error("API Email Send Error:", error);
-
-        // --- SANDBOX FALLBACK ---
-        if (error.message && (error.message.includes('only send testing emails') || error.message.includes('verify a domain'))) {
-            try {
-                const sandboxEmail = 'bensult78@gmail.com';
-                const fromEmail = 'info@solutionsquasar.ca';
-
-                console.log(`REDIRECTING API email to sandbox: ${sandboxEmail}`);
-
-                await resend.emails.send({
-                    from: 'AI ERP Demo <' + fromEmail + '>',
-                    to: [sandboxEmail],
-                    subject: `[SANDBOX] ${subject}`,
-                    html: `<p><strong>Original Destination:</strong> ${to}</p><hr>${html}`
-                });
-
-                return res.json({ success: true, message: "Email sent (Sandbox Mode)." });
-            } catch (retryError) {
-                console.error('API Email Sandbox Retry Failed:', retryError);
-            }
-        }
-
-        res.status(500).json({ success: false, error: error.message });
-    }
-});
+// (The public /api/emails/send route was removed: anyone could send any email from our domain.
+//  Demo sites now use POST /api/demos/:id/mockup-email, which writes the email itself.)
 
 app.post('/api/send-email', verifyToken, async (req, res) => {
     const { to, subject, body, attachments } = req.body;
@@ -1831,7 +1779,8 @@ app.get('/api/public/portal/session', async (req, res) => {
             success: true,
             projectId: decodedToken.projectId,
             projectName: projectDoc.data().name,
-            projectData: projectDoc.data()
+            // Never send secrets (Google tokens, API keys, service account) to the browser
+            projectData: Object.fromEntries(Object.entries(projectDoc.data()).filter(([k]) => !/token|secret|key|password|credential/i.test(k)))
         });
 
     } catch (e) { res.status(401).json({ error: "Invalid session" }); }
@@ -2620,6 +2569,7 @@ app.get('/api/public/agent/:agentId/config', async (req, res) => {
 app.get('/api/public/chat/history/:sessionId', async (req, res) => {
     try {
         const { sessionId } = req.params;
+        if (!isWidgetSession(sessionId)) return res.json({ success: true, messages: [] });
         const sessionDoc = await db.collection('conversations').doc(sessionId).get();
 
         if (!sessionDoc.exists) {
@@ -2988,32 +2938,19 @@ async function sendWhatsAppMessage({ to, text, phoneNumberId = null, tokenOverri
     }
 }
 
-// --- DEBUG LOG VIEW ENDPOINT ---
-app.get('/api/debug/logs', async (req, res) => {
-    try {
-        const snapshot = await db.collection('debug_webhooks').orderBy('timestamp', 'desc').limit(10).get();
-        const logs = [];
-        snapshot.forEach(doc => {
-            const data = doc.data();
-            logs.push({
-                id: doc.id,
-                object: data.object,
-                timestamp: data.timestamp ? data.timestamp.toDate() : null,
-                body: data.body
-            });
-        });
-        res.json({ success: true, logs });
-    } catch (e) {
-        res.status(500).json({ error: e.message });
-    }
-});
+// (The public /api/debug/logs route was removed: it exposed raw Meta webhook bodies, i.e. customer messages.)
+
+// Public chat sessions are web-widget sessions only ("sess_…" or "ssn_…", see the two chat-widget.js). SMS, WhatsApp, email and social conversations
+// share the same collection under ids built from a phone number or account id: never reachable from here.
+const isWidgetSession = (id) => /^(sess|ssn)_[a-z0-9]{6,40}$/i.test(String(id || ''));
 
 // --- PUBLIC CHAT ENDPOINT (PHASE 4) ---
 // No verifyToken here so it can be called from external websites
 app.post('/api/public/chat/:agentId', async (req, res) => {
     try {
         const { agentId } = req.params;
-        const { messages, sessionId } = req.body;
+        const { messages } = req.body;
+        const sessionId = isWidgetSession(req.body?.sessionId) ? req.body.sessionId : `sess_${crypto.randomBytes(8).toString('hex')}`;
 
         const result = await processAiChat({ agentId, messages, sessionId });
         res.json({ success: true, ...result });
@@ -4181,6 +4118,14 @@ app.post('/api/conversations/simulate-inbound', verifyToken, async (req, res) =>
 
 // 9. Twilio Incoming SMS Webhook
 app.post(['/api/webhook/twilio/sms', '/api/twilio/sms', '/api/twilio/inbound', '/webhook/twilio/sms', '/twilio/sms'], async (req, res) => {
+    // Without TWILIO_AUTH_TOKEN (Twilio console > Account > Auth Token) the request cannot be authenticated: warn, accept.
+    if (process.env.TWILIO_AUTH_TOKEN) {
+        const url = `https://${req.get('x-forwarded-host') || req.get('host')}${req.originalUrl}`;
+        if (!twilio.validateRequest(process.env.TWILIO_AUTH_TOKEN, req.get('x-twilio-signature') || '', url, req.body || {})) {
+            console.warn('[Twilio Webhook] Invalid signature: request rejected.');
+            return res.status(403).send('Invalid signature');
+        }
+    } else console.warn('[Twilio Webhook] TWILIO_AUTH_TOKEN not set: signature NOT verified.');
     try {
         const { From, Body, MessageSid } = req.body;
         if (!From || !Body) {
@@ -4789,7 +4734,7 @@ app.post('/api/audit/pagespeed', verifyToken, async (req, res) => {
 });
 
 // 5d. Scrape Contacts from a Website URL (Used by Lead Hunter in real-time)
-app.post('/api/leads/enrich-website', async (req, res) => {
+app.post('/api/leads/enrich-website', verifyToken, async (req, res) => {
     try {
         const { website } = req.body;
         if (!website) {
@@ -4913,12 +4858,14 @@ app.get('/api/hunter/status', verifyToken, async (req, res) => {
 const aiActivityService = require('./ai-activity-service');
 
 // 1. SSE Stream: Real-time event push to browser
-app.get('/api/ai/activity/stream', (req, res) => {
+// EventSource cannot send headers: the ERP passes its token in ?token=, moved here to the Authorization header
+const tokenFromQuery = (req, res, next) => { if (!req.headers.authorization && req.query.token) req.headers.authorization = `Bearer ${req.query.token}`; next(); };
+app.get('/api/ai/activity/stream', tokenFromQuery, verifyToken, (req, res) => {
     aiActivityService.addSseClient(req, res, req.query.category || 'all');
 });
 
 // 2. REST Endpoint: Get recent buffered activities
-app.get('/api/ai/activity/recent', (req, res) => {
+app.get('/api/ai/activity/recent', verifyToken, (req, res) => {
     try {
         const limit = parseInt(req.query.limit, 10) || 50;
         const category = req.query.category || 'all';

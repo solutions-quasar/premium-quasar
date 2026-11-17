@@ -14,12 +14,26 @@ service cloud.firestore {
     }
 
     // Public Demos & Mockup Appointments
+    // Public pages open one demo (by id, or by slug with limit(1)); only the team can list them all
     match /demos/{demoId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isStaff() || request.query.limit <= 1;
       allow write: if isStaff();
-      
+
+      // Request form of a demo site: anyone may create one well-formed request; the demo ERP reads the last 20
       match /mockup_appointments/{appId} {
-        allow read, write: if true;
+        allow get: if true;
+        allow list: if isStaff() || request.query.limit <= 20;
+        allow create: if request.resource.data.keys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'service', 'message', 'lang', 'status', 'createdAt'])
+          && request.resource.data.firstName is string && request.resource.data.firstName.size() <= 80
+          && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
+          && request.resource.data.email is string && request.resource.data.email.size() <= 200
+          && request.resource.data.phone is string && request.resource.data.phone.size() <= 40
+          && request.resource.data.get('service', '') is string && request.resource.data.get('service', '').size() <= 200
+          && request.resource.data.get('message', '') is string && request.resource.data.get('message', '').size() <= 3000
+          && request.resource.data.status == 'NEW'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if isStaff();
       }
     }
 

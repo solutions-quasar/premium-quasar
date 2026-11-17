@@ -17,6 +17,13 @@
     "public": ".",
     "ignore": [
       "firebase.json",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "storage.rules",
+      "log_output.*",
+      "logo.b64",
+      "**/*.log",
+      "**/*.md",
       "**/.*",
       "**/node_modules/**",
       "erp/backend/**",

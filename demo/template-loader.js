@@ -409,8 +409,8 @@ function setupForm(d) {
         const f = Object.fromEntries(new FormData(form));
         const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang: LANG, status: 'NEW', createdAt: serverTimestamp() };
         try {
-            await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
-            sendMockupEmail(lead, d);
+            const added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
+            fetch(`/api/demos/${encodeURIComponent(d.id)}/mockup-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: added.id }) }).catch(e => console.warn('Mockup email failed:', e));
             const erp = erpUrl(d, (Number(new URLSearchParams(location.search).get('design')) || 1) - 1);
             document.getElementById('form-card').innerHTML = `<div class="success">
                 <div class="ok">${icon('check')}</div>
@@ -423,31 +423,6 @@ function setupForm(d) {
             alert(T.error);
         }
     });
-}
-
-async function sendMockupEmail(lead, d) {
-    const name = d.clinicName || '';
-    const color = /^#[0-9a-f]{6}$/i.test(d.primaryColor || '') ? d.primaryColor : '#B5A18C';
-    const service = lead.service && lead.service !== 'Other' ? esc(lead.service) : '';
-    const back = `${location.origin}${location.pathname}${location.search}`;
-    const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;background:#f6f6f6;padding:20px;">
-        <div style="background:#fff;border-radius:10px;overflow:hidden;">
-            <div style="background:${color};padding:28px 20px;text-align:center;">${safeUrl(d.logoUrl) ? `<img src="${esc(d.logoUrl)}" alt="${esc(name)}" style="max-height:60px;max-width:200px;background:#fff;border-radius:8px;padding:8px;">` : `<h1 style="color:#fff;margin:0;">${esc(name)}</h1>`}</div>
-            <div style="padding:36px 30px;color:#555;font-size:16px;line-height:1.6;">
-                <h2 style="color:#222;margin-top:0;">${esc(T.okTitle)}</h2>
-                <p>${esc(T.hello)} ${esc(lead.firstName)},</p>
-                <p>${T.emailBody(service, esc(name))}</p>
-                <div style="background:#f5f5f5;border-left:4px solid ${color};padding:14px 16px;margin:22px 0;">
-                    <strong>${esc(T.details)}</strong><br>${esc(lead.firstName)} ${esc(lead.lastName)} · ${esc(lead.phone)}${service ? ` · ${service}` : ''}
-                </div>
-                <p>${esc(T.emailNext)}</p>
-                <p style="text-align:center;margin-top:32px;"><a href="${esc(back)}" style="background:${color};color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;">${esc(T.back)}</a></p>
-            </div>
-            <div style="background:#eee;padding:16px;text-align:center;font-size:12px;color:#888;">© ${new Date().getFullYear()} ${esc(name)}${d.address ? ` · ${esc(d.address)}` : ''}</div>
-        </div></div>`;
-    try {
-        await fetch('/api/emails/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to: lead.email, subject: T.emailSubject(name), html }) });
-    } catch (e) { console.warn('Mockup email failed:', e); }
 }
 
 // ---------- load ----------

@@ -374,6 +374,12 @@ function mountDemos(app, { verifyToken }) {
         catch (e) { if (e.status !== 400) console.error('[Demo discovery]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
     });
 
+    // Confirmation email of the demo site's request form (public, one email per fresh request) — see mockup-email.js
+    router.post('/:id/mockup-email', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./mockup-email').sendMockupEmail(req.params.id, req.body || {})) }); }
+        catch (e) { if (!e.status) console.error('[Demo mockup email]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
     // Voice agent (Vapi web call): 5 calls per demo for its whole life, 2 min each — see voice.js
     const voiceIpHits = new Map();
     const voiceIpOk = (req) => {
