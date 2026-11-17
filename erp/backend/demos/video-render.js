@@ -289,6 +289,7 @@ function scenePlan(d, script, presence) {
                 await sleep(600);
                 await page.evaluate(() => { const b = document.querySelector('.qv-go'); if (b) b.onclick = (e) => e.preventDefault(); }).catch(() => { });
                 await clickOn(page, '.qv-go');
+                await page.evaluate(() => { const c = document.getElementById('qv-cursor'); if (c) c.style.transform = `translate(${innerWidth * .82}px, ${innerHeight * .86}px)`; }).catch(() => { });
                 await page.evaluate(() => {
                     const ui = document.querySelector('.qv'); const role = ui?.querySelector('.qv-role');
                     if (!role) return;
@@ -368,16 +369,16 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
         if (ci >= 0) {
             const male = require('./voice').isMale(d.erp?.agentName);
             const caller = male ? { voice: 'Telnyx.Ultra.2747b6cf-fa34-460c-97db-267566918881', name: 'Sarah Miller' } : { voice: 'Telnyx.Ultra.565510e8-6b45-45de-8758-13588fbaec73', name: 'Mike Carter' };
-            const second = `Your earliest opening works for me. My name is ${caller.name}, and my number is 555-0142.`;
-            const replies = (await askAgent([script.callQuestion || 'Hi, I would like to book an appointment. What do you have this week?', second])).map(r => { try { return JSON.parse(r).reply || ''; } catch (_) { return ''; } });
-            const short = (t) => (String(t).match(/[^.!?]+[.!?]+/g) || [String(t)]).reduce((a, s) => (a.length + s.length <= 190 || !a ? a + s : a), '').trim();
-            if (replies.length === 2 && replies.every(Boolean)) {
+            // One exchange keeps the video short: the caller asks and gives what Harper needs to book in the same breath
+            const ask = `${(script.callQuestion || 'Hi, I would like to book an appointment.').replace(/\s*$/, '')} Your earliest opening works for me. I'm ${caller.name}, 555-0142.`;
+            const replies = (await askAgent([ask])).map(r => { try { return JSON.parse(r).reply || ''; } catch (_) { return ''; } });
+            // Spoken reply: first sentence + the one that confirms the booking (the point of the call), ≤ ~280 chars
+            const short = (t) => { const ss = (String(t).match(/[^.!?]+[.!?]+/g) || [String(t)]).map(x => x.trim()); const keep = [ss[0], ...ss.slice(1).filter(x => /book|confirm|schedul|set (you )?(up|for)|appointment|see you|reserved/i.test(x)).slice(0, 2)].filter(Boolean); let out = ''; for (const x of keep) if (!out || out.length + x.length <= 280) out += (out ? ' ' : '') + x; return out; };
+            if (replies.length >= 1 && replies[0]) {
                 callTurns = [
                     { role: 'assistant', text: `Hi, thanks for calling ${d.clinicName}, this is ${d.erp?.agentName || 'the front desk'}. How can I help you today?` },
-                    { role: 'user', text: script.callQuestion },
-                    { role: 'assistant', text: short(replies[0]) },
-                    { role: 'user', text: second },
-                    { role: 'assistant', text: short(replies[1]) }
+                    { role: 'user', text: ask },
+                    { role: 'assistant', text: short(replies[0]) }
                 ].map(t => ({ ...t, voice: t.role === 'assistant' ? (male ? 'Azure.en-US-AndrewNeural' : VOICE) : caller.voice }));
             }
         }
