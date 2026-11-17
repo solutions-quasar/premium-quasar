@@ -637,15 +637,18 @@ export function openQuoteEditor(item, ctx) {
             { k: 'del', icon: 'delete_outline', label: L('Supprimer', 'Delete'), danger: true, run: remove }
         ]);
     }
-    async function close() {
+    // fromHistory: the browser's Back button already left the editor's history step
+    async function close(fromHistory = false) {
         await flush();
         dispose();
         ctx.onClose?.();
+        if (!fromHistory && history.state?.quoteEditor === editorKey) history.back();
     }
     function dispose() {
         clearTimeout(saveTimer);
         unsub?.(); unsub = null;
         document.removeEventListener('keydown', onKey);
+        window.removeEventListener('popstate', onPop);
         document.querySelector('.qe-menu')?.remove();
         import('./quote_assistant.js?v=20261112r').then(m => m.closeQuoteAssistant()).catch(() => { });
         root.remove();
@@ -738,5 +741,10 @@ export function openQuoteEditor(item, ctx) {
     root.innerHTML = `<div class="qe-top"></div><div class="qe-main"><div class="qe-doc"><div class="qe-paper"></div></div></div>`;
     paintTop(); paintDoc(); paintAi(); listen();
     open = { root, dispose };
+    // Browser Back closes the editor (and saves) instead of leaving it on screen over another page
+    const editorKey = `qe-${Date.now()}`;
+    history.pushState({ ...(history.state || {}), quoteEditor: editorKey }, '', location.href);
+    function onPop() { if (history.state?.quoteEditor !== editorKey) close(true); }
+    window.addEventListener('popstate', onPop);
     return { close };
 }
