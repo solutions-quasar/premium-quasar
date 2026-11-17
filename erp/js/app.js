@@ -228,7 +228,7 @@ const MODULE_TITLES = {
     '': { fr: 'Tableau de Bord', en: 'Dashboard' },
     '#dashboard': { fr: 'Tableau de Bord', en: 'Dashboard' },
     '#crm': { fr: 'Clients', en: 'Clients' },
-    '#workspace': { fr: 'Espace de travail', en: 'Workspace' },
+    '#workspace': { fr: 'Notion', en: 'Notion' },
     '#prospection': { fr: 'Réglages IA', en: 'AI Settings' },
     '#leads': { fr: 'Pipeline', en: 'Pipeline' },
     '#sms': { fr: 'Messages', en: 'Messages' },
