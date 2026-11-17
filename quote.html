@@ -7,6 +7,7 @@
     <title>Soumission | Solutions Quasar</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650;700&display=swap" rel="stylesheet">
     <style>
         :root { --bg: #08090a; --card: #121418; --card2: #171a1f; --border: #2d3139; --gold: #dfa53a; --text: #fff; --dim: #94a3b8; --ok: #3ecf8e; --err: #ef4444; }
         * { box-sizing: border-box; }
@@ -88,8 +89,113 @@
         .loading { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 80px 0; }
         footer { text-align: center; color: var(--dim); font-size: .75rem; padding: 20px; }
         footer a { color: var(--dim); }
+        /* ---------- Client dossier (quote told as a plan) ---------- */
+        body.dossier { font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; }
+        body.dossier main { display: block; max-width: none; padding: 0; }
+        .dz { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+        .d-cover { position: relative; min-height: min(78vh, 720px); display: flex; align-items: flex-end; background: #0b0d10 center/cover no-repeat; overflow: hidden; }
+        .d-cover::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8,9,10,.25) 0%, rgba(8,9,10,.55) 45%, #08090a 100%), radial-gradient(60% 60% at 90% 0%, rgba(223,165,58,.22), transparent 60%); }
+        .d-cover .dz { position: relative; width: 100%; padding-top: 120px; padding-bottom: 56px; }
+        .d-for { display: inline-flex; align-items: center; gap: 10px; font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+        .d-for::before { content: ''; width: 28px; height: 2px; background: var(--gold); }
+        .d-cover h1 { font-size: clamp(2.1rem, 6vw, 4.2rem); line-height: 1.02; letter-spacing: -.04em; font-weight: 650; margin: 18px 0 0; max-width: 900px; }
+        .d-cover .who { font-size: clamp(1rem, 2.2vw, 1.25rem); color: #cbd5e1; margin-top: 16px; }
+        .d-cover .meta { margin-top: 18px; }
+        .d-ctas { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 28px; }
+        .d-btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 13px 22px; font-weight: 700; font-size: .95rem; text-decoration: none; border: 1px solid var(--border); color: #fff; background: rgba(255,255,255,.04); cursor: pointer; font-family: inherit; }
+        .d-btn.gold { background: linear-gradient(135deg, #dfa53a, #f0c468); color: #0b0d10; border: 0; box-shadow: 0 18px 40px -18px rgba(223,165,58,.7); }
+        .d-btn .material-icons { font-size: 1.15rem; }
+        .d-sec { padding: 72px 0; border-top: 1px solid rgba(255,255,255,.06); }
+        .d-eye { font-size: .75rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 700; display: flex; align-items: center; gap: 10px; }
+        .d-eye b { width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(223,165,58,.5); display: inline-flex; align-items: center; justify-content: center; font-size: .72rem; letter-spacing: 0; }
+        .d-sec .dz > h2 { font-size: clamp(1.6rem, 3.6vw, 2.5rem); letter-spacing: -.03em; line-height: 1.1; margin: 14px 0 0; font-weight: 650; max-width: 760px; }
+        .d-lead { font-size: 1.08rem; line-height: 1.65; color: #cbd5e1; max-width: 760px; margin-top: 18px; white-space: pre-line; }
+        .d-grid { display: grid; gap: 14px; margin-top: 30px; }
+        .d-grid.c2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+        .d-grid.c4 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+        .d-chal { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--border); line-height: 1.5; }
+        .d-chal .material-icons { color: #f59e0b; font-size: 1.3rem; margin-top: 1px; }
+        .d-facts { margin-top: 26px; padding: 18px; border-radius: 16px; border: 1px dashed rgba(255,255,255,.14); }
+        .d-facts small { color: var(--dim); font-size: .78rem; display: block; margin-bottom: 10px; }
+        .d-facts div { display: flex; flex-wrap: wrap; gap: 10px; }
+        .d-fact { padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
+        .d-fact b { display: block; font-size: 1.25rem; letter-spacing: -.02em; }
+        .d-fact span { font-size: .78rem; color: var(--dim); }
+        .d-goal { padding: 24px; border-radius: 20px; background: var(--card); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+        .d-goal .ic { width: 52px; height: 52px; border-radius: 14px; background: rgba(223,165,58,.12); border: 1px solid rgba(223,165,58,.3); display: flex; align-items: center; justify-content: center; color: var(--gold); margin-bottom: 6px; }
+        .d-goal .ic .material-icons { font-size: 1.6rem; }
+        .d-goal b { font-size: 1.15rem; letter-spacing: -.01em; }
+        .d-goal p { margin: 0; color: var(--dim); line-height: 1.55; font-size: .93rem; }
+        .d-phases { display: flex; flex-direction: column; gap: 18px; margin-top: 34px; position: relative; }
+        .d-phase { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); border-radius: 22px; overflow: hidden; background: var(--card); border: 1px solid var(--border); }
+        .d-phase.noimg { grid-template-columns: 1fr; }
+        .d-phase .img { background: #0b0d10 center/cover no-repeat; min-height: 260px; position: relative; }
+        .d-phase .img::after { content: attr(data-n); position: absolute; left: 18px; top: 14px; font-size: 4.5rem; font-weight: 700; letter-spacing: -.05em; color: rgba(255,255,255,.9); text-shadow: 0 6px 30px rgba(0,0,0,.5); }
+        .d-phase .txt { padding: 28px; display: flex; flex-direction: column; gap: 10px; }
+        .d-phase .dur { font-size: .76rem; font-weight: 700; color: var(--gold); letter-spacing: .08em; text-transform: uppercase; }
+        .d-phase h3 { margin: 0; font-size: 1.45rem; letter-spacing: -.02em; }
+        .d-phase .out { color: #cbd5e1; line-height: 1.6; margin: 0; }
+        .d-deliv { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+        .d-deliv li { display: flex; gap: 10px; align-items: flex-start; font-size: .92rem; line-height: 1.45; }
+        .d-deliv li .material-icons { font-size: 1.1rem; color: var(--ok); margin-top: 1px; }
+        .d-deliv li .material-icons.opt { color: var(--gold); }
+        .d-deliv li span b { display: block; }
+        .d-deliv li span small { color: var(--dim); font-size: .86rem; }
+        .d-deliv .tag { display: inline-block; font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--gold); border: 1px solid rgba(223,165,58,.35); padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+        .d-demo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0; border-radius: 22px; overflow: hidden; border: 1px solid rgba(223,165,58,.35); background: var(--card); margin-top: 30px; }
+        .d-demo .img { background: #0b0d10 center/cover no-repeat; min-height: 300px; }
+        .d-demo .txt { padding: 30px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+        .d-demo .txt p { margin: 0; color: #cbd5e1; line-height: 1.6; }
+        .d-why { padding: 22px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); }
+        .d-why .material-icons { color: var(--gold); font-size: 1.6rem; }
+        .d-why b { display: block; margin: 10px 0 6px; font-size: 1.05rem; }
+        .d-why p { margin: 0; color: var(--dim); font-size: .9rem; line-height: 1.55; }
+        .d-inv { display: grid; grid-template-columns: minmax(0, 1fr) 370px; gap: 24px; align-items: start; margin-top: 30px; }
+        body.dossier .sum { top: 72px; }
+        .ben { margin: 6px 0 0; color: #e9d5a7; font-size: .9rem; line-height: 1.5; display: flex; gap: 6px; }
+        .ben .material-icons { font-size: 1rem; color: var(--gold); margin-top: 2px; }
+        details.tech { margin-top: 8px; }
+        details.tech summary { cursor: pointer; color: var(--dim); font-size: .8rem; list-style: none; display: inline-flex; align-items: center; gap: 4px; user-select: none; }
+        details.tech summary::-webkit-details-marker { display: none; }
+        details.tech summary .material-icons { font-size: 1rem; transition: transform .2s; }
+        details.tech[open] summary .material-icons { transform: rotate(90deg); }
+        details.more { margin-top: 16px; }
+        details.more > summary { cursor: pointer; list-style: none; padding: 16px 20px; border-radius: 16px; background: var(--card); border: 1px solid var(--border); font-weight: 700; display: flex; align-items: center; gap: 10px; }
+        details.more > summary::-webkit-details-marker { display: none; }
+        details.more[open] > summary { border-radius: 16px 16px 0 0; }
+        details.more > div { border: 1px solid var(--border); border-top: 0; border-radius: 0 0 16px 16px; padding: 20px; background: var(--card); }
+        .d-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: none; align-items: center; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(8,9,10,.94); backdrop-filter: blur(10px); border-top: 1px solid var(--border); }
+        .d-bar div { flex: 1; min-width: 0; font-size: .8rem; color: var(--dim); }
+        .d-bar div b { display: block; color: #fff; font-size: 1.05rem; }
+        .d-bar .d-btn { padding: 11px 18px; }
+        @media (max-width: 640px) {
+            /* Lines: text on the full width, price on its own row (the toggle stays on the left) */
+            body.dossier .item { flex-wrap: wrap; row-gap: 6px; }
+            body.dossier .item-main { flex: 1 1 calc(100% - 60px); }
+            body.dossier .item-price { flex: 1 0 100%; text-align: left; display: flex; align-items: baseline; gap: 8px; }
+            body.dossier .item.opt .item-price { padding-left: 58px; }
+            body.dossier .item-price strong { display: inline; }
+        }
+        @media (max-width: 900px) {
+            .d-inv { grid-template-columns: 1fr; }
+            .d-phase, .d-demo { grid-template-columns: 1fr; }
+            .d-phase .img { min-height: 200px; }
+            .d-demo .img { min-height: 210px; }
+            .d-sec { padding: 52px 0; }
+            .d-bar.on { display: flex; }
+            body.dossier footer { padding-bottom: 90px; }
+        }
         @media print {
             :root { --bg: #fff; --card: #fff; --border: #ddd; --text: #111; --dim: #555; --gold: #b7791f; }
+            .d-cover { min-height: 0; color: #111; background-image: none !important; }
+            .d-cover::before, .d-ctas, .d-bar, details.tech summary { display: none !important; }
+            .d-cover h1, .d-sec .dz > h2 { color: #111; }
+            .d-lead, .d-phase .out, .d-demo .txt p, .d-cover .who { color: #333 !important; }
+            .d-phase, .d-goal, .d-chal, .d-why { break-inside: avoid; }
+            .d-phase .img { min-height: 180px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            details.tech > *:not(summary), details.more > div { display: block !important; }
+            .ben { color: #7a5a14; }
+            .d-inv { display: block; }
             header .hdr-r, .sum form, .noprint, footer { display: none !important; }
             body, .brand { color: #111; }
             main { display: block; padding: 0; }
@@ -220,7 +326,175 @@
             </div>`;
         }
 
+        // ---------- Client dossier: the quote told as a plan (when the team wrote one) ----------
+        const icon = (n) => `<span class="material-icons">${esc(n)}</span>`;
+        function factsHtml(p) {
+            if (!p) return '';
+            const f = [
+                p.score != null && [`${p.score}/100`, L('vitesse de votre site sur mobile (Google)', 'your site speed on mobile (Google)')],
+                p.lcp && [esc(p.lcp), L('avant que votre page s\'affiche sur un téléphone', 'before your page shows on a phone')],
+                // A rating only means something with enough reviews: below 10, show the number of reviews
+                p.reviews != null && (p.reviews >= 10 && p.rating
+                    ? [`${String(p.rating).replace('.', lang === 'en' ? '.' : ',')}★`, L(`sur ${p.reviews} avis Google`, `from ${p.reviews} Google reviews`)]
+                    : [String(p.reviews), L(`avis Google pour l'instant`, `Google review${p.reviews === 1 ? '' : 's'} so far`)]),
+                p.chat === false && ['—', L('pas de clavardage sur votre site', 'no chat on your site')],
+                p.booking === false && ['—', L('pas de réservation en ligne', 'no online booking')]
+            ].filter(Boolean);
+            if (!f.length) return '';
+            return `<div class="d-facts"><small>${L('Mesuré sur votre présence actuelle', 'Measured on your current online presence')}</small><div>${f.map(([v, t]) => `<div class="d-fact"><b>${v}</b><span>${t}</span></div>`).join('')}</div></div>`;
+        }
+        function delivHtml(i) {
+            return `<li><span class="material-icons ${i.optional ? 'opt' : ''}">${i.optional ? 'add_circle_outline' : 'check_circle'}</span><span><b>${esc(i.title)}${i.monthly ? `<span class="tag">${L('Mensuel', 'Monthly')}</span>` : ''}${i.optional ? `<span class="tag">${L('Option', 'Option')}</span>` : ''}</b>${i.benefit ? `<small>${esc(i.benefit)}</small>` : ''}</span></li>`;
+        }
+        function dItemHtml(i) {
+            // Same line as the plain quote, plus "what it changes for you" and the technical details folded
+            const html = itemHtml(i);
+            const tech = details(i.details);
+            return html.replace(/<div class="item-main">([\s\S]*?)<\/div>\s*<div class="item-price">/, () => `<div class="item-main">
+                <div class="item-title">${esc(i.title)}${i.optional ? `<span class="opt-tag">${L('Option', 'Option')}</span>` : ''}</div>
+                ${i.benefit ? `<div class="ben">${icon('east')}<span>${esc(i.benefit)}</span></div>` : ''}
+                ${tech ? `<details class="tech"><summary>${icon('chevron_right')}${L('Détails techniques', 'Technical details')}</summary>${tech}</details>` : ''}
+            </div>
+            <div class="item-price">`);
+        }
+        function investHtml() {
+            const s = q.scope || {};
+            const blocks = [[L('Ce qui est inclus', 'What is included'), s.included], [L('Non inclus', 'Not included'), s.excluded], [L('Hypothèses', 'Assumptions'), s.assumptions], [L('Échéancier', 'Timeline'), q.timeline], [L('Conditions', 'Conditions'), q.notes]].filter(([, v]) => v && v.trim());
+            const main = q.items.filter(i => !i.optional && !i.monthly), monthly = q.items.filter(i => !i.optional && i.monthly), opts = q.items.filter(i => i.optional);
+            return `<div class="stack">
+                    ${main.length ? `<div class="card"><h2>${L('Le projet', 'The project')}</h2>${main.map(dItemHtml).join('')}</div>` : ''}
+                    ${monthly.length ? `<div class="card"><h2 style="display:flex; align-items:center; gap:8px;"><span class="material-icons" style="color:var(--gold); font-size:1.2rem;">autorenew</span>${L('Services mensuels', 'Monthly services')}</h2>${monthly.map(dItemHtml).join('')}</div>` : ''}
+                    ${opts.length ? `<div class="card"><h2>${L('Options à ajouter si vous le souhaitez', 'Options you can add')}</h2>${opts.map(dItemHtml).join('')}</div>` : ''}
+                    ${blocks.length ? `<details class="more"><summary>${icon('description')}${L('Portée, échéancier et conditions', 'Scope, timeline and conditions')}</summary><div><div class="cols">${blocks.map(([h, v]) => `<div class="block"><h3>${h}</h3><div>${esc(v)}</div></div>`).join('')}</div></div></details>` : ''}
+                    <div class="dim" style="font-size:.75rem; line-height:1.6;">${esc(q.company.name)} · ${esc(q.company.address)} · ${esc(q.company.email)}${q.taxes.filter(t => t.number).map(t => ` · ${esc(t.name)} ${esc(t.number)}`).join('')}</div>
+                </div>
+                ${summaryHtml()}`;
+        }
+        function barHtml() {
+            const t = totals();
+            const amount = t.subtotal > 0 ? `${money(t.total)}` : t.monthly.subtotal ? `${money(t.monthly.total)} ${perMonth()}` : '';
+            const label = q.status === 'accepted' ? L('Soumission acceptée', 'Quote accepted') : q.status === 'declined' ? L('Soumission refusée', 'Quote declined') : L('Votre investissement', 'Your investment');
+            return `<div>${label}<b>${amount}</b></div><a class="d-btn gold" href="#invest">${q.status === 'open' && !q.expired ? L('Accepter', 'Accept') : L('Voir', 'View')}</a>`;
+        }
+        function renderDossier() {
+            const d = q.dossier;
+            const company = q.client.company || q.client.name || '';
+            const phases = d.phases.map((p, k) => ({ ...p, k, items: q.items.filter(i => i.phase === k) }));
+            const unphased = q.items.filter(i => i.phase == null || i.phase >= d.phases.length);
+            if (unphased.length && phases.length) phases[phases.length - 1].items.push(...unphased);
+            let n = 0;
+            const num = () => `<b>${++n}</b>`;
+            const why = [
+                ['tune', L('100 % sur mesure', '100% custom'), L('Nous partons de votre façon de travailler, pas d\'un logiciel tout fait à adapter.', 'We start from how you work, not from a premade software you have to adapt to.')],
+                ['filter_alt', L('Rien de superflu', 'Nothing you don\'t need'), L('Vous payez pour ce qui vous sert. Pas de fonctions inutiles, pas une once de moins.', 'You pay for what serves you. No useless features, and not an ounce less.')],
+                ['key', L('Il vous appartient', 'It belongs to you'), L('Votre site, vos données et votre système sont à vous.', 'Your site, your data and your system are yours.')],
+                ['handshake', L('Un partenaire d\'ici', 'A local partner'), L('Une équipe québécoise, bilingue, qui vous parle directement.', 'A bilingual team based in Québec that talks to you directly.')]
+            ];
+            document.body.classList.add('dossier');
+            app.innerHTML = `
+                <section class="d-cover" style="${d.images.cover ? `background-image:url('${esc(d.images.cover)}')` : ''}">
+                    <div class="dz">
+                        <div class="d-for">${L('Proposition préparée pour', 'Proposal prepared for')} ${esc(company)}</div>
+                        <h1>${esc(d.headline || L('Votre plan', 'Your plan'))}</h1>
+                        ${q.intro ? `<div class="who" style="max-width:760px; line-height:1.55; white-space:pre-line;">${esc(q.intro)}</div>` : ''}
+                        <div class="meta">
+                            <span>${L('Soumission', 'Quote')} ${esc(q.number)}</span>
+                            ${q.date ? `<span>${day(q.date)}</span>` : ''}
+                            ${q.validUntil ? `<span>${L('Valide jusqu\'au', 'Valid until')} ${day(q.validUntil)}</span>` : ''}
+                            <span>${esc(q.company.name)}</span>
+                        </div>
+                        <div class="d-ctas noprint"><a class="d-btn gold" href="#plan">${icon('south')}${L('Découvrir le plan', 'See the plan')}</a><a class="d-btn" href="#invest">${icon('payments')}${L('Votre investissement', 'Your investment')}</a></div>
+                    </div>
+                </section>
+
+                ${d.situation || d.challenges.length || d.demo?.presence ? `<section class="d-sec"><div class="dz">
+                    <div class="d-eye">${num()}${L('Où vous en êtes', 'Where you are today')}</div>
+                    <h2>${L('Ce que vous nous avez dit', 'What you told us')}</h2>
+                    ${d.situation ? `<div class="d-lead">${esc(d.situation)}</div>` : ''}
+                    ${d.challenges.length ? `<div class="d-grid c2">${d.challenges.map(c => `<div class="d-chal">${icon('error_outline')}<span>${esc(c)}</span></div>`).join('')}</div>` : ''}
+                    ${factsHtml(d.demo?.presence)}
+                </div></section>` : ''}
+
+                ${d.goals.length ? `<section class="d-sec"><div class="dz">
+                    <div class="d-eye">${num()}${L('Vos objectifs', 'Your goals')}</div>
+                    <h2>${L('Les résultats que vous voulez', 'The results you want')}</h2>
+                    <div class="d-grid c4">${d.goals.map(g => `<div class="d-goal"><div class="ic">${icon(g.icon)}</div><b>${esc(g.title)}</b><p>${esc(g.text)}</p></div>`).join('')}</div>
+                </div></section>` : ''}
+
+                ${phases.length ? `<section class="d-sec" id="plan"><div class="dz">
+                    <div class="d-eye">${num()}${L('Notre stratégie', 'Our strategy')}</div>
+                    <h2>${L('Comment on y arrive, étape par étape', 'How we get there, step by step')}</h2>
+                    <div class="d-phases">${phases.map(p => {
+                        const img = d.images[`phase${p.k}`];
+                        return `<div class="d-phase ${img ? '' : 'noimg'}">
+                            ${img ? `<div class="img" data-n="${String(p.k + 1).padStart(2, '0')}" style="background-image:url('${esc(img)}')"></div>` : ''}
+                            <div class="txt">
+                                <div class="dur">${L('Étape', 'Step')} ${p.k + 1}${p.duration ? ` · ${esc(p.duration)}` : ''}</div>
+                                <h3>${esc(p.title)}</h3>
+                                ${p.outcome ? `<p class="out">${esc(p.outcome)}</p>` : ''}
+                                ${p.items.length ? `<ul class="d-deliv">${p.items.map(delivHtml).join('')}</ul>` : ''}
+                            </div>
+                        </div>`;
+                    }).join('')}</div>
+                </div></section>` : ''}
+
+                ${d.demo ? `<section class="d-sec"><div class="dz">
+                    <div class="d-eye">${num()}${L('Voyez-le en vrai', 'See it for real')}</div>
+                    <h2>${L('Nous avons déjà commencé à le construire', 'We already started building it')}</h2>
+                    <div class="d-demo">
+                        <div class="img" style="${d.demo.image ? `background-image:url('${esc(d.demo.image)}')` : ''}"></div>
+                        <div class="txt">
+                            <p>${L('Explorez votre nouveau site et votre logiciel de gestion, préparés pour vous. Essayez la réceptionniste IA : posez-lui une question, comme le feraient vos clients.', 'Explore your new website and your business software, prepared for you. Try the AI receptionist: ask it a question, like your customers would.')}</p>
+                            <div class="d-ctas noprint" style="margin-top:6px;">
+                                <a class="d-btn gold" href="${esc(d.demo.url)}" target="_blank" rel="noopener">${icon('language')}${L('Votre nouveau site', 'Your new website')}</a>
+                                ${d.demo.erpUrl ? `<a class="d-btn" href="${esc(d.demo.erpUrl)}" target="_blank" rel="noopener">${icon('dashboard')}${L('Votre logiciel', 'Your software')}</a>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                </div></section>` : ''}
+
+                <section class="d-sec"><div class="dz">
+                    <div class="d-eye">${num()}${L('Pourquoi Solutions Quasar', 'Why Solutions Quasar')}</div>
+                    <h2>${L('Exactement ce dont vous avez besoin. Rien de moins.', 'Exactly what you need. Nothing less.')}</h2>
+                    <div class="d-grid c4">${why.map(([ic, t, p]) => `<div class="d-why">${icon(ic)}<b>${t}</b><p>${p}</p></div>`).join('')}</div>
+                </div></section>
+
+                <section class="d-sec" id="invest"><div class="dz">
+                    <div class="d-eye">${num()}${L('Votre investissement', 'Your investment')}</div>
+                    <h2>${L('Ce que comprend votre projet', 'What your project includes')}</h2>
+                    <div class="d-inv" id="d-inv">${investHtml()}</div>
+                </div></section>
+                <div class="d-bar noprint" id="d-bar">${barHtml()}</div>`;
+            bind();
+            watchBar();
+        }
+        /** Options / acceptance only change the investment part: repaint it alone (keeps the scroll and open details). */
+        function renderInvest() {
+            const box = document.getElementById('d-inv');
+            if (!box) return render();
+            box.innerHTML = investHtml();
+            document.getElementById('d-bar').innerHTML = barHtml();
+            bind();
+        }
+        // Mobile: a bottom bar with the total and "Accept", hidden once the investment part is on screen
+        let barObs = null;
+        function watchBar() {
+            barObs?.disconnect();
+            const bar = document.getElementById('d-bar'), inv = document.getElementById('invest'), cover = document.querySelector('.d-cover');
+            if (!bar || !inv || !('IntersectionObserver' in window)) return;
+            const seen = { inv: false, cover: true };
+            barObs = new IntersectionObserver((list) => {
+                list.forEach(e => { seen[e.target === inv ? 'inv' : 'cover'] = e.isIntersecting; });
+                bar.classList.toggle('on', !seen.inv && !seen.cover);
+            });
+            barObs.observe(inv); barObs.observe(cover);
+        }
+        window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach(x => { x.dataset.wasOpen = x.open ? '1' : ''; x.open = true; }));
+        window.addEventListener('afterprint', () => document.querySelectorAll('details').forEach(x => { x.open = x.dataset.wasOpen === '1'; }));
+
         function render() {
+            if (q.dossier) return renderDossier();
+            document.body.classList.remove('dossier');
             const s = q.scope || {};
             const blocks = [[L('Ce qui est inclus', 'What is included'), s.included], [L('Non inclus', 'Not included'), s.excluded], [L('Hypothèses', 'Assumptions'), s.assumptions]].filter(([, v]) => v && v.trim());
             const main = q.items.filter(i => !i.optional && !i.monthly), monthly = q.items.filter(i => !i.optional && i.monthly), opts = q.items.filter(i => i.optional);
@@ -254,39 +528,40 @@
             bind();
         }
 
+        const repaint = () => (q.dossier ? renderInvest() : render());
         function bind() {
-            app.querySelectorAll('[data-opt]').forEach(i => i.addEventListener('change', () => { i.checked ? picked.add(+i.dataset.opt) : picked.delete(+i.dataset.opt); render(); }));
+            app.querySelectorAll('[data-opt]').forEach(i => i.addEventListener('change', () => { i.checked ? picked.add(+i.dataset.opt) : picked.delete(+i.dataset.opt); repaint(); }));
             const name = app.querySelector('#name');
             if (name) name.addEventListener('input', () => { signer = name.value; app.querySelector('#sig').textContent = signer; });
             const ag = app.querySelector('#agree');
             if (ag) ag.addEventListener('change', () => { agree = ag.checked; });
-            app.querySelector('#decline')?.addEventListener('click', () => { declining = true; error = ''; render(); });
-            app.querySelector('#back')?.addEventListener('click', () => { declining = false; error = ''; render(); });
+            app.querySelector('#decline')?.addEventListener('click', () => { declining = true; error = ''; repaint(); });
+            app.querySelector('#back')?.addEventListener('click', () => { declining = false; error = ''; repaint(); });
             app.querySelector('#accept-f')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 error = '';
-                if (signer.trim().length < 2) { error = L('Écrivez votre nom complet pour signer.', 'Type your full name to sign.'); return render(); }
-                if (!agree) { error = L('Cochez la case pour confirmer votre acceptation.', 'Check the box to confirm your acceptance.'); return render(); }
-                busy = true; render();
+                if (signer.trim().length < 2) { error = L('Écrivez votre nom complet pour signer.', 'Type your full name to sign.'); return repaint(); }
+                if (!agree) { error = L('Cochez la case pour confirmer votre acceptation.', 'Check the box to confirm your acceptance.'); return repaint(); }
+                busy = true; repaint();
                 try {
                     const r = await call(`/accept`, { name: signer.trim(), selected: [...picked], acceptTerms: true });
                     if (r.depositUrl) { location.href = r.depositUrl; return; }
                     busy = false;
                     return refresh();
                 } catch (err) { error = err.message; }
-                busy = false; render();
+                busy = false; repaint();
             });
             app.querySelector('#decline-f')?.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                busy = true; render();
+                busy = true; repaint();
                 try { await call(`/decline`, { reason: (app.querySelector('#reason')?.value || '').trim() }); busy = false; declining = false; return refresh(); }
                 catch (err) { error = err.message; }
-                busy = false; declining = false; render();
+                busy = false; declining = false; repaint();
             });
             app.querySelector('#pay')?.addEventListener('click', async (e) => {
                 e.currentTarget.disabled = true;
                 try { const r = await call(`/deposit`, {}); location.href = r.depositUrl; }
-                catch (err) { error = err.message; render(); }
+                catch (err) { error = err.message; repaint(); }
             });
         }
 

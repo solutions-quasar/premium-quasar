@@ -13,6 +13,7 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
+import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=1';
 
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
@@ -137,7 +138,7 @@ let open = null; // the editor currently on screen
  */
 export function openQuoteEditor(item, ctx) {
     if (!document.getElementById('qe-styles')) {
-        const s = document.createElement('style'); s.id = 'qe-styles'; s.textContent = STYLES; document.head.appendChild(s);
+        const s = document.createElement('style'); s.id = 'qe-styles'; s.textContent = STYLES + DOSSIER_STYLES; document.head.appendChild(s);
     }
     open?.dispose?.();
     const rules = window.salesSettings?.taxRules || [];
@@ -160,6 +161,7 @@ export function openQuoteEditor(item, ctx) {
     let aiOpen = !q.items.length;
     let saveState = q.id ? 'saved' : 'new';
     let saveTimer = null, saving = null, unsub = null, clients = null, editingClient = !q.clientName;
+    let dossierEl = null, dossierUi = null;
 
     const root = document.createElement('div');
     root.className = 'qe';
@@ -194,7 +196,8 @@ export function openQuoteEditor(item, ctx) {
             clientName: q.clientName || '', clientCompany: q.clientCompany || '', clientEmail: (q.clientEmail || '').trim(), clientPhone: q.clientPhone || '',
             clientAddress: q.clientAddress || '', clientCity: q.clientCity || '', clientLanguage: q.clientLanguage === 'en' ? 'en' : 'fr',
             number: q.number, status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
-            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}) })),
+            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}) })),
+            dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
             followupsEnabled: q.followupsEnabled !== false, commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
@@ -317,6 +320,8 @@ export function openQuoteEditor(item, ctx) {
             <div class="body">
                 <input class="qe-in title" data-f="title" value="${esc(lineTitle(it))}" placeholder="${L('Titre de la ligne (ex. Site web 5 pages)', 'Line title (e.g. 5-page website)')}">
                 <textarea class="qe-ta details" data-f="details" rows="1" placeholder="${L('Ce qui est inclus : une puce par ligne, commencez par « - »', 'What is included: one bullet per line, start with "- "')}">${esc(lineDetails(it))}</textarea>
+                ${q.dossier ? `<div class="qe-benefit"><span class="material-icons">east</span><input class="qe-in" data-f="benefit" value="${esc(it.benefit || '')}" placeholder="${L('Ce que ça change pour le client (sans jargon)', 'What it changes for the client (no jargon)')}">
+                    ${(q.dossier.phases || []).length ? `<select data-f="phase" title="${L('Étape de la stratégie', 'Strategy step')}">${q.dossier.phases.map((ph, k) => `<option value="${k}" ${Number(it.phase) === k ? 'selected' : ''}>${k + 1}. ${esc(ph.title || L('Étape', 'Step'))}</option>`).join('')}</select>` : ''}</div>` : ''}
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px; padding-left:8px;">
                     <button class="qe-chip ${it.monthly ? 'on' : ''}" data-act="monthly" title="${L('Service mensuel : le prix est par mois, affiché à part du projet', 'Monthly service: the price is per month, shown apart from the project')}">${it.monthly ? L('✓ Mensuel', '✓ Monthly') : L('+ Mensuel', '+ Monthly')}</button>
                     <button class="qe-chip ${it.optional ? 'on' : ''}" data-act="opt" title="${L('Option : hors du total, le client peut l\'ajouter sur sa page', 'Optional: not in the total, the client can add it on their page')}">${it.optional ? L('✓ Option', '✓ Optional') : L('+ Option', '+ Optional')}</button>
@@ -372,6 +377,7 @@ export function openQuoteEditor(item, ctx) {
                 <div class="qe-h"><span>${L('Message au client', 'Message to the client')}</span></div>
                 <textarea class="qe-ta" data-s="intro" rows="2" placeholder="${L('Quelques phrases chaleureuses qui reformulent le besoin du client et ce que vous proposez. (L\'assistant IA peut l\'écrire.)', 'A few warm sentences restating the client\'s need and what you propose. (The AI assistant can write it.)')}">${esc(q.intro || '')}</textarea>
             </div>
+            <div id="qe-dossier-slot"></div>
             <div class="qe-card">
                 <div class="qe-h"><span>${L('Ce que nous proposons', 'What we propose')}</span></div>
                 <div class="qe-lines">${q.items.length ? q.items.map(lineHtml).join('') : `<div style="color:var(--text-muted, #94a3b8); font-size:.88rem; padding:6px 0;">${L('Aucune ligne pour l\'instant. Ajoutez-en une, partez d\'un modèle, ou décrivez le projet à l\'assistant IA.', 'No lines yet. Add one, start from a template, or describe the project to the AI assistant.')}</div>`}</div>
@@ -384,6 +390,16 @@ export function openQuoteEditor(item, ctx) {
                 <div style="border-top:1px solid var(--border, #2d3139); margin-top:16px; padding-top:14px;" id="qe-totals">${totalsHtml()}</div>
             </div>
             ${sectionsHtml()}`;
+        // The dossier panel is one element kept across repaints (it may be busy writing or generating images)
+        if (!dossierEl) {
+            dossierEl = document.createElement('div');
+            dossierUi = mountDossier(dossierEl, q, {
+                apiBase: API_BASE, getToken: token, flush: async () => { saveState = 'pending'; await flush(); },
+                getQuote: () => ({ ...payload(), clientCity: q.clientCity }),
+                onChange: changed, onLines: () => paintDoc()
+            });
+        } else dossierUi.paint();
+        paper.querySelector('#qe-dossier-slot').replaceWith(dossierEl);
         root.querySelector('.qe-doc').scrollTop = scroll;
         paper.querySelectorAll('.qe-ta').forEach(autosize);
     }
@@ -403,7 +419,12 @@ export function openQuoteEditor(item, ctx) {
         });
     }
     function applyAi(p) {
-        if (p.items) q.items = p.items.map(i => ({ desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}) }));
+        if (p.items) q.items = p.items.map((i, k) => {
+            // The assistant may drop benefit / phase: keep the ones of the same line (same title) if it does
+            const old = q.items.find(o => lineTitle(o) === String(i.desc || '').split('\n')[0]) || {};
+            const benefit = i.benefit || old.benefit, phase = Number.isInteger(i.phase) ? i.phase : old.phase;
+            return { desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(benefit ? { benefit } : {}), ...(Number.isInteger(phase) ? { phase } : {}) };
+        });
         if ('commitmentMonths' in p) q.commitmentMonths = p.commitmentMonths;
         if ('intro' in p) q.intro = p.intro;
         if ('notes' in p) q.notes = p.notes;
@@ -555,10 +576,10 @@ export function openQuoteEditor(item, ctx) {
     async function convert() {
         if (!await erpConfirm(L('Créer une facture à partir de cette soumission ?', 'Create an invoice from this quote?'))) return;
         await flush();
-        const { id, aiChat, analysis, ai, publicToken, views, followup, followupsSent, ...rest } = { ...q, ...payload() };
+        const { id, aiChat, analysis, ai, publicToken, views, followup, followupsSent, dossier, ...rest } = { ...q, ...payload() };
         // Options: only the ones the client kept on the quote page
         const keep = new Set(q.acceptance?.selected || []);
-        const items = q.items.map((it, idx) => ({ it, idx })).filter(({ it, idx }) => !it.optional || keep.has(idx)).map(({ it }) => { const { optional, ...line } = it; return line; });
+        const items = q.items.map((it, idx) => ({ it, idx })).filter(({ it, idx }) => !it.optional || keep.has(idx)).map(({ it }) => { const { optional, benefit, phase, ...line } = it; return line; });
         const inv = { ...rest, items, number: `INV-${Date.now().toString().slice(-6)}`, status: 'Draft', createdAt: new Date().toISOString(), convertedFrom: q.id };
         // Totals with the options the client kept
         const sub = r2(inv.items.reduce((n, i) => n + num(i.qty) * num(i.price), 0));
@@ -682,6 +703,8 @@ export function openQuoteEditor(item, ctx) {
         if (line && el.dataset.f) {
             const it = q.items[+line.dataset.i];
             if (el.dataset.f === 'title') setDesc(it, el.value, lineDetails(it));
+            else if (el.dataset.f === 'benefit') it.benefit = el.value;
+            else if (el.dataset.f === 'phase') { it.phase = +el.value; dossierUi?.paint(); }
             else if (el.dataset.f === 'details') setDesc(it, lineTitle(it), el.value);
             else { it[el.dataset.f] = el.value; line.querySelector('[data-total] span').textContent = money(num(it.qty) * num(it.price)); paintTotals(); }
             return changed();

@@ -623,7 +623,7 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
-        import('./quote_editor.js?v=20261114a').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+        import('./quote_editor.js?v=20261117d').then(({ openQuoteEditor }) => openQuoteEditor(item, {
             host,
             onClose: () => { host.innerHTML = ''; loadSalesList(); },
             onOpenInvoice: async (inv) => {

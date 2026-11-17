@@ -66,9 +66,9 @@ async function generate(prompt, quality = 'low') {
     throw last || err('Génération impossible.', 502);
 }
 
-async function store(demoId, slot, buf) {
+const store = (demoId, slot, buf) => storeAt(`demos/ai/${demoId}/${String(slot).replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}.webp`, buf);
+async function storeAt(path, buf) {
     const token = crypto.randomUUID();
-    const path = `demos/ai/${demoId}/${String(slot).replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}.webp`;
     await admin.storage().bucket(BUCKET).file(path).save(buf, {
         contentType: 'image/webp', resumable: false,
         metadata: { cacheControl: 'public, max-age=31536000, immutable', metadata: { firebaseStorageDownloadTokens: token } }
@@ -104,4 +104,4 @@ async function generateImage(demoId, { slot } = {}) {
     return { slot, url, model: workingModel };
 }
 
-module.exports = { generateImage, _promptFor: promptFor };
+module.exports = { generateImage, generate, storeAt, _promptFor: promptFor };

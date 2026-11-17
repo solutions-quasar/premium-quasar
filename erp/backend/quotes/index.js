@@ -21,6 +21,7 @@ const express = require('express');
 const crypto = require('crypto');
 const OpenAI = require('openai');
 const { db } = require('../firebase-admin');
+const { writeDossier, dossierImage, publicDossier } = require('./dossier');
 
 const PUBLIC_BASE = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 const ERP_URL = `${PUBLIC_BASE}/erp/#sales`;
@@ -87,6 +88,7 @@ Ta façon de travailler :
 
 Ta réponse à Benjamin (en français, même si la soumission est en anglais) : courte, concrète. Dis ce que tu as fait, ton raisonnement de prix en une ou deux phrases, et la prochaine question ou suggestion. Pas de Markdown lourd : phrases courtes, tirets au besoin.
 La soumission elle-même (titres, détails, intro, portée, échéancier) est rédigée dans la langue du client : ${lang === 'en' ? 'ANGLAIS' : 'FRANÇAIS'}${lang === 'en' ? '' : ' (français du Québec, vouvoiement)'}.
+Dossier client : si la soumission a des phases (dossierPhases), chaque ligne garde son benefit (une phrase : ce que la ligne change pour le client, sans jargon) et sa phase ; une nouvelle ligne reçoit les deux.
 Benjamin a toujours le dernier mot : tu proposes, il décide et c'est lui qui envoie. Tu ne promets jamais de délai ou de résultat garanti.`;
 
 const TOOLS = [
@@ -105,7 +107,9 @@ const TOOLS = [
                             details: { type: 'string', description: 'What is included, 2-5 lines starting with "- ".' },
                             qty: { type: 'number' }, price: { type: 'number', description: 'Unit price in CAD before tax.' },
                             optional: { type: 'boolean', description: 'true = extra the client may add or not.' },
-                            monthly: { type: 'boolean', description: 'true = recurring service, price is per month.' }
+                            monthly: { type: 'boolean', description: 'true = recurring service, price is per month.' },
+                            benefit: { type: 'string', description: 'Client dossier: one sentence on what this line changes for the client (keep the current one if the line did not change).' },
+                            phase: { type: 'number', description: 'Client dossier: index of the strategy phase of this line (keep the current one).' }
                         },
                         required: ['title', 'qty', 'price']
                     }
@@ -207,7 +211,8 @@ function cleanPatch(a = {}) {
     if (Array.isArray(a.items)) {
         p.items = a.items.slice(0, 40).map(it => ({
             desc: [str(it.title, 200), str(it.details, 2000)].filter(Boolean).join('\n'),
-            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : {})
+            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : {}),
+            ...(str(it.benefit) ? { benefit: str(it.benefit, 240) } : {}), ...(Number.isInteger(it.phase) && it.phase >= 0 ? { phase: Math.min(2, it.phase) } : {})
         })).filter(it => it.desc);
     }
     for (const k of ['intro', 'timeline', 'notes']) if (k in a) p[k] = str(a[k]);
@@ -259,7 +264,8 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
     } else {
         const state = {
             client: { name: quote.clientName, company: quote.clientCompany, email: quote.clientEmail, city: quote.clientCity, language: lang },
-            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly })),
+            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly, ...(i.benefit ? { benefit: i.benefit } : {}), ...(i.phase != null ? { phase: i.phase } : {}) })),
+            dossierPhases: (quote.dossier?.phases || []).map((p, i) => `${i}: ${p.title}`),
             commitmentMonths: quote.commitmentMonths ?? 0,
             intro: quote.intro || '', scope: quote.scope || {}, timeline: quote.timeline || '', notes: quote.notes || '',
             depositPercent: quote.depositPercent ?? null, validDays: quote.validDays ?? null, taxes: (quote.taxes || []).map(t => `${t.name} ${t.rate}%`)
@@ -338,8 +344,9 @@ function publicView(q) {
         scope: q.scope || {},
         items: t.items.map(it => {
             const [title, ...rest] = String(it.desc || '').split('\n');
-            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly };
+            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly, benefit: str(it.benefit, 240), phase: Number.isInteger(it.phase) ? it.phase : null };
         }),
+        dossier: publicDossier(q.dossier),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
         depositPercent: t.depositPercent, commitmentMonths: t.commitmentMonths,
         status: q.acceptance ? 'accepted' : q.declined ? 'declined' : 'open',
@@ -374,7 +381,11 @@ async function viewPublic(token, { track = true, lang = null } = {}) {
 // cached on the quote (translations.{lang} with a hash of the source: re-translated only when the text changes).
 
 const TRANSLATE_MODEL = process.env.QUOTE_TRANSLATE_MODEL || 'gpt-5.4-mini';
-const sourceOf = (v) => ({ intro: v.intro, notes: v.notes, timeline: v.timeline, scope: { included: v.scope?.included || '', excluded: v.scope?.excluded || '', assumptions: v.scope?.assumptions || '' }, items: v.items.map(i => ({ title: i.title, details: i.details })) });
+const sourceOf = (v) => ({
+    intro: v.intro, notes: v.notes, timeline: v.timeline, scope: { included: v.scope?.included || '', excluded: v.scope?.excluded || '', assumptions: v.scope?.assumptions || '' },
+    items: v.items.map(i => ({ title: i.title, details: i.details, benefit: i.benefit || '' })),
+    ...(v.dossier ? { dossier: { headline: v.dossier.headline, situation: v.dossier.situation, challenges: v.dossier.challenges, goals: v.dossier.goals.map(g => ({ title: g.title, text: g.text })), phases: v.dossier.phases } } : {})
+});
 
 async function translated(ref, quote, lang) {
     const src = sourceOf(publicView(quote));
@@ -398,8 +409,16 @@ async function translated(ref, quote, lang) {
         const content = {
             intro: str(out.intro), notes: str(out.notes), timeline: str(out.timeline),
             scope: { included: str(out.scope?.included), excluded: str(out.scope?.excluded), assumptions: str(out.scope?.assumptions) },
-            items: out.items.map(i => ({ title: str(i.title, 300), details: str(i.details) }))
+            items: out.items.map(i => ({ title: str(i.title, 300), details: str(i.details), benefit: str(i.benefit, 240) }))
         };
+        const d = src.dossier, od = out.dossier;
+        if (d && od && (od.goals || []).length === d.goals.length && (od.phases || []).length === d.phases.length && (od.challenges || []).length === d.challenges.length) {
+            content.dossier = {
+                headline: str(od.headline, 120), situation: str(od.situation, 800), challenges: od.challenges.map(c => str(c, 160)),
+                goals: od.goals.map(g => ({ title: str(g.title, 80), text: str(g.text, 240) })),
+                phases: od.phases.map(p => ({ title: str(p.title, 80), outcome: str(p.outcome, 400), duration: str(p.duration, 60) }))
+            };
+        }
         await ref.set({ translations: { [lang]: { hash, content, at: nowIso() } } }, { merge: true });
         return content;
     } catch (e) {
@@ -414,7 +433,11 @@ function applyTranslation(view, c) {
     return {
         ...view, lang: view.lang === 'en' ? 'fr' : 'en', translated: true,
         intro: c.intro, notes: c.notes, timeline: c.timeline, scope: c.scope,
-        items: view.items.map((it, i) => ({ ...it, title: c.items[i]?.title || it.title, details: c.items[i]?.details ?? it.details }))
+        items: view.items.map((it, i) => ({ ...it, title: c.items[i]?.title || it.title, details: c.items[i]?.details ?? it.details, benefit: c.items[i]?.benefit || it.benefit })),
+        dossier: view.dossier && c.dossier ? {
+            ...view.dossier, headline: c.dossier.headline, situation: c.dossier.situation, challenges: c.dossier.challenges,
+            goals: view.dossier.goals.map((g, i) => ({ ...g, ...c.dossier.goals[i] })), phases: c.dossier.phases
+        } : view.dossier
     };
 }
 
@@ -585,6 +608,8 @@ function mountQuotes(app, { verifyToken }) {
     const staff = (req, res, next) => (req.user && req.user.role !== 'client') ? next() : res.status(403).json({ success: false, error: 'Réservé à l\'équipe.' });
 
     router.post('/assistant', verifyToken, staff, handle(async (req) => assistantStep(req.body || {})));
+    router.post('/dossier/write', verifyToken, staff, handle(async (req) => writeDossier(req.body?.quote || {})));
+    router.post('/:id/dossier/image', verifyToken, staff, handle(async (req) => dossierImage(req.params.id, req.body || {})));
     router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user })));
 
     router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' && !req.query.lang, lang: ['fr', 'en'].includes(req.query.lang) ? req.query.lang : null }) })));
