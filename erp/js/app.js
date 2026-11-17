@@ -35,7 +35,7 @@ window.erpApiFetch = erpApiFetch;
 // Imports
 import { initDashboard } from './modules/dashboard.js?v=2';
 import { initCRM, addClient } from './modules/crm.js?v=2';
-import { initCalendar } from './modules/calendar.js?v=37';
+import { initCalendar } from './modules/calendar.js?v=38';
 import { initSales } from './modules/sales.js?v=8';
 import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
 import { initSms } from './modules/sms.js?v=97';
