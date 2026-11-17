@@ -354,6 +354,12 @@ function mountDemos(app, { verifyToken }) {
         }
     });
 
+    // Prospect asks Quasar for a discovery call from their demo (public) — see discovery.js
+    router.post('/:id/discovery', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./discovery').requestDiscovery(req.params.id, req.body || {}, { ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() })) }); }
+        catch (e) { if (e.status !== 400) console.error('[Demo discovery]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
     // Voice agent (Vapi web call): 5 calls per demo for its whole life, 2 min each — see voice.js
     const voiceIpHits = new Map();
     const voiceIpOk = (req) => {

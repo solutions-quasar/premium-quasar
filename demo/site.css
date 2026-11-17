@@ -239,6 +239,9 @@ body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: brig
 .dswitch .erp-link { display: inline-flex; align-items: center; gap: 6px; margin-left: 2px; padding: 8px 13px; border-radius: 999px; background: rgba(255,255,255,.12); font-weight: 600; white-space: nowrap; }
 .dswitch .erp-link:hover { background: rgba(255,255,255,.2); }
 .dswitch .erp-link .material-icons-round { font-size: 1rem; }
+/* Quasar call-to-action for the prospect (quasar-cta.js): gold, apart from the design buttons */
+.dswitch .qcta-btn.ds-cta { margin-left: 4px; padding: 8px 15px; background: linear-gradient(135deg, #DFA53A, #F0C468); color: #0B0D10; font-weight: 700; }
+.dswitch .qcta-btn.ds-cta:hover { background: linear-gradient(135deg, #F0C468, #DFA53A); }
 @keyframes dsIn { from { opacity: 0; transform: translateY(20px); } }
 
 /* Lightbox / loader / not found */

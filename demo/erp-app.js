@@ -4,6 +4,7 @@
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=3';
 import { mountVoice, loadCalls } from '/demo/voice-call.js?v=6';
+import { mountQuasarCta } from '/demo/quasar-cta.js?v=1';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -86,7 +87,7 @@ function applyBrand(design) {
 }
 
 // ---------- state ----------
-let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {}, LIVE = {}, AGENT = null, VOICE = null;
+let DEMO = null, CFG = null, STORE_KEY = '', LOCAL = {}, LIVE = {}, AGENT = null, VOICE = null, CTA = null;
 let DATA = { contacts: [], events: [], convs: [] };
 let CALLS = [];
 let VIEW = 'dashboard', CRM_MODE = 'board', WEEK_OFFSET = 0, OPEN_CONV = null, SEARCH = '';
@@ -192,6 +193,7 @@ function shell() {
                 <span class="mobile-brand">${logo}</span>
                 <h1 id="title"></h1><span class="grow"></span>
                 <label class="search">${mi('search')}<input id="search" placeholder="${esc(T.search)}" autocomplete="off"></label>
+                ${CTA ? CTA.buttonHtml('top-cta') : ''}
                 <button class="btn btn-primary" id="add">${mi('add')}<span class="btn-label">${esc(T.add)}</span></button>
             </header>
             <main class="content" id="view"></main>
@@ -202,6 +204,7 @@ function shell() {
     $$('[data-nav]').forEach(b => b.onclick = () => (b.dataset.nav === 'more' ? moreSheet() : go(b.dataset.nav)));
     $$('[data-lang]').forEach(b => b.onclick = () => setLang(b.dataset.lang));
     $$('.side [data-agent]').forEach(b => b.onclick = () => AGENT?.open());
+    $$('[data-qcta]').forEach(b => b.onclick = () => CTA?.open());
     $('#reset').onclick = () => { localStorage.removeItem(STORE_KEY); loadLocal(); buildData(WEB); toast(T.resetDone); go(VIEW); };
     $('#add').onclick = () => (VIEW === 'calendar' ? eventModal() : contactModal());
     $('#search').oninput = (e) => { SEARCH = e.target.value.trim().toLowerCase(); if (VIEW !== 'crm') { CRM_MODE = 'list'; go('crm'); $('#search').focus(); } else renderView(); };
@@ -549,6 +552,8 @@ async function load() {
         WEB = s.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (_) { WEB = []; }
     buildData(WEB);
+    // Quasar call-to-action for the prospect (top bar button + invitation)
+    CTA = mountQuasarCta({ demo: DEMO, getLang: () => LANG, page: 'erp' });
     shell();
     const refresh = () => { loadLocal(); buildData(WEB); const n = unread(); $$('[data-unread]').forEach(b => { b.textContent = n; b.style.display = n ? '' : 'none'; }); if (!document.querySelector('.drawer, .modal')) renderView(); };
     AGENT = mountAgent({ demo: DEMO, lang: LANG, launcher: false, onChange: refresh });

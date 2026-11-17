@@ -105,7 +105,7 @@ const OVERLAY_CSS = `
 #qv-facts i{width:14px;height:14px;border-radius:50%;background:#f59e0b;flex-shrink:0;align-self:flex-start;margin-top:10px}
 #qv-facts span{display:flex;flex-direction:column;gap:6px}#qv-facts small{font:500 22px/1.25 'Inter',system-ui,sans-serif;color:#b45309}
 .qv{transform:translate(-50%,-50%) scale(1.5)!important;animation:none!important}
-[class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner{display:none!important}`;
+[class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner,.qcta-card,.qcta-btn{display:none!important}`;
 async function prepare(page) {
     await page.addStyleTag({ content: OVERLAY_CSS }).catch(() => { });
     await page.evaluate(() => {

@@ -3,6 +3,7 @@
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent } from '/demo/agent-chat.js?v=3';
 import { mountVoice } from '/demo/voice-call.js?v=6';
+import { mountQuasarCta } from '/demo/quasar-cta.js?v=1';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -342,7 +343,7 @@ function footer(d, name) {
 
 // ---------- behaviour ----------
 // Live AI agent (chat bubble), mounted once per page
-let AGENT = null, VOICE = null;
+let AGENT = null, VOICE = null, CTA = null;
 
 function wire(d) {
     document.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', (e) => { if (AGENT) { e.preventDefault(); AGENT.open(); } }));
@@ -392,6 +393,7 @@ function switcher(designs, current, d) {
         <span class="lbl">${esc(T.pickDesign)}</span>
         ${designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}">Design ${i + 1}${i === 0 ? ` <em>★ ${esc(T.recommended)}</em>` : ''}</button>`).join('')}
         <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')} ERP</a>
+        ${CTA ? CTA.buttonHtml('ds-cta') : ''}
     </div>`;
 }
 
@@ -532,12 +534,15 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     document.querySelector('meta[name=description]').content = pick(d, 'heroSubhead');
     if (safeUrl(d.logoUrl)) document.getElementById('demo-favicon').href = d.logoUrl;
 
+    // Quasar call-to-action for the prospect (switcher button + invitation), mounted once
+    if (!CTA) CTA = mountQuasarCta({ demo: raw, getLang: () => LANG, page: 'site' });
     document.getElementById('app').innerHTML =
         header(d, name) + '<main>' + hero(d, name) + proof(d) + services(d) + about(d, name, !!proof(d)) + gallery(d) + reviews(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
     if (!AGENT) {
         VOICE = mountVoice({ demo: raw, lang: LANG, fab: false, audience: 'customer' });
         AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, audience: 'customer', onCall: () => VOICE.open() });
     }
+    document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => CTA.open()));
     wire(d);
     hideLoader();
 }

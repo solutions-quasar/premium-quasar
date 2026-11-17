@@ -210,6 +210,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
 /* Bottom tabs (mobile) */
 .tabs { display: none; }
 
+/* Quasar call-to-action (quasar-cta.js) in the top bar */
+.top .qcta-btn { height: 40px; padding: 0 16px; flex-shrink: 0; }
 @media (max-width: 1180px) {
     .kpis { grid-template-columns: repeat(2, 1fr); }
     .dash { grid-template-columns: 1fr; }
@@ -240,6 +242,8 @@ textarea.input { height: auto; padding: 10px 12px; resize: vertical; }
     .drawer { width: 100vw; animation-name: slideUp; }
     @keyframes slideUp { from { transform: translateY(100%); } }
     .btn-label { display: none; }
+    .top .qcta-btn span { display: none; }
+    .top .qcta-btn { width: 40px; padding: 0; justify-content: center; }
 }
 @media (max-width: 560px) {
     .hello h2 { font-size: 1.3rem; }

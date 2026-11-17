@@ -285,6 +285,10 @@ async function renderDemosGrid() {
                     </div>
                 </div>
 
+                ${demo.discovery?.count ? `<div title="${escA(L('Demande(s) d\'appel découverte envoyée(s) depuis la démo. Les coordonnées sont dans le courriel d\'alerte.', 'Discovery call request(s) sent from the demo. The contact details are in the alert email.'))}" style="display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(62,207,142,.1); border:1px solid rgba(62,207,142,.4); color:#b7f5d8; font-size:.8rem; font-weight:600;">
+                    <span class="material-icons" style="font-size:16px; color:#3ecf8e;">phone_callback</span>
+                    <span>${L('Appel demandé', 'Call requested')} · ${escA(demo.discovery.name || '')}${demo.discovery.count > 1 ? ` (${demo.discovery.count})` : ''} · ${escA(new Date(demo.discovery.lastAt).toLocaleDateString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short' }))}</span>
+                </div>` : ''}
                 <div class="text-xs text-muted" style="display:flex; flex-direction:column; gap:5px; margin-top:5px;">
                     <div style="display:flex; align-items:center; gap:8px;">
                         <span class="material-icons" style="font-size:14px;">location_on</span>
