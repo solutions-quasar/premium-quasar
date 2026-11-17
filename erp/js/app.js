@@ -33,7 +33,7 @@ window.erpApiFetch = erpApiFetch;
 // Imports with versioning removed for stability in this step
 // Imports with versioning removed for stability in this step
 // Imports
-import { initDashboard } from './modules/dashboard.js?v=2';
+import { initDashboard } from './modules/dashboard.js?v=3';
 import { initCRM, addClient } from './modules/crm.js?v=2';
 import { initCalendar } from './modules/calendar.js?v=38';
 import { initSales } from './modules/sales.js?v=8';
