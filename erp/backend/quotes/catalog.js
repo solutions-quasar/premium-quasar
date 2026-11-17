@@ -1,52 +1,43 @@
-// Quasar price list used by the quote assistant (settings/quote_catalog).
-// Separate from the AI agent Stripe catalog (billing/), which bills real subscriptions.
+// Quasar price list: every feature à la carte (settings/quote_catalog). The quote assistant builds the packs
+// and shows the savings. Separate from the AI agent Stripe catalog (billing/), which bills real subscriptions.
 const { db } = require('../firebase-admin');
-
-const DEFAULT = {
-    site: [
-        { key: 'site', name: 'Site vitrine (comme les démos)', price: 1800, note: 'accueil, services, à propos, avis, contact et formulaire, mobile, une langue' },
-        { key: 'site_lang', name: 'Deuxième langue du site', price: 900 }
-    ],
-    erp: [
-        { key: 'core', name: 'Socle ERP (comptes, rôles, tableau de bord, fiches clients)', price: 2500, required: true },
-        { key: 'crm', name: 'CRM et pipeline de ventes', price: 1500 },
-        { key: 'calendar', name: 'Calendrier et réservation en ligne', price: 1200 },
-        { key: 'inbox', name: 'Messagerie unifiée (courriel, texto, Facebook, Instagram)', price: 1800 },
-        { key: 'billing', name: 'Soumissions, factures et paiement en ligne', price: 2000 },
-        { key: 'portal', name: 'Portail client', price: 2000 },
-        { key: 'projects', name: 'Projets et tâches', price: 1500 },
-        { key: 'automations', name: 'Automatisations (relances, rappels, flux)', price: 1500 },
-        { key: 'reports', name: 'Rapports et indicateurs', price: 1200 },
-        { key: 'integration', name: 'Intégration avec un outil existant (par outil)', price: 800 },
-        { key: 'migration', name: 'Migration des données', price: 600, from: true }
-    ],
-    erpMonthly: { base: 99, perUser: 15 },
-    harper: {
-        modules: [
-            { key: 'chat', name: 'Harper clavardage (site, Messenger, Instagram)', monthly: 349, setup: 399 },
-            { key: 'voice', name: 'Harper vocal (répond au téléphone)', monthly: 449, setup: 399 },
-            { key: 'booking', name: 'Harper prise de rendez-vous', monthly: 149, setup: 399 }
-        ],
-        pack: { name: 'Harper complet (clavardage + vocal + rendez-vous)', monthly: 677, setup: 799 }
-    },
-    seo: [{ key: 'seo', name: 'SEO local et fiche Google (mise en place unique)', price: 1699 }],
-    hosting: [{ key: 'hosting', name: 'Hébergement, maintenance et support', monthly: 149 }]
-};
+const DEFAULT = require('./catalog-defaults');
 
 const n = (v) => Math.max(0, Math.round(Number(v) * 100) / 100 || 0);
 const s = (v, max = 200) => String(v ?? '').trim().slice(0, max);
-const line = (o, monthly) => ({ key: s(o.key, 40) || Math.random().toString(36).slice(2, 8), name: s(o.name), ...(monthly ? { monthly: n(o.monthly) } : { price: n(o.price) }), ...(o.setup != null ? { setup: n(o.setup) } : {}), ...(o.note ? { note: s(o.note, 300) } : {}), ...(o.required ? { required: true } : {}), ...(o.from ? { from: true } : {}) });
+const slug = (v) => s(v, 60).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+
+function cleanItem(o, used) {
+    let key = slug(o.key) || slug(o.name) || 'item';
+    while (used.has(key)) key += '_2';
+    used.add(key);
+    const monthly = o.monthly != null && o.monthly !== '' && !(o.price > 0);
+    return {
+        key, name: s(o.name), desc: s(o.desc, 400),
+        ...(monthly ? { monthly: n(o.monthly) } : { price: n(o.price) }),
+        unit: s(o.unit, 40) || (monthly ? 'mois' : 'forfait'),
+        ...(n(o.setup) ? { setup: n(o.setup) } : {}), ...(o.from ? { from: true } : {}), ...(o.core ? { core: true } : {})
+    };
+}
 
 function clean(c = {}) {
-    const list = (a, d, monthly) => (Array.isArray(a) ? a : d).filter(o => s(o?.name)).slice(0, 40).map(o => line(o, monthly));
+    const used = new Set();
+    const cats = (Array.isArray(c.categories) && c.categories.length ? c.categories : DEFAULT.categories).slice(0, 30).map(cat => ({
+        key: slug(cat.key) || slug(cat.name), name: s(cat.name, 100),
+        ...(n(cat.publicFrom) ? { publicFrom: n(cat.publicFrom) } : {}),
+        items: (cat.items || []).filter(o => s(o?.name)).slice(0, 80).map(o => cleanItem(o, used))
+    })).filter(cat => cat.name);
+    const p = c.packs || DEFAULT.packs;
     return {
-        site: list(c.site, DEFAULT.site), erp: list(c.erp, DEFAULT.erp),
-        erpMonthly: { base: n(c.erpMonthly?.base ?? DEFAULT.erpMonthly.base), perUser: n(c.erpMonthly?.perUser ?? DEFAULT.erpMonthly.perUser) },
-        harper: {
-            modules: list(c.harper?.modules, DEFAULT.harper.modules, true),
-            pack: { name: s(c.harper?.pack?.name) || DEFAULT.harper.pack.name, monthly: n(c.harper?.pack?.monthly ?? DEFAULT.harper.pack.monthly), setup: n(c.harper?.pack?.setup ?? DEFAULT.harper.pack.setup) }
-        },
-        seo: list(c.seo, DEFAULT.seo), hosting: list(c.hosting, DEFAULT.hosting, true)
+        categories: cats,
+        packs: {
+            minDiscount: Math.min(90, n(p.minDiscount ?? 10)), maxDiscount: Math.min(90, n(p.maxDiscount ?? 30)),
+            rule: s(p.rule, 1000) || DEFAULT.packs.rule,
+            examples: (p.examples || []).filter(e => s(e?.name)).slice(0, 20).map(e => ({
+                name: s(e.name), items: (e.items || []).map(k => s(k, 60)).filter(k => used.has(k)),
+                ...(n(e.price) ? { price: n(e.price) } : {}), ...(n(e.monthly) ? { monthly: n(e.monthly) } : {}), ...(n(e.setup) ? { setup: n(e.setup) } : {})
+            }))
+        }
     };
 }
 
@@ -54,34 +45,45 @@ let cache = null;
 async function getCatalog() {
     if (cache && Date.now() - cache.at < 60e3) return cache.c;
     const snap = await db.collection('settings').doc('quote_catalog').get().catch(() => null);
-    const c = clean(snap?.exists ? snap.data() : DEFAULT);
+    const data = snap?.exists ? snap.data() : null;
+    const c = clean(data?.categories ? data : DEFAULT); // older format (before categories) → defaults
     cache = { at: Date.now(), c };
     return c;
 }
 
 async function saveCatalog(input, user) {
     const c = clean(input);
+    if (!c.categories.length) throw new Error('Catalogue vide.');
     await db.collection('settings').doc('quote_catalog').set({ ...c, updatedAt: new Date().toISOString(), updatedBy: user?.email || '' });
     cache = null;
     return c;
 }
 
 const money = (v) => `${Number(v).toLocaleString('fr-CA')} $`;
+const priceOf = (o) => o.monthly != null
+    ? `${money(o.monthly)} / ${o.unit === 'mois' ? 'mois' : o.unit}${o.setup ? ` + installation ${money(o.setup)}` : ''}`
+    : `${o.from ? 'à partir de ' : ''}${money(o.price)}${o.unit && o.unit !== 'forfait' ? ` / ${o.unit}` : ''}`;
 
 /** The price list as text for the assistant's instructions. */
 function catalogText(c) {
-    const h = c.harper;
-    const alaCarte = h.modules.reduce((t, m) => t + m.monthly, 0);
-    const alaCarteSetup = h.modules.reduce((t, m) => t + (m.setup || 0), 0);
-    return [
-        'Site web :', ...c.site.map(o => `- ${o.name} : ${money(o.price)}${o.note ? ` (${o.note})` : ''}`),
-        'ERP sur mesure, prix par module (une ligne par module) :', ...c.erp.map(o => `- ${o.name} : ${o.from ? 'à partir de ' : ''}${money(o.price)}${o.required ? ' (toujours inclus si ERP)' : ''}`),
-        `- Hébergement de l'ERP : ${money(c.erpMonthly.base)} par mois + ${money(c.erpMonthly.perUser)} par utilisateur par mois (mensuel)`,
-        'Harper, agent IA (mensuel), à la carte :', ...h.modules.map(o => `- ${o.name} : ${money(o.monthly)} par mois, installation ${money(o.setup || 0)}`),
-        `- Forfait ${h.pack.name} : ${money(h.pack.monthly)} par mois au lieu de ${money(alaCarte)} à la carte, installation ${money(h.pack.setup)} au lieu de ${money(alaCarteSetup)}`,
-        'SEO :', ...c.seo.map(o => `- ${o.name} : ${money(o.price)} en paiement unique (pas mensuel)`),
-        'Hébergement du site :', ...c.hosting.map(o => `- ${o.name} : ${money(o.monthly)} par mois`)
-    ].join('\n');
+    const byKey = Object.fromEntries(c.categories.flatMap(cat => cat.items.map(o => [o.key, o])));
+    const lines = [];
+    for (const cat of c.categories) {
+        lines.push(`${cat.name}${cat.publicFrom ? ` (affiché « à partir de ${money(cat.publicFrom)} » sur le site)` : ''} :`);
+        for (const o of cat.items) lines.push(`- [${o.key}] ${o.name} : ${priceOf(o)}${o.monthly != null ? ' (mensuel)' : ''}${o.core ? ' (base de la catégorie)' : ''} — ${o.desc}`);
+    }
+    const p = c.packs;
+    lines.push('', `Forfaits : ${p.rule} Rabais entre ${p.minDiscount} % et ${p.maxDiscount} % de la valeur à la carte.`);
+    if (p.examples.length) {
+        lines.push('Forfaits de référence (prix déjà fixés par Benjamin, à reprendre tels quels) :');
+        for (const e of p.examples) {
+            const its = e.items.map(k => byKey[k]).filter(Boolean);
+            const once = its.reduce((t, o) => t + (o.price || 0), 0), mo = its.reduce((t, o) => t + (o.monthly || 0), 0), setup = its.reduce((t, o) => t + (o.setup || 0), 0);
+            const parts = [once ? `${money(e.price ?? once)} au lieu de ${money(once)}` : '', mo ? `${money(e.monthly ?? mo)} / mois au lieu de ${money(mo)}` : '', setup ? `installation ${money(e.setup ?? setup)} au lieu de ${money(setup)}` : ''].filter(Boolean);
+            lines.push(`- ${e.name} [${e.items.join(', ')}] : ${parts.join(', ')}`);
+        }
+    }
+    return lines.join('\n');
 }
 
 module.exports = { getCatalog, saveCatalog, catalogText, DEFAULT };
