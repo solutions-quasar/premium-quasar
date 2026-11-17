@@ -147,7 +147,8 @@ export function openQuoteEditor(item, ctx) {
         clientName: '', clientCompany: '', clientEmail: '', clientPhone: '', clientAddress: '', clientCity: '',
         clientLanguage: isEn() ? 'en' : 'fr', items: [], taxes: [], notes: '', intro: '',
         scope: { included: '', excluded: '', assumptions: '' }, timeline: '', depositPercent: 30, validDays: 30, followupsEnabled: true,
-        aiChat: [], analysis: null, ai: {}
+        aiChat: [], analysis: null, ai: {},
+        ...(ctx.prefill || {})
     };
     q.items = (q.items || []).filter(i => String(i.desc || '').trim() !== 'Service / Product' || num(i.price) > 0); // old default line
     q.scope = q.scope || { included: '', excluded: '', assumptions: '' };
@@ -159,6 +160,7 @@ export function openQuoteEditor(item, ctx) {
     }
     const extraSections = new Set(); // empty sections the user chose to show
     let aiOpen = !q.items.length;
+    let autoAsk = !item && ctx.autoAsk ? ctx.autoAsk : null; // sent once to the assistant (quote started from a demo)
     let saveState = q.id ? 'saved' : 'new';
     let saveTimer = null, saving = null, unsub = null, clients = null, editingClient = !q.clientName;
     let dossierEl = null, dossierUi = null;
@@ -200,7 +202,7 @@ export function openQuoteEditor(item, ctx) {
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
-            followupsEnabled: q.followupsEnabled !== false, commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
+            followupsEnabled: q.followupsEnabled !== false, ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
             updatedAt: new Date().toISOString()
         };
         return out;
@@ -409,14 +411,16 @@ export function openQuoteEditor(item, ctx) {
     // ---------- AI panel ----------
     async function paintAi() {
         root.querySelector('.qa')?.remove();
-        const { openQuoteAssistant, closeQuoteAssistant } = await import('./quote_assistant.js?v=20261112r');
+        const { openQuoteAssistant, closeQuoteAssistant } = await import('./quote_assistant.js?v=20261117b');
         closeQuoteAssistant();
         if (!aiOpen) return;
         openQuoteAssistant({
             host: root.querySelector('.qe-main'), apiBase: API_BASE, getToken: token,
             getQuote: () => ({ ...payload(), clientCity: q.clientCity }),
-            applyPatch: applyAi, state: q, onChange: changed, onClose: () => { aiOpen = false; paintTop(); paintDoc(); }
+            applyPatch: applyAi, state: q, onChange: changed, onClose: () => { aiOpen = false; paintTop(); paintDoc(); },
+            autoMessage: autoAsk
         });
+        autoAsk = null;
     }
     function applyAi(p) {
         if (p.items) q.items = p.items.map((i, k) => {
@@ -650,7 +654,7 @@ export function openQuoteEditor(item, ctx) {
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('popstate', onPop);
         document.querySelector('.qe-menu')?.remove();
-        import('./quote_assistant.js?v=20261112r').then(m => m.closeQuoteAssistant()).catch(() => { });
+        import('./quote_assistant.js?v=20261117b').then(m => m.closeQuoteAssistant()).catch(() => { });
         root.remove();
         if (open?.root === root) open = null;
     }

@@ -156,8 +156,9 @@ export function mountDossier(el, q, ctx) {
         if (!q.items.length) return window.showToast?.(L('Ajoutez d\'abord les lignes de la soumission.', 'Add the quote lines first.'), 'error');
         busy = 'write'; paint();
         try {
-            const r = await api('/dossier/write', { quote: { ...ctx.getQuote(), dossier: q.dossier ? { demo: q.dossier.demo || null } : null } });
-            q.dossier = { ...r.dossier, images: q.dossier?.images || {}, demo: q.dossier?.demo || null };
+            const demo = q.dossier?.demo || q.demoLink || null;
+            const r = await api('/dossier/write', { quote: { ...ctx.getQuote(), dossier: demo ? { demo } : null } });
+            q.dossier = { ...r.dossier, images: q.dossier?.images || {}, demo };
             r.items.forEach((x, i) => { if (q.items[i]) { q.items[i].benefit = x.benefit; q.items[i].phase = x.phase; } });
             window.showToast?.(L('Dossier rédigé. Relisez-le et générez les images.', 'Dossier written. Review it and generate the images.'), 'success');
         } catch (e) { window.showToast?.(e.message, 'error'); }

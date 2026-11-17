@@ -46,6 +46,83 @@ window.generateDemoErp = async (id, btn) => {
 };
 
 // AI images: pick the slots (hero, about, each service), generated in parallel (one request per image, ~25 s each)
+// ---------- Quote from a demo ----------
+// The quote editor opens prefilled (business, email, city, language, taxes), linked to the demo (dossier: "see it for
+// real" + measured facts), and the AI assistant drafts it from what the demo shows. An existing quote is reopened.
+let demoQuotes = {}; // demoId → [quotes], newest first
+const quoteStage = (q) => q.declined ? ['block', L('Refusée', 'Declined'), 'bad'] : q.depositPaidAt ? ['payments', L('Acompte payé', 'Deposit paid'), 'ok'] : q.acceptance ? ['verified', L('Acceptée', 'Accepted'), 'ok'] : q.views?.count ? ['visibility', L(`Ouverte ${q.views.count}×`, `Opened ${q.views.count}×`), 'gold'] : q.sentAt ? ['send', L('Envoyée', 'Sent'), 'gold'] : ['edit_note', L('Brouillon', 'Draft'), ''];
+async function loadDemoQuotes() {
+    try {
+        const snap = await getDocs(collection(db, 'quotes'));
+        demoQuotes = {};
+        snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(q => q.demoId).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))).forEach(q => { (demoQuotes[q.demoId] ||= []).push(q); });
+    } catch (_) { demoQuotes = {}; }
+}
+const PROVINCES = { QC: ['quebec', 'québec', 'qc'], NB: ['new brunswick', 'nouveau-brunswick', 'nb'], ON: ['ontario', 'on'], NS: ['nova scotia', 'nouvelle-écosse', 'ns'], PE: ['prince edward island', 'île-du-prince-édouard', 'pe', 'pei'], NL: ['newfoundland', 'terre-neuve', 'nl'], MB: ['manitoba', 'mb'], SK: ['saskatchewan', 'sk'], AB: ['alberta', 'ab'], BC: ['british columbia', 'colombie-britannique', 'bc'] };
+const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function provinceOf(address) {
+    const a = ` ${norm(address).replace(/\./g, '').replace(/[,;]/g, ' ')} `;
+    for (const [code, names] of Object.entries(PROVINCES)) if (names.some(n => a.includes(` ${norm(n)} `))) return code;
+    return null;
+}
+function demoBrief(d) {
+    const fr = d.lang === 'fr';
+    const p = d.presence || {}, ps = p.pagespeed, g = p.google, w = p.website;
+    const services = (d.services || []).map(s => (fr ? s.title_fr || s.title : s.title || s.title_fr)).filter(Boolean);
+    const stages = (d.erp?.stages || []).map(s => (fr ? s.label_fr || s.label : s.label || s.label_fr)).filter(Boolean);
+    const facts = [
+        ps?.score != null && `vitesse mobile ${ps.score}/100${ps.lcp ? ` (page affichée en ${ps.lcp})` : ''}`,
+        g && `${g.reviews ?? 0} avis Google${g.rating && g.reviews >= 10 ? ` (${g.rating}★)` : ''}`,
+        w && !w.chat && 'pas de clavardage', w && !w.onlineBooking && 'pas de réservation en ligne',
+        w?.url ? `site actuel ${w.url}` : (p.website === null ? 'pas de site actuel trouvé' : '')
+    ].filter(Boolean);
+    return `Prépare la soumission de ${d.clinicName}${d.industry ? ` (${d.industry})` : ''}${d.address ? `, ${d.address}` : ''}, à partir de la démo qu'on lui a construite (${PUBLIC_SITE}/d/${d.slug}).
+
+Ce que la démo lui montre :
+- Un nouveau site web ${fr ? 'en français' : 'en anglais'} (bilingue FR/EN possible) : accueil, ${services.length} services${services.length ? ` (${services.slice(0, 8).join(', ')})` : ''}, à propos, ${(d.reviews || []).length ? 'avis clients, ' : ''}contact et formulaire de demande.
+- ${d.erp?.contacts?.length ? `Un logiciel de gestion sur mesure (ERP / CRM) : tableau de bord, pipeline${stages.length ? ` (${stages.join(' → ')})` : ''}, fiches clients, calendrier, messagerie unifiée.` : 'Pas encore de logiciel de démo (ERP) : propose-le quand même s\'il a du sens pour ce type d\'entreprise.'}
+- ${d.erp?.agentName || 'Un agent IA'} : réceptionniste IA qui répond 24/7 au clavardage du site et au téléphone, connaît l'entreprise et prend les rendez-vous.
+${facts.length ? `\nSa présence en ligne mesurée aujourd'hui : ${facts.join(', ')}.\n` : ''}
+Construis une soumission complète : le site web à un prix d'entrée raisonnable, la valeur dans les modules (agent IA clavardage + téléphone en mensuel, ERP, SEO local et fiche Google en mensuel, hébergement et maintenance), les extras en options. Langue du client : ${fr ? 'français' : 'anglais'}.`;
+}
+window.quoteFromDemo = async (id, forceNew = false) => {
+    const demo = demosList.find(d => d.id === id);
+    if (!demo) return;
+    let host = document.getElementById('global-sales-modal-host');
+    if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261117f');
+    const ctx = { host, onClose: async () => { host.innerHTML = ''; await loadDemoQuotes(); renderDemosGrid(); } };
+    const existing = (demoQuotes[id] || [])[0];
+    if (existing && !forceNew) return openQuoteEditor(existing, ctx);
+    // Tax rules: the Sales screen loads them; from here, read them once
+    if (!window.salesSettings?.taxRules?.length) {
+        try {
+            const { getDoc } = await import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js");
+            const s = await getDoc(doc(db, 'settings', 'sales'));
+            if (s.exists()) window.salesSettings = { snippets: {}, ...(window.salesSettings || {}), ...s.data(), taxRules: s.data().taxRules || [] };
+        } catch (_) { }
+    }
+    const code = provinceOf(demo.address);
+    const rule = code && (window.salesSettings?.taxRules || []).find(r => PROVINCES[code].includes(norm(r.province)) || norm(r.province).startsWith(PROVINCES[code][0]));
+    const p = demo.presence || {};
+    openQuoteEditor(null, {
+        ...ctx,
+        prefill: {
+            clientCompany: demo.clinicName || '', clientName: '', clientEmail: demo.email || '', clientPhone: demo.phone || '',
+            clientAddress: demo.address || '', clientCity: String(demo.address || '').split(',').slice(1).join(',').trim(),
+            clientLanguage: demo.lang === 'fr' ? 'fr' : 'en',
+            ...(rule ? { taxProvince: rule.province, taxes: rule.taxes.map(t => ({ name: t.name, rate: Number(t.rate) || 0, ...(t.number ? { number: t.number } : {}) })) } : {}),
+            demoId: demo.id,
+            demoLink: {
+                id: demo.id, slug: demo.slug, name: demo.clinicName || '', url: `${PUBLIC_SITE}/d/${demo.slug}`, erpUrl: demo.erp?.contacts?.length ? `${PUBLIC_SITE}/d/${demo.slug}/erp` : '',
+                image: demo.heroImage || (demo.gallery || [])[0] || '',
+                presence: (p.pagespeed || p.google || p.website) ? { score: p.pagespeed?.score ?? null, lcp: p.pagespeed?.lcp || null, rating: p.google?.rating || null, reviews: p.google?.reviews ?? null, chat: p.website ? !!p.website.chat : null, booking: p.website ? !!p.website.onlineBooking : null } : null
+            }
+        },
+        autoAsk: demoBrief(demo)
+    });
+};
+
 // Presentation video (manual only): status, live progress, player, share link — see erp/backend/demos/video-job.js
 const VIDEO_STEPS = () => ({ queued: L('En file d\'attente…', 'Queued…'), audit: L('Audit de sa présence en ligne', 'Auditing their online presence'), script: L('Écriture du script', 'Writing the script'), voice: L('Narration (voix de Katie)', 'Narration (Katie\'s voice)'), recording: L('Enregistrement de l\'écran', 'Recording the screen'), editing: L('Montage', 'Editing'), upload: L('Mise en ligne', 'Uploading'), done: L('Terminé', 'Done') });
 window.openDemoVideo = async (id) => {
@@ -317,9 +394,9 @@ function renderDemosUI(container) {
             .dc-swatch{display:flex;align-items:center;gap:4px;flex-shrink:0}.dc-swatch i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.25)}.dc-swatch span{font-size:.65rem;font-weight:700;color:var(--text-muted,#94a3b8);border:1px solid var(--border);border-radius:6px;padding:1px 5px;margin-left:4px}
             .dc-chips{display:flex;flex-wrap:wrap;gap:6px}
             .dc-chip{display:inline-flex;align-items:center;gap:5px;font-size:.74rem;font-weight:600;border-radius:999px;padding:3px 10px;border:1px solid}.dc-chip .material-icons{font-size:14px}
-            .dc-chip.ok{color:#3ecf8e;border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.08)}.dc-chip.gold{color:#f0c468;border-color:rgba(223,165,58,.45);background:rgba(223,165,58,.08)}
+            .dc-chip.ok{color:#3ecf8e;border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.08)}.dc-chip.bad{color:#fca5a5;border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.08)}.dc-chip.muted{color:#cbd5e1;border-color:var(--border);background:rgba(255,255,255,.03)}.dc-actions .btn.dc-q{border-color:rgba(223,165,58,.55);color:var(--gold)}.dc-chip.gold{color:#f0c468;border-color:rgba(223,165,58,.45);background:rgba(223,165,58,.08)}
             .dc-svcs{display:flex;flex-wrap:wrap;gap:6px}.dc-svcs span{font-size:.72rem;color:#cbd5e1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:7px;padding:3px 8px}.dc-svcs em{font-style:normal;font-size:.72rem;color:var(--text-muted,#94a3b8);padding:3px 4px}
-            .dc-actions{margin-top:auto;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+            .dc-actions{margin-top:auto;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dc-actions .btn{padding:0 12px!important;height:36px}.dc-actions .icon-btn{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center}
             .dc-actions .btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}.dc-actions .btn .material-icons{font-size:16px}.dc-actions .icon-btn .material-icons{font-size:19px}
             .dc-actions .btn.dc-ok{border-color:rgba(62,207,142,.5);color:#3ecf8e}.dc-actions .btn.dc-busy{border-color:rgba(223,165,58,.6);color:var(--gold)}
         </style>
@@ -371,7 +448,10 @@ async function renderDemosGrid() {
         const v = demo.video || {};
         const vBusy = ['queued', 'running'].includes(v.status), vDone = v.status === 'done' && v.url;
         const dur = (n) => `${Math.floor((n || 0) / 60)}:${String((n || 0) % 60).padStart(2, '0')}`;
+        const dq = (demoQuotes[demo.id] || [])[0];
+        const qs = dq ? quoteStage(dq) : null;
         const chips = [
+            dq && `<span class="dc-chip ${qs[2] === 'bad' ? 'bad' : qs[2] || 'muted'}" title="${escA(`${dq.number || ''} · ${L('soumission', 'quote')}`)}"><span class="material-icons">${qs[0]}</span>${L('Soumission', 'Quote')} ${escA(dq.number || '')} · ${escA(qs[1])}</span>`,
             vDone && `<span class="dc-chip ok"><span class="material-icons">movie</span>${L('Vidéo', 'Video')}${v.views ? ` · 👀 ${v.views}` : ''}</span>`,
             vBusy && `<span class="dc-chip gold"><span class="material-icons rotating">autorenew</span>${L('Vidéo en cours', 'Video in progress')}</span>`,
             demo.booking?.appointmentTime && `<span class="dc-chip gold" title="${escA(demo.booking.name || '')}"><span class="material-icons">event_available</span>${L('RDV', 'Meeting')} ${escA(new Date(demo.booking.appointmentTime).toLocaleString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>`,
@@ -412,8 +492,10 @@ async function renderDemosGrid() {
                         ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">dashboard</span>ERP</a>`
                         : `<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons">auto_awesome</span>ERP</button>`}
                     <button class="btn btn-secondary btn-sm ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Vidéo de présentation (générée seulement sur demande)', 'Presentation video (generated on request only)')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span>${L('Vidéo', 'Video')}</button>
-                    <button class="btn btn-secondary btn-sm" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: fr ? "fr" : "en", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}"><span class="material-icons">event_available</span>${L('Lien RDV', 'Booking link')}</button>
+                    <button class="btn btn-secondary btn-sm ${dq ? 'dc-q' : ''}" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}')" title="${dq ? L(`Ouvrir la soumission ${escA(dq.number || '')}`, `Open quote ${escA(dq.number || '')}`) : L('Soumission préremplie depuis la démo, rédigée par l\'assistant IA', 'Quote prefilled from the demo, drafted by the AI assistant')}"><span class="material-icons">request_quote</span>${L('Soumission', 'Quote')}</button>
+                    <button class="icon-btn" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: fr ? "fr" : "en", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}"><span class="material-icons">event_available</span></button>
                     <span style="flex:1"></span>
+                    ${dq ? `<button class="icon-btn" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}', true)" title="${L('Nouvelle soumission pour cette démo', 'New quote for this demo')}"><span class="material-icons">note_add</span></button>` : ''}
                     ${demo.erp?.contacts?.length ? `<button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons">auto_awesome</span></button>` : ''}
                     <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}"><span class="material-icons">add_photo_alternate</span></button>
                     <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}"><span class="material-icons">settings</span></button>
@@ -437,6 +519,7 @@ async function loadDemos() {
         snap.forEach(doc => {
             demosList.push({ id: doc.id, ...doc.data() });
         });
+        await loadDemoQuotes();
         renderDemosGrid();
     } catch (error) {
         console.error("Error loading demos:", error);

@@ -214,4 +214,6 @@ export function openQuoteAssistant(o) {
     }
 
     render();
+    // First message prepared by the caller (e.g. a quote started from a demo): sent once, on an empty conversation
+    if (o.autoMessage && !st.aiChat.length) send(o.autoMessage);
 }
