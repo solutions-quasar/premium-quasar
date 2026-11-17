@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const OpenAI = require('openai');
 const { db } = require('../firebase-admin');
 const { writeDossier, dossierImage, publicDossier } = require('./dossier');
+const { getCatalog, saveCatalog, catalogText } = require('./catalog');
 
 const PUBLIC_BASE = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 const ERP_URL = `${PUBLIC_BASE}/erp/#sales`;
@@ -70,7 +71,7 @@ const isExpired = (q) => { const v = validUntilOf(q); return !!v && v < new Date
 
 // ---------- AI assistant ----------
 
-const SYSTEM = (lang) => `Tu es l'assistant de soumission de Solutions Quasar Inc. (Deschambault, Québec) : sites web, applications, agents IA (messagerie et téléphone), automatisations, SEO, marketing numérique, hébergement et maintenance. Tu travailles avec Benjamin, le propriétaire, qui te décrit le besoin d'un client. Ensemble, vous concevez une soumission claire, juste et compétitive.
+const SYSTEM = (lang, catalog = '') => `Tu es l'assistant de soumission de Solutions Quasar Inc. (Deschambault, Québec) : sites web, applications, agents IA (messagerie et téléphone), automatisations, SEO, marketing numérique, hébergement et maintenance. Tu travailles avec Benjamin, le propriétaire, qui te décrit le besoin d'un client. Ensemble, vous concevez une soumission claire, juste et compétitive.
 
 Ta façon de travailler :
 1. Comprends le besoin. S'il manque une information qui change vraiment le prix (nombre de pages, langues, contenu fourni, intégrations, délais, budget), pose au plus 3 questions courtes à la fois. Sinon, avance avec des hypothèses raisonnables, que tu écris dans scope.assumptions.
@@ -83,8 +84,14 @@ Ta façon de travailler :
    - scope.excluded : ce qui n'est pas inclus, pour éviter les malentendus. timeline : étapes et délais réalistes.
    - depositPercent : 30 par défaut pour un projet, 0 pour du récurrent pur.
 3. Prix du marché : quand tu proposes un prix pour un type de service, ou si Benjamin le demande, cherche sur le web (outil web_search) les prix pratiqués au Québec ou au Canada pour un service comparable (agences, pigistes, plateformes). Puis appelle record_market_analysis avec une fourchette basse / typique / haute par livrable important, le prix proposé, un verdict, et les sources réellement consultées (titre + URL). N'invente jamais un prix du marché ni une source.
-Stratégie de prix Quasar : le site web est la porte d'entrée, à 1 800 $ avant taxes pour un site vitrine comme ceux des démos (accueil, services, à propos, avis, contact et formulaire, adapté au mobile, une langue) ; n'augmente ce prix que pour une vraie complexité (version bilingue, boutique en ligne, beaucoup plus de pages), et dis-le. La valeur et la marge viennent des modules qui rapportent au client : l'agent IA (clavardage et téléphone, en mensuel), l'ERP / CRM sur mesure, le SEO local et la fiche Google (en mensuel), l'hébergement et la maintenance. Propose-les systématiquement quand ils servent le client, chacun avec un bénéfice concret ; ce qui n'est pas essentiel au départ va en option, pour que le client compose lui-même.
-4. Cohérence avec Quasar : appelle get_quasar_reference pour connaître la grille de l'agent IA Quasar, les modèles, les textes réutilisables et les soumissions passées (acceptées ou refusées), et reste cohérent avec ces prix, sauf raison claire que tu expliques.
+Stratégie de prix Quasar : le site web est la porte d'entrée, au prix de la grille pour un site vitrine comme ceux des démos ; n'augmente ce prix que pour une vraie complexité (boutique en ligne, beaucoup plus de pages), et dis-le. La valeur et la marge viennent des modules qui rapportent au client : Harper (l'agent IA), l'ERP sur mesure, le SEO local, l'hébergement. Propose-les quand ils servent le client, chacun avec un bénéfice concret ; ce qui n'est pas essentiel au départ va en option, pour que le client compose lui-même.
+Grille de prix Quasar (avant taxes, à suivre sauf raison claire que tu expliques) :
+${catalog}
+Règles de la grille :
+- ERP : jamais une seule ligne « ERP ». Une ligne par module : le socle, plus les modules qui répondent au besoin (ceux montrés dans la démo s'il y en a une), avec leur prix de grille ; les autres modules utiles vont en option. Ajoute l'hébergement de l'ERP en mensuel (base + utilisateurs prévus, en une ligne).
+- Harper : si le client a besoin de 2 modules ou plus, propose le forfait complet en une ligne (et une ligne d'installation), et écris dans details l'économie par rapport à la carte. Pour un seul module, prends le prix à la carte. Une installation par offre, jamais une par module dans le forfait.
+- SEO : paiement unique, jamais en mensuel.
+4. Cohérence avec Quasar : appelle get_quasar_reference pour connaître les modèles, les textes réutilisables et les soumissions passées (acceptées ou refusées), et reste cohérent avec ces prix, sauf raison claire que tu expliques.
 5. Client : si Benjamin nomme un client, appelle find_client pour récupérer sa fiche CRM (courriel, ville, province, langue), puis mets-la dans update_quote.client.
 
 Ta réponse à Benjamin (en français, même si la soumission est en anglais) : courte, concrète. Dis ce que tu as fait, ton raisonnement de prix en une ou deux phrases, et la prochaine question ou suggestion. Pas de Markdown lourd : phrases courtes, tirets au besoin.
@@ -158,7 +165,7 @@ const TOOLS = [
     },
     {
         type: 'function', name: 'get_quasar_reference',
-        description: 'Quasar own prices: AI agent price list, quote templates, reusable texts, and recent quotes with their status (accepted / refused).',
+        description: 'Quasar quote templates, reusable texts, and recent quotes with their status (accepted / refused). The price list is in your instructions.',
         parameters: { type: 'object', additionalProperties: false, properties: { topic: { type: 'string', description: 'What you are pricing, to pick the most relevant past quotes.' } } }
     },
     {
@@ -171,8 +178,7 @@ const TOOLS = [
 async function quasarReference(topic = '') {
     const words = String(topic).toLowerCase().split(/\W+/).filter(w => w.length > 3);
     const score = (text) => words.reduce((n, w) => n + (String(text).toLowerCase().includes(w) ? 1 : 0), 0);
-    const [cat, sales, templates, past] = await Promise.all([
-        require('../billing').getCatalog().catch(() => null),
+    const [sales, templates, past] = await Promise.all([
         db.collection('settings').doc('sales').get().catch(() => null),
         db.collection('quote_templates').limit(30).get().catch(() => ({ docs: [] })),
         quotesRef().orderBy('createdAt', 'desc').limit(60).get().catch(() => ({ docs: [] }))
@@ -183,11 +189,7 @@ async function quasarReference(topic = '') {
         _score: score((q.items || []).map(i => i.desc).join(' '))
     })).sort((a, b) => b._score - a._score).slice(0, 15).map(({ _score, ...q }) => q);
     return {
-        aiAgentPriceList: cat ? {
-            base: { name: cat.base.name, monthly: cat.base.monthly, includedConversations: cat.base.includedConversations },
-            setupFee: cat.setupFee.amount, perExtraConversation: cat.overage.unitPrice,
-            addOns: cat.options.map(o => ({ name: o.name, monthly: o.monthly }))
-        } : null,
+        priceList: 'see "Grille de prix Quasar" in your instructions',
         reusableTexts: Object.keys((sales?.exists && sales.data().snippets) || {}).slice(0, 60),
         templates: templates.docs.map(d => ({ name: d.data().name, items: (d.data().items || []).slice(0, 12).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 100), qty: i.qty, price: num(i.price) })) })),
         recentQuotes: quotes,
@@ -274,7 +276,7 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
         input = [{ role: 'user', content: `${str(message, 8000)}\n\n[État actuel de la soumission, tel qu'affiché (Benjamin a pu le modifier à la main)]\n${JSON.stringify(state)}` }];
     }
     const params = {
-        model: MODEL, instructions: SYSTEM(lang), input,
+        model: MODEL, instructions: SYSTEM(lang, catalogText(await getCatalog())), input,
         ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
         reasoning: { effort: 'low' }
     };
@@ -609,6 +611,8 @@ function mountQuotes(app, { verifyToken }) {
     const staff = (req, res, next) => (req.user && req.user.role !== 'client') ? next() : res.status(403).json({ success: false, error: 'Réservé à l\'équipe.' });
 
     router.post('/assistant', verifyToken, staff, handle(async (req) => assistantStep(req.body || {})));
+    router.get('/catalog', verifyToken, staff, handle(async () => ({ catalog: await getCatalog() })));
+    router.put('/catalog', verifyToken, staff, handle(async (req) => ({ catalog: await saveCatalog(req.body?.catalog || {}, req.user) })));
     router.post('/dossier/write', verifyToken, staff, handle(async (req) => writeDossier(req.body?.quote || {})));
     router.post('/:id/dossier/image', verifyToken, staff, handle(async (req) => dossierImage(req.params.id, req.body || {})));
     router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user })));

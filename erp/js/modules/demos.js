@@ -83,7 +83,7 @@ Ce que la démo lui montre :
 - ${d.erp?.contacts?.length ? `Un logiciel de gestion sur mesure (ERP / CRM) : tableau de bord, pipeline${stages.length ? ` (${stages.join(' → ')})` : ''}, fiches clients, calendrier, messagerie unifiée.` : 'Pas encore de logiciel de démo (ERP) : propose-le quand même s\'il a du sens pour ce type d\'entreprise.'}
 - ${d.erp?.agentName || 'Un agent IA'} : réceptionniste IA qui répond 24/7 au clavardage du site et au téléphone, connaît l'entreprise et prend les rendez-vous.
 ${facts.length ? `\nSa présence en ligne mesurée aujourd'hui : ${facts.join(', ')}.\n` : ''}
-Construis une soumission complète : le site web à un prix d'entrée raisonnable, la valeur dans les modules (agent IA clavardage + téléphone en mensuel, ERP, SEO local et fiche Google en mensuel, hébergement et maintenance), les extras en options. Langue du client : ${fr ? 'français' : 'anglais'}.`;
+Construis une soumission complète : le site web à un prix d'entrée raisonnable, la valeur dans les modules de la grille Quasar (Harper, ERP par module, SEO local, hébergement), les extras en options. Langue du client : ${fr ? 'français' : 'anglais'}.`;
 }
 window.quoteFromDemo = async (id, forceNew = false) => {
     const demo = demosList.find(d => d.id === id);

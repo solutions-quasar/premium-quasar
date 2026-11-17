@@ -230,6 +230,7 @@ window.applyProvinceTaxes = (locationString, forceProvince = null) => {
 function renderSalesSettings() {
     const container = document.getElementById('sales-list-container');
     container.innerHTML = `
+        <div id="quote-catalog-card"></div>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; max-width:1200px; margin:0 auto; padding-bottom: 50px;">
             
             <!-- Left Column: Basics & Taxes -->
@@ -297,6 +298,7 @@ function renderSalesSettings() {
             </div>
         </div>
     `;
+    import('./quote_catalog_admin.js?v=1').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
 }
 
 window.saveSalesSettings = async () => {
