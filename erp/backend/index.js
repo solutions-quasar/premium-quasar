@@ -38,6 +38,19 @@ exports.sequenceWorker = onSchedule({
     await require("./quotes").processFollowups().catch(err => console.error("[Cron Quote Follow-ups Error]", err.message));
 });
 
+// Presentation video of a demo (requested from the ERP, never automatic): headless Chromium + ffmpeg, ~3–5 min.
+// Its own function so the API stays light; 9 min is the maximum for an event-triggered function.
+exports.renderDemoVideo = require("firebase-functions/v2/firestore").onDocumentCreated({
+    document: "demo_videos/{jobId}",
+    region: "northamerica-northeast1", // same location as the Firestore database (required for its triggers)
+    timeoutSeconds: 540,
+    memory: "8GiB",
+    cpu: 4,
+    retry: false
+}, async (event) => {
+    await require("./demos/video-job").runJob(event.params.jobId).catch(err => console.error("[Demo video job]", err.message));
+});
+
 // Daily check of client channels (Messenger, Instagram, WhatsApp, Gmail): tells the client and the team
 // when an access stops working, and again when it works again
 exports.channelHealth = onSchedule({

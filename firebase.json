@@ -95,6 +95,10 @@
         "destination": "/rdv.html"
       },
       {
+        "source": "/d/*/video",
+        "destination": "/demo/video.html"
+      },
+      {
         "source": "/d/*/erp",
         "destination": "/demo/erp.html"
       },

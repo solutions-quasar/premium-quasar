@@ -354,6 +354,16 @@ function mountDemos(app, { verifyToken }) {
         }
     });
 
+    // Presentation video: staff asks for it (manual only), the renderDemoVideo function makes it — see video-job.js
+    router.post('/:id/video', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./video-job').requestVideo(req.params.id, req.user)) }); }
+        catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+    router.post('/:id/video/view', async (req, res) => {
+        try { res.json({ success: true, ...(await require('./video-job').countView(req.params.id, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim())) }); }
+        catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
     // Prospect asks Quasar for a discovery call from their demo (public) — see discovery.js
     router.post('/:id/discovery', async (req, res) => {
         try { res.json({ success: true, ...(await require('./discovery').requestDiscovery(req.params.id, req.body || {}, { ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() })) }); }

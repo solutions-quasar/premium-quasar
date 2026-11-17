@@ -223,8 +223,8 @@ function scenePlan(d, script, presence) {
         <div class="tiles">${tiles.map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.4 + i * 0.55}s"><span class="mi">${ic}</span><b>${t}</b><small>${s}</small></div>`).join('')}</div>`);
     const cta = quasarCard(`<div class="eyebrow in">Next step</div>
         <h1 class="in" style="animation-delay:.3s">Let's build <em>your</em> system, together.</h1>
-        <div class="in" style="animation-delay:.8s"><span class="btn">Book a 15-minute call →</span></div>
-        <p class="url in" style="animation-delay:1.2s">Your demo: <b>${esc(demoUrl.replace(/^https?:\/\//, ''))}</b></p>
+        <div class="in" style="animation-delay:.8s"><span class="btn">Book your call, right below ↓</span></div>
+        <p class="url in" style="animation-delay:1.2s">Pick your time: <b>${esc(PUBLIC_SITE.replace(/^https?:\/\//, ''))}/rdv</b> · Your demo: <b>${esc(demoUrl.replace(/^https?:\/\//, ''))}</b></p>
         <div class="foot in" style="animation-delay:1.5s"><span>solutionsquasar.ca</span><span>100% custom · You own it</span></div>`);
 
     return {
