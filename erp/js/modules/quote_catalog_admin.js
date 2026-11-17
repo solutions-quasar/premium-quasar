@@ -35,6 +35,8 @@ const STYLES = `
 .qcat .qc-row input,.qcat .qc-row select,.qcat .qc-row textarea{min-width:0;width:100%;padding:5px 7px;font-size:12.5px;box-sizing:border-box}
 .qcat .qc-row textarea{resize:vertical;min-height:30px;line-height:1.35;font-family:inherit}
 .qcat .qc-row input[type=number]{text-align:right}
+.qcat .qc-texts{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qcat .qc-why{color:#e9d5a7}
 .qcat .qc-row label{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--text-muted);padding-top:6px}
 .qcat .qc-row label input{width:auto}
 .qcat .icon-btn{background:none;border:0;cursor:pointer;color:var(--text-muted);padding:4px 0 0}
@@ -57,9 +59,10 @@ export async function mountQuoteCatalog(el) {
 
     const itemRow = (o, ci, ii) => {
         const mo = o.monthly != null;
-        return `<div class="qc-row" data-ci="${ci}" data-ii="${ii}" data-text="${esc(`${o.name} ${o.desc}`.toLowerCase())}">
+        return `<div class="qc-row" data-ci="${ci}" data-ii="${ii}" data-text="${esc(`${o.name} ${o.desc} ${o.why || ''}`.toLowerCase())}">
             <input class="form-input" data-f="name" value="${esc(o.name)}" placeholder="Fonctionnalité" title="${o.key ? `Code : ${esc(o.key)}` : ''}">
-            <textarea class="form-input" data-f="desc" rows="2" placeholder="Ce qui est inclus">${esc(o.desc)}</textarea>
+            <div class="qc-texts"><textarea class="form-input" data-f="desc" rows="2" placeholder="Ce qui est inclus">${esc(o.desc)}</textarea>
+                <textarea class="form-input qc-why" data-f="why" rows="2" placeholder="Pour le client : ce que ça change pour lui, sans jargon">${esc(o.why || '')}</textarea></div>
             <select class="form-input" data-f="type"><option value="once" ${mo ? '' : 'selected'}>Prix unique</option><option value="monthly" ${mo ? 'selected' : ''}>Mensuel</option></select>
             <input class="form-input" type="number" min="0" data-f="amount" value="${mo ? o.monthly : o.price}" title="${mo ? 'Prix par mois' : 'Prix'}">
             <input class="form-input" data-f="unit" value="${esc(o.unit)}" placeholder="unité" title="Unité (forfait, page, heure, mois…)">
@@ -79,7 +82,7 @@ export async function mountQuoteCatalog(el) {
                 <summary><span class="material-icons">chevron_right</span>${esc(cat.name)} <span class="qc-count">${cat.items.length}</span>
                     <span class="qc-from">site : à partir de <input class="form-input" type="number" min="0" data-from="${ci}" value="${cat.publicFrom || ''}" placeholder="—"> $</span></summary>
                 <div class="qc-body">
-                    <div class="qc-row hd"><span>Fonctionnalité</span><span>Inclus</span><span>Type</span><span>Prix</span><span>Unité</span><span>Installation</span><span></span><span></span></div>
+                    <div class="qc-row hd"><span>Fonctionnalité</span><span>Inclus · pour le client</span><span>Type</span><span>Prix</span><span>Unité</span><span>Installation</span><span></span><span></span></div>
                     ${cat.items.map((o, ii) => itemRow(o, ci, ii)).join('')}
                     <button class="btn btn-xs" data-add="${ci}" style="margin-top:8px">+ Ajouter une fonctionnalité</button>
                 </div></details>`).join('')}
@@ -118,7 +121,7 @@ export async function mountQuoteCatalog(el) {
             row.querySelectorAll('[data-f]').forEach(inp => inp.oninput = inp.onchange = () => {
                 dirty = true;
                 const f = inp.dataset.f;
-                if (f === 'name' || f === 'desc' || f === 'unit') o[f] = inp.value;
+                if (f === 'name' || f === 'desc' || f === 'why' || f === 'unit') o[f] = inp.value;
                 else if (f === 'from') o.from = inp.checked;
                 else if (f === 'setup') o.setup = Number(inp.value) || 0;
                 else if (f === 'amount') { if (o.monthly != null) o.monthly = Number(inp.value) || 0; else o.price = Number(inp.value) || 0; }
