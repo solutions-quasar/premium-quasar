@@ -92,13 +92,13 @@ async function members() {
         const src = await accounts.sourceOf(d.id, m);
         // The member who is the Quasar calendar keeps its hours until their own card sets some
         const booking = cleanBooking(src === accounts.MASTER && !Object.keys(m.booking?.weekly || {}).length ? { ...(m.booking || {}), ...legacyHours(), timeZone: m.booking?.timeZone || legacyHours().timeZone } : m.booking, m.name);
-        list.push({ id: d.id, name: m.name || m.email || 'Quasar', role: m.role || '', email: m.email || '', photo: m.photoURL || m.photo || '', booking, connected: !!src });
+        list.push({ id: d.id, name: m.name || m.email || 'Quasar', role: m.role || '', email: m.email || '', photo: m.photoURL || m.photo || '', booking, connected: !!src, isMaster: src === accounts.MASTER });
     }
     // A member owns the Quasar calendar by their team email, or by connecting that same Google account
     const ownsMaster = team.docs.some(d => [d.data().email, d.data().calendar?.email].some(e => String(e || '').toLowerCase() === masterEmail));
     if (masterEmail && !ownsMaster && cfg.data()?.googleTokens?.refresh_token) {
         // Nobody of the team owns the Quasar calendar yet: it books with the "Horaires réservables" hours
-        list.push({ id: 'master', name: 'Solutions Quasar', role: '', email: masterEmail, photo: '', booking: cleanBooking({ slug: 'quasar', ...legacyHours() }), connected: true });
+        list.push({ id: 'master', name: 'Solutions Quasar', role: '', email: masterEmail, photo: '', booking: cleanBooking({ slug: 'quasar', ...legacyHours() }), connected: true, isMaster: true });
     }
     return list;
 }
@@ -150,8 +150,10 @@ async function types() {
 /** The members who can take this type (optionally one member by slug or id). */
 function candidates(type, ms, memberKey = null) {
     let list = ms.filter(m => m.connected && m.booking.enabled && Object.keys(m.booking.weekly).length);
-    if (type.memberIds.length) list = list.filter(m => type.memberIds.includes(m.id));
-    if (memberKey) list = list.filter(m => m.id === memberKey || m.booking.slug === memberKey);
+    // "master" (in a type, a link or an appointment) means whoever is the Quasar calendar: virtual member or team member
+    const is = (m, key) => m.id === key || (key === 'master' && m.isMaster);
+    if (type.memberIds.length) list = list.filter(m => type.memberIds.some(k => is(m, k)));
+    if (memberKey) list = list.filter(m => is(m, memberKey) || m.booking.slug === memberKey);
     return list;
 }
 
@@ -173,7 +175,11 @@ async function freeSlots(type, ms, { now = Date.now(), only = null, ignore = nul
     await Promise.all(ms.map(async (m) => {
         const tz = m.booking.timeZone;
         let busy = [], appts = [];
-        try { [busy, appts] = await Promise.all([accounts.busyOf(m.id === 'master' ? null : m.id, now, until), confirmedOf(m.id)]); }
+        try {
+            [busy, appts] = await Promise.all([accounts.busyOf(m.id === 'master' ? null : m.id, now, until),
+                // the Quasar calendar's member also owns the appointments booked on the virtual "master"
+                m.isMaster && m.id !== 'master' ? Promise.all([confirmedOf(m.id), confirmedOf('master')]).then(r => r.flat()) : confirmedOf(m.id)]);
+        }
         catch (e) { console.warn('[Booking] calendar of', m.id, e.message); return; }
         if (ignore) {
             const own = appts.find(a => a.id === ignore.id);
