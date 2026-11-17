@@ -392,20 +392,22 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
         const beatsOf = (s) => (s.beats && s.beats.length ? s.beats : [{ cue: 'none', text: s.text }]);
         await Promise.all(scenes.flatMap((s, i) => beatsOf(s).map((b, j) => tts(b.text, path.join(dir, `b${i}_${j}.mp3`)))));
         for (let i = 0; i < scenes.length; i++) {
-            const parts = []; const at = {};
+            const parts = []; const at = {}; const lines = [];
             let t = LEAD_IN;
             const beats = beatsOf(scenes[i]);
             for (let j = 0; j < beats.length; j++) {
                 const f = path.join(dir, `b${i}_${j}.wav`);
                 await wav(path.join(dir, `b${i}_${j}.mp3`), f);
                 if (beats[j].cue !== 'none' && at[beats[j].cue] === undefined) at[beats[j].cue] = Math.round(t * 1000);
-                parts.push(f); t += await durationOf(f);
+                const bd = await durationOf(f);
+                lines.push({ start: t, end: t + bd, text: beats[j].text });
+                parts.push(f); t += bd;
                 if (j < beats.length - 1) { parts.push(path.join(dir, 'gap.wav')); t += GAP; }
             }
             fs.writeFileSync(path.join(dir, `n${i}.txt`), parts.map(p => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
             audio[i] = path.join(dir, `a${i}.wav`);
             await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, `n${i}.txt`), '-c', 'copy', audio[i]]);
-            scenes[i] = { ...scenes[i], cues: at };
+            scenes[i] = { ...scenes[i], cues: at, lines };
         }
         if (callTurns) {
             // Narration, a short pause, then the call: one track for the scene, with the moment each line starts
@@ -421,6 +423,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
                 await wav(path.join(dir, `c${k}.mp3`), f);
                 const dur = await durationOf(f);
                 timeline.push({ at: Math.round(t * 1000), dur: Math.round(dur * 1000), role: callTurns[k].role, text: callTurns[k].text });
+                scenes[ci].lines.push({ start: t, end: t + dur, text: callTurns[k].text, who: callTurns[k].role === 'assistant' ? (d.erp?.agentName || 'Receptionist') : 'Caller' });
                 pieces.push(f); t += dur;
                 if (k < callTurns.length - 1) { pieces.push(path.join(dir, 'sg.wav')); t += 0.45; }
             }
@@ -483,7 +486,44 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'v.txt'), '-i', path.join(dir, 'voice.m4a'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', '-shortest', out]);
     const total = durs.reduce((a, b) => a + b, 0);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { }
-    return { out, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1), cues: s.cues || {} })) };
+    // Closed captions: every spoken line at its exact time (scene start + its offset in the scene's narration)
+    const cues = [];
+    let offset = 0;
+    scenes.forEach((s, i) => { (s.lines || []).forEach(l => cues.push({ ...l, start: offset + l.start, end: Math.min(offset + l.end, offset + durs[i]) })); offset += durs[i]; });
+    const vtt = toVtt(cues);
+    return { out, vtt, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1), cues: s.cues || {} })) };
 }
 
-module.exports = { renderVideo, _tts: tts };
+/** WebVTT: long sentences are cut into cues of 2 short lines, timed by their share of the characters. */
+function toVtt(lines) {
+    const ts = (s) => { const ms = Math.max(0, Math.round(s * 1000)); const h = Math.floor(ms / 3600e3), m = Math.floor(ms / 60e3) % 60, sec = Math.floor(ms / 1000) % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`; };
+    const wrap = (txt, max = 42) => { const out = []; let cur = ''; for (const w of txt.split(/\s+/)) { if (cur && (cur + ' ' + w).length > max) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w; } if (cur) out.push(cur); return out; };
+    const out = ['WEBVTT', ''];
+    let n = 1;
+    for (const l of lines) {
+        const text = String(l.text || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        // Same amount of text in every cue (no orphan "your business." at the end)
+        const full = l.who ? `${l.who}: ${text}` : text;
+        const words = full.split(' ');
+        const k = Math.max(1, Math.ceil(full.length / 80));
+        const target = full.length / k;
+        const groups = [[]];
+        let len = 0;
+        for (const w of words) {
+            if (len > 0 && len + w.length / 2 > target * groups.length && groups.length < k) groups.push([]);
+            groups[groups.length - 1].push(w); len += w.length + 1;
+        }
+        const chunks = groups.map(g => wrap(g.join(' '), Math.max(24, Math.ceil(g.join(' ').length / 2) + 6)));
+        const total = chunks.reduce((a, c) => a + c.join(' ').length, 0) || 1;
+        let t = l.start;
+        for (const c of chunks) {
+            const len = (l.end - l.start) * (c.join(' ').length / total);
+            out.push(String(n++), `${ts(t)} --> ${ts(t + len)}`, ...c, '');
+            t += len;
+        }
+    }
+    return out.join('\n');
+}
+
+module.exports = { renderVideo, _tts: tts, _toVtt: toVtt };

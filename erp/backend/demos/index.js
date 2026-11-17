@@ -359,6 +359,10 @@ function mountDemos(app, { verifyToken }) {
         try { res.json({ success: true, ...(await require('./video-job').requestVideo(req.params.id, req.user)) }); }
         catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
     });
+    router.get('/:id/video/captions.vtt', async (req, res) => {
+        try { res.set('Cache-Control', 'public, max-age=300').type('text/vtt').send(await require('./video-job').captions(req.params.id)); }
+        catch (e) { res.status(e.status || 400).type('text/plain').send(''); }
+    });
     router.post('/:id/video/view', async (req, res) => {
         try { res.json({ success: true, ...(await require('./video-job').countView(req.params.id, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim())) }); }
         catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }

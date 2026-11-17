@@ -80,9 +80,11 @@ async function runJob(jobId) {
         const thumbFile = path.join(dir, 'thumb.jpg');
         await thumbnail(out, thumbFile);
         const base = `demos/video/${job.demoId}/${jobId}`;
-        const [url, thumb] = await Promise.all([upload(out, `${base}.mp4`, 'video/mp4'), upload(thumbFile, `${base}.jpg`, 'image/jpeg')]);
-        const video = { status: 'done', jobId, url, thumb, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
-        await jobRef.set({ status: 'done', progress: { step: 'done', pct: 100 }, url, thumb, seconds: r.seconds, title: script.title || '', script, renderSeconds: Math.round((Date.now() - t0) / 1000), finishedAt: new Date().toISOString() }, { merge: true });
+        const vttFile = path.join(dir, 'captions.vtt');
+        fs.writeFileSync(vttFile, r.vtt || 'WEBVTT\n');
+        const [url, thumb, vttUrl] = await Promise.all([upload(out, `${base}.mp4`, 'video/mp4'), upload(thumbFile, `${base}.jpg`, 'image/jpeg'), upload(vttFile, `${base}.vtt`, 'text/vtt')]);
+        const video = { status: 'done', jobId, url, thumb, vttUrl, captions: !!r.vtt, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
+        await jobRef.set({ status: 'done', progress: { step: 'done', pct: 100 }, url, thumb, vttUrl, vtt: r.vtt || '', seconds: r.seconds, title: script.title || '', script, renderSeconds: Math.round((Date.now() - t0) / 1000), finishedAt: new Date().toISOString() }, { merge: true });
         await demoRef.set({ video }, { merge: true });
         console.log(`[Demo video] ${d.clinicName}: ${r.seconds}s video in ${Math.round((Date.now() - t0) / 1000)}s`);
         return video;
@@ -120,4 +122,14 @@ async function countView(demoId, ip) {
     return { ok: true };
 }
 
-module.exports = { requestVideo, runJob, countView };
+/** Public: captions of the current video, served from our domain (Storage sends no CORS headers for <track>). */
+async function captions(demoId) {
+    const d = (await db.collection('demos').doc(String(demoId)).get()).data();
+    const jobId = d?.video?.status === 'done' ? d.video.jobId : null;
+    if (!jobId) throw err('not_found', 404);
+    const job = (await db.collection('demo_videos').doc(jobId).get()).data();
+    if (!job?.vtt) throw err('not_found', 404);
+    return job.vtt;
+}
+
+module.exports = { requestVideo, runJob, countView, captions };
