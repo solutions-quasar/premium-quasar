@@ -34,10 +34,10 @@ window.erpApiFetch = erpApiFetch;
 // Imports with versioning removed for stability in this step
 // Imports
 import { initDashboard } from './modules/dashboard.js?v=2';
-import { initCRM, addClient } from './modules/crm.js';
-import { initCalendar } from './modules/calendar.js?v=36';
+import { initCRM, addClient } from './modules/crm.js?v=2';
+import { initCalendar } from './modules/calendar.js?v=37';
 import { initSales } from './modules/sales.js?v=3';
-import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=72';
+import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
 import { initSms } from './modules/sms.js?v=97';
 import { initLeadHunter } from './modules/leadhunter.js?v=43';
 import { initColdCall } from './modules/coldcall.js?v=2';
@@ -48,7 +48,7 @@ import { initAiAgents } from './modules/ai_agents.js';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=3';
-import { initDemos } from './modules/demos.js?v=13';
+import { initDemos } from './modules/demos.js?v=14';
 import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
 import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=66';
 import { openAuditConfigModal } from './modules/audit.js?v=48';
@@ -197,6 +197,9 @@ async function startApp() {
 }
 
 // --- ROUTING ---
+
+// Personal booking link (/rdv) from any record: client, lead, demo… (booking_admin.js, loaded on first use)
+window.bookCallFor = (ctx) => import('./modules/booking_admin.js?v=1').then(m => m.openBookingLink(typeof ctx === 'string' ? JSON.parse(ctx) : (ctx || {})));
 
 const routes = {
     '': initDashboard,

@@ -20,7 +20,13 @@ export async function initCalendar() {
                     <span id="cal-google-text">Vérification Google Agenda...</span>
                 </div>
             </div>
-            <div style="display:flex; align-items:center; gap:8px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <button class="btn btn-xs btn-primary" onclick="window.bookingUi('link')" style="font-weight:700; padding:5px 12px; font-size:0.76rem;" title="Lien personnel à envoyer à un prospect">
+                    🔗 Lien de réservation
+                </button>
+                <button class="btn btn-xs btn-outline-gold" onclick="window.bookingUi('admin')" style="font-weight:600; padding:5px 12px; font-size:0.76rem;" title="Page publique solutionsquasar.ca/rdv : équipe, disponibilités, types de rendez-vous">
+                    🗓️ Réservation en ligne
+                </button>
                 <button id="cal-btn-settings" class="btn btn-xs btn-outline-gold" onclick="window.openBookingSettingsModal()" style="font-weight:600; padding:5px 12px; font-size:0.76rem;">
                     ⚙️ Horaires réservables
                 </button>
@@ -47,6 +53,12 @@ export async function initCalendar() {
     `;
 
     window.isGoogleCalendarConnected = false;
+
+    // Online booking screens (booking_admin.js), loaded on first use
+    window.bookingUi = async (what, arg) => {
+        const m = await import('./booking_admin.js?v=1');
+        return what === 'admin' ? m.openBookingAdmin() : what === 'event' ? m.showTeamEvent(arg) : m.openBookingLink(arg || {});
+    };
 
     // Check if coming back from Google OAuth redirect
     if (window.location.search.includes('google=connected') || window.location.hash.includes('google=connected')) {
@@ -94,7 +106,7 @@ export async function initCalendar() {
                     badge.style.color = '#F59E0B';
                     badge.style.border = '1px solid rgba(245,158,11,0.25)';
                 }
-                if (text) text.textContent = 'Google Agenda Non Connecté';
+                if (text) text.textContent = data.expired ? `Connexion Google expirée${data.email ? ` (${data.email})` : ''} : reconnectez` : 'Google Agenda Non Connecté';
                 if (btnConn) btnConn.style.display = 'inline-flex';
                 if (btnDisc) btnDisc.style.display = 'none';
                 if (banner) banner.style.display = 'flex';
@@ -125,14 +137,14 @@ export async function initCalendar() {
         // Fetch ONLY real data from Google Calendar
         events: async function (fetchInfo, successCallback, failureCallback) {
             try {
-                const resp = await gFetch(`${API_BASE}/api/integrations/google/events?timeMin=${encodeURIComponent(fetchInfo.startStr)}&timeMax=${encodeURIComponent(fetchInfo.endStr)}`);
-                const data = await resp.json();
-                if (data.success && Array.isArray(data.events)) {
-                    console.log(`[Google Calendar Sync] Loaded ${data.events.length} real Google Calendar events in view.`);
-                    successCallback(data.events);
-                } else {
-                    successCallback([]);
-                }
+                const range = `timeMin=${encodeURIComponent(fetchInfo.startStr)}&timeMax=${encodeURIComponent(fetchInfo.endStr)}`;
+                const [main, team] = await Promise.all([
+                    gFetch(`${API_BASE}/api/integrations/google/events?${range}`).then(r => r.json()).catch(() => ({})),
+                    gFetch(`${API_BASE}/api/booking/team-events?${range}`).then(r => r.json()).catch(() => ({}))
+                ]);
+                const events = [...(main.success && Array.isArray(main.events) ? main.events : []), ...(team.success && Array.isArray(team.events) ? team.events : [])];
+                console.log(`[Google Calendar Sync] Loaded ${events.length} events in view.`);
+                successCallback(events);
             } catch (err) {
                 console.warn("[Google Calendar Sync] Notice fetching events:", err.message);
                 successCallback([]);
@@ -202,6 +214,7 @@ export async function initCalendar() {
         eventClick: function (arg) {
             const event = arg.event;
             const extended = event.extendedProps || {};
+            if (extended.isTeam) return window.bookingUi('event', event);
             const eventId = event.id || extended.googleEventId;
 
             const modalHtml = `
@@ -409,7 +422,7 @@ window.saveCalEvent = async (start, end, allDay) => {
         // 1. If reminders enabled, schedule through backend reminder engine
         if (remindersEnabled && phone) {
             const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
-            await fetch(`${API_BASE}/api/appointments/schedule`, {
+            await gFetch(`${API_BASE}/api/appointments/schedule`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -655,7 +668,7 @@ window.openBookingSettingsModal = async () => {
     };
 
     try {
-        const resp = await fetch(`${API_BASE}/api/calendar/settings`);
+        const resp = await gFetch(`${API_BASE}/api/calendar/settings`);
         const data = await resp.json();
         if (data.success && data.settings) {
             settings = { ...settings, ...data.settings };
@@ -781,7 +794,7 @@ window.saveBookingSettingsFromModal = async () => {
     }
 
     try {
-        const resp = await fetch(`${API_BASE}/api/calendar/settings`, {
+        const resp = await gFetch(`${API_BASE}/api/calendar/settings`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

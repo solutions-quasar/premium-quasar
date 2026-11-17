@@ -4,7 +4,7 @@
 import { db } from '../erp/js/firebase-config.js';
 import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=3';
 import { mountVoice, loadCalls } from '/demo/voice-call.js?v=6';
-import { mountQuasarCta } from '/demo/quasar-cta.js?v=1';
+import { mountQuasarCta } from '/demo/quasar-cta.js?v=2';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);

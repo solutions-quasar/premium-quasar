@@ -394,7 +394,7 @@ class CalendarReminderService {
             await docRef.update(updatePayload);
 
             // Sync to Google Calendar if event exists
-            if (data.google_event_id) {
+            if (data.google_event_id && data.source !== 'booking_page') {
                 try {
                     const calendar = await googleAuth.getCalendar('master_admin');
                     await calendar.events.patch({
@@ -680,8 +680,11 @@ class CalendarReminderService {
 
             const apptTime = new Date(appt.appointmentTime);
             const prospectTz = appt.prospectTimezone || smsSequenceService.resolveTimezone({ phone }) || 'America/Moncton';
-            const timeString = apptTime.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit', timeZone: prospectTz });
-            const dateString = apptTime.toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'short', timeZone: prospectTz });
+            // Online bookings: reminder in the prospect's language, signed by the member who takes the call
+            const en = appt.lang === 'en';
+            const host = String(appt.hostName && appt.hostName !== 'Solutions Quasar' ? appt.hostName : 'Benjamin').split(' ')[0];
+            const timeString = apptTime.toLocaleTimeString(en ? 'en-CA' : 'fr-CA', { hour: en ? 'numeric' : '2-digit', minute: '2-digit', timeZone: prospectTz });
+            const dateString = apptTime.toLocaleDateString(en ? 'en-CA' : 'fr-CA', { weekday: 'long', day: 'numeric', month: en ? 'long' : 'short', timeZone: prospectTz });
 
             const reminderTypes = ['j24', 'h1', 'h0'];
             let modified = false;
@@ -695,7 +698,7 @@ class CalendarReminderService {
             // Liveness & Time Synchronization check: Verify in real-time that Google Calendar event still exists and check if time was changed
             if (hasDueReminders && appt.google_event_id) {
                 try {
-                    const calendar = await googleAuth.getCalendar('master_admin');
+                    const calendar = await require('./booking/accounts').calendarFor(appt.memberId && appt.memberId !== 'master' ? appt.memberId : null);
                     const gRes = await calendar.events.get({
                         calendarId: 'primary',
                         eventId: appt.google_event_id
@@ -741,14 +744,18 @@ class CalendarReminderService {
                 if (now >= scheduled) {
                     // Compose reminder message
                     let text = '';
-                    if (rKey === 'j24') {
-                        text = `Bonjour ${appt.prospectName}, rappel de notre rendez-vous stratégique prévu demain (${dateString}) à ${timeString}. Pour toute modification, répondez directement à ce SMS. - Benjamin, Solutions Quasar`;
+                    if (en) {
+                        text = rKey === 'j24' ? `Hi ${appt.prospectName}, a reminder of our meeting tomorrow (${dateString}) at ${timeString}. To change it, reply to this text. - ${host}, Solutions Quasar`
+                            : rKey === 'h1' ? `Hi ${appt.prospectName}, our Solutions Quasar meeting starts in 1 hour (${timeString}). See you soon! - ${host}`
+                            : appt.meetLink ? `Hi ${appt.prospectName}, it's time! Join our Google Meet here: ${appt.meetLink} - ${host}, Solutions Quasar` : `Hi ${appt.prospectName}, it's time for our Solutions Quasar meeting! - ${host}`;
+                    } else if (rKey === 'j24') {
+                        text = `Bonjour ${appt.prospectName}, rappel de notre rendez-vous stratégique prévu demain (${dateString}) à ${timeString}. Pour toute modification, répondez directement à ce SMS. - ${host}, Solutions Quasar`;
                     } else if (rKey === 'h1') {
-                        text = `Bonjour ${appt.prospectName}, notre rendez-vous Solutions Quasar débute dans 1 heure (${timeString}). À très bientôt ! - Benjamin`;
+                        text = `Bonjour ${appt.prospectName}, notre rendez-vous Solutions Quasar débute dans 1 heure (${timeString}). À très bientôt ! - ${host}`;
                     } else if (rKey === 'h0') {
                         text = appt.meetLink
-                            ? `Bonjour ${appt.prospectName}, c'est l'heure ! Rejoignez directement notre visioconférence Google Meet ici : ${appt.meetLink}. À tout de suite ! - Benjamin, Solutions Quasar`
-                            : `Bonjour ${appt.prospectName}, c'est l'heure de notre rendez-vous Solutions Quasar ! À tout de suite ! - Benjamin, Solutions Quasar`;
+                            ? `Bonjour ${appt.prospectName}, c'est l'heure ! Rejoignez directement notre visioconférence Google Meet ici : ${appt.meetLink}. À tout de suite ! - ${host}, Solutions Quasar`
+                            : `Bonjour ${appt.prospectName}, c'est l'heure de notre rendez-vous Solutions Quasar ! À tout de suite ! - ${host}, Solutions Quasar`;
                     }
 
                     if (isDryRun) {

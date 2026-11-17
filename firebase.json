@@ -91,6 +91,10 @@
         "function": "api"
       },
       {
+        "source": "/rdv{,/**}",
+        "destination": "/rdv.html"
+      },
+      {
         "source": "/d/*/erp",
         "destination": "/demo/erp.html"
       },

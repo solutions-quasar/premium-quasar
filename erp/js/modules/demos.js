@@ -285,6 +285,10 @@ async function renderDemosGrid() {
                     </div>
                 </div>
 
+                ${demo.booking?.appointmentTime ? `<div style="display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(223,165,58,.1); border:1px solid rgba(223,165,58,.45); color:#f0c468; font-size:.8rem; font-weight:600;">
+                    <span class="material-icons" style="font-size:16px;">event_available</span>
+                    <span>${L('RDV réservé', 'Meeting booked')} · ${escA(demo.booking.name || '')} · ${escA(new Date(demo.booking.appointmentTime).toLocaleString(L('fr-CA', 'en-CA'), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
+                </div>` : ''}
                 ${demo.discovery?.count ? `<div title="${escA(L('Demande(s) d\'appel découverte envoyée(s) depuis la démo. Les coordonnées sont dans le courriel d\'alerte.', 'Discovery call request(s) sent from the demo. The contact details are in the alert email.'))}" style="display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(62,207,142,.1); border:1px solid rgba(62,207,142,.4); color:#b7f5d8; font-size:.8rem; font-weight:600;">
                     <span class="material-icons" style="font-size:16px; color:#3ecf8e;">phone_callback</span>
                     <span>${L('Appel demandé', 'Call requested')} · ${escA(demo.discovery.name || '')}${demo.discovery.count > 1 ? ` (${demo.discovery.count})` : ''} · ${escA(new Date(demo.discovery.lastAt).toLocaleDateString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short' }))}</span>
@@ -313,6 +317,9 @@ async function renderDemosGrid() {
                         ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()"><span class="material-icons" style="font-size:16px;">dashboard</span> ERP</a>
                            <button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons" style="font-size:18px;">auto_awesome</span></button>`
                         : `<button class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px;" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons" style="font-size:16px;">auto_awesome</span> ERP</button>`}
+                    <button class="icon-btn" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: demo.lang === "en" ? "en" : "fr", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}">
+                        <span class="material-icons" style="font-size:18px;">event_available</span>
+                    </button>
                     <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}">
                         <span class="material-icons" style="font-size:18px;">add_photo_alternate</span>
                     </button>

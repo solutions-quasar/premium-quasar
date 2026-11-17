@@ -66,17 +66,7 @@ const getAuthorizedClient = async (projectId = 'master_admin', customRedirectUri
         if (snap.exists && snap.data().googleTokens) {
             tokens = snap.data().googleTokens;
         }
-        // Fallback: Check if an ai_project has tokens
-        if (!tokens) {
-            const pSnap = await db.collection('ai_projects').limit(5).get();
-            pSnap.forEach(d => {
-                const data = d.data();
-                if (data.googleTokens?.refresh_token) {
-                    tokens = data.googleTokens;
-                    docRef = d.ref;
-                }
-            });
-        }
+        // Never fall back on a client project's Google account: Quasar's calendar is Quasar's only
     } else {
         docRef = db.collection('ai_projects').doc(projectId);
         const snap = await docRef.get();
@@ -113,24 +103,16 @@ const isGoogleConnected = async () => {
     try {
         const snap = await db.collection('settings').doc('google_calendar_config').get();
         if (snap.exists && snap.data().googleTokens?.refresh_token) {
-            return {
-                connected: true,
-                email: snap.data().googleEmail || null,
-                connectedAt: snap.data().connectedAt || null
-            };
-        }
-        // Check if fallback project exists
-        const pSnap = await db.collection('ai_projects').limit(5).get();
-        let fallbackEmail = null;
-        let isConn = false;
-        pSnap.forEach(d => {
-            const data = d.data();
-            if (data.googleTokens?.refresh_token) {
-                isConn = true;
-                fallbackEmail = data.googleEmail || null;
+            const email = snap.data().googleEmail || null;
+            try {
+                const client = await getAuthorizedClient('master_admin');
+                await client.getAccessToken();
+            } catch (e) {
+                if (/invalid_grant|invalid_client|unauthorized/i.test(e.message || '')) return { connected: false, expired: true, email };
             }
-        });
-        return { connected: isConn, email: fallbackEmail };
+            return { connected: true, email, connectedAt: snap.data().connectedAt || null };
+        }
+        return { connected: false };
     } catch (_) {
         return { connected: false };
     }

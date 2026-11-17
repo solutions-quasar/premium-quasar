@@ -3,7 +3,8 @@
  *
  *   - a "Book a call" button (the page places it: design switcher on the site, top bar in the ERP)
  *   - an invitation card, once the prospect has explored a bit ("Like what you see?"), at most every 3 days per demo
- *   - a short form → POST /api/demos/:id/discovery → the team is alerted and calls back
+ *   - the booking page (/rdv, inside the demo) to pick a time with the team; a short "call me back" form
+ *     (POST /api/demos/:id/discovery) stays available from it
  *
  * Quasar's own look (black + gold), whatever the demo's brand. Never shown to automated browsers (video renderer).
  *
@@ -26,7 +27,8 @@ const TXT = {
         send: 'Envoyer ma demande', sending: 'Envoi…', close: 'Fermer',
         done: (n) => `Merci${n ? `, ${n}` : ''} !`, doneText: 'Votre demande est bien reçue. L\'équipe Quasar vous contacte très bientôt pour fixer l\'appel.',
         errName: 'Écrivez votre nom.', errContact: 'Ajoutez un téléphone ou un courriel.', errLimit: 'Trop de demandes pour l\'instant. Écrivez-nous : info@solutionsquasar.ca', errNet: 'Envoi impossible. Réessayez, ou écrivez-nous : info@solutionsquasar.ca',
-        privacy: 'Vos coordonnées servent uniquement à vous rappeler.'
+        privacy: 'Vos coordonnées servent uniquement à vous rappeler.',
+        callback: 'Vous préférez qu\'on vous rappelle ?', callbackBtn: 'Demander un rappel'
     },
     en: {
         btn: 'Book a call', btnShort: 'Call Quasar', eyebrow: 'Solutions Quasar', title: 'Like what you see?',
@@ -40,7 +42,8 @@ const TXT = {
         send: 'Send my request', sending: 'Sending…', close: 'Close',
         done: (n) => `Thank you${n ? `, ${n}` : ''}!`, doneText: 'We received your request. The Quasar team will contact you very soon to set up the call.',
         errName: 'Type your name.', errContact: 'Add a phone number or an email.', errLimit: 'Too many requests right now. Write to us: info@solutionsquasar.ca', errNet: 'Could not send. Try again, or write to us: info@solutionsquasar.ca',
-        privacy: 'Your details are only used to call you back.'
+        privacy: 'Your details are only used to call you back.',
+        callback: 'Rather have us call you back?', callbackBtn: 'Request a callback'
     }
 };
 
@@ -90,10 +93,17 @@ const CSS = `
 .qcta-done .ok { width:64px; height:64px; margin:0 auto; border-radius:50%; background:rgba(62,207,142,.12); border:1px solid rgba(62,207,142,.4); display:flex; align-items:center; justify-content:center; }
 .qcta-done .ok svg { width:30px; height:30px; color:#3ecf8e; }
 .qcta-done p { color:#C9CDD4; line-height:1.55; margin:10px 0 0; }
+.qcta-book { position:relative; width:min(1080px, 100%); height:min(760px, calc(100svh - 32px)); display:flex; flex-direction:column; border-radius:24px; overflow:hidden; border:1px solid rgba(223,165,58,.3); background:#08090b; box-shadow:0 40px 90px -20px rgba(0,0,0,.7); animation:qctaIn .4s cubic-bezier(.2,.7,.2,1) both; }
+.qcta-book iframe { flex:1; width:100%; border:0; background:#08090b; }
+.qcta-book .qcta-x { top:14px; right:14px; z-index:2; }
+.qcta-book .foot { display:flex; align-items:center; justify-content:center; gap:10px; padding:10px 14px; border-top:1px solid #1e2229; color:#A0A5B0; font-size:.85rem; background:#0B0D10; flex-wrap:wrap; }
+.qcta-book .foot button { border:1px solid rgba(223,165,58,.4); background:none; color:#F0C468; border-radius:999px; padding:6px 12px; font:inherit; font-size:.82rem; cursor:pointer; }
 @media (max-width: 760px) {
     .qcta-card { left:16px; right:16px; width:auto; bottom:calc(140px + env(safe-area-inset-bottom)); }
     .qcta-row { grid-template-columns:1fr; gap:0; }
     .qcta-dlg { padding:22px 18px; }
+    .qcta-modal.full { padding:0; }
+    .qcta-book { width:100%; height:100svh; border-radius:0; border:0; }
 }`;
 
 const PHONE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/></svg>';
@@ -137,6 +147,26 @@ export function mountQuasarCta({ demo, getLang = () => 'en', page = 'site', invi
     }
 
     function open() {
+        closeCard();
+        if (document.querySelector('.qcta-modal')) return;
+        const t = T();
+        const ov = document.createElement('div');
+        ov.className = 'qcta-modal full';
+        const src = `/rdv/demo?demo=${encodeURIComponent(demo.id)}&lang=${getLang() === 'fr' ? 'fr' : 'en'}`;
+        ov.innerHTML = `<div class="qcta-book" role="dialog" aria-modal="true" aria-label="${esc(t.btn)}"><button class="qcta-x" aria-label="${esc(t.close)}">×</button>
+            <iframe src="${src}" title="${esc(t.btn)}"></iframe>
+            <div class="foot">${esc(t.callback)} <button type="button" data-cb>${esc(t.callbackBtn)}</button></div></div>`;
+        const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+        function close() { ov.remove(); document.removeEventListener('keydown', onKey, true); }
+        ov.querySelector('.qcta-x').onclick = close;
+        ov.querySelector('[data-cb]').onclick = () => { close(); openForm(); };
+        ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(ov);
+        remember();
+    }
+
+    function openForm() {
         closeCard();
         if (document.querySelector('.qcta-modal')) return;
         const t = T();

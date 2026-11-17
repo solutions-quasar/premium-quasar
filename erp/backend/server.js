@@ -1424,15 +1424,8 @@ app.patch('/api/integrations/google/events/:id', verifyToken, async (req, res) =
     }
 });
 
-app.post('/api/appointments/schedule', async (req, res) => {
-    try {
-        const result = await calendarReminderService.scheduleAppointment(req.body);
-        res.json(result);
-    } catch (e) {
-        console.error('[Schedule Appointment Error]', e);
-        res.status(500).json({ success: false, error: e.message });
-    }
-});
+// POST /api/appointments/schedule: team only, declared with the reminder endpoints further down (verifyToken).
+// Public bookings go through /api/booking (booking.js), which checks the slot itself.
 
 app.delete('/api/integrations/google/events/:id', verifyToken, async (req, res) => {
     try {
@@ -1464,7 +1457,7 @@ app.delete('/api/integrations/google/events/:id', verifyToken, async (req, res) 
     }
 });
 
-app.get('/api/calendar/settings', async (req, res) => {
+app.get('/api/calendar/settings', verifyToken, async (req, res) => {
     try {
         const settings = await calendarReminderService.getBookingSettings();
         res.json({ success: true, settings });
@@ -1473,7 +1466,7 @@ app.get('/api/calendar/settings', async (req, res) => {
     }
 });
 
-app.post('/api/calendar/settings', async (req, res) => {
+app.post('/api/calendar/settings', verifyToken, async (req, res) => {
     try {
         const saved = await calendarReminderService.saveBookingSettings(req.body);
         res.json({ success: true, settings: saved });
@@ -1525,6 +1518,13 @@ app.get('/api/integrations/google/callback', async (req, res) => {
             googleEmail = userinfo.data?.email || null;
         } catch (_) { }
 
+        if (String(projectId).startsWith('team:')) {
+            // A team member's own calendar (online booking)
+            await require('./booking/accounts').saveMemberTokens(String(projectId).slice(5), tokens, googleEmail);
+            const targetUrl = returnTo || `${SERVER_URL}/erp/index.html#calendar`;
+            const [path, hash = ''] = targetUrl.split('#');
+            return res.redirect(`${path}${path.includes('?') ? '&' : '?'}google=connected${hash ? `#${hash}` : ''}`);
+        }
         if (projectId === 'master_admin' || !projectId) {
             await db.collection('settings').doc('google_calendar_config').set({
                 connected: true,
@@ -5100,6 +5100,7 @@ require('./billing').mountBilling(app, { verifyToken });
 voiceModule.mountVoice(app, { verifyToken });
 require('./quotes').mountQuotes(app, { verifyToken });
 require('./demos').mountDemos(app, { verifyToken });
+require('./booking').mountBooking(app, { verifyToken });
 
 if (require.main === module) {
     app.listen(PORT, () => {

@@ -187,7 +187,12 @@ window.openCRMDetail = async (json) => {
                             <div class="text-xs text-muted font-mono" style="opacity:0.6;">UUID: ${client.id}</div>
                         </div>
                     </div>
-                    <button class="icon-btn" onclick="document.getElementById('crm-modal-host').innerHTML=''"><span class="material-icons">close</span></button>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <button class="btn btn-sm btn-outline-gold" onclick='window.bookCallFor(${JSON.stringify(JSON.stringify({ clientId: client.id, lang: client.preferredLanguage === "en" ? "en" : "fr", prefill: { name: client.name || "", company: client.company || "", email: client.email || "", phone: client.phone || "" } })).replace(/'/g, "&#39;")})' style="display:inline-flex; align-items:center; gap:6px;" title="Lien de réservation personnel (page /rdv préremplie)">
+                            <span class="material-icons" style="font-size:18px;">event_available</span> Lien de réservation
+                        </button>
+                        <button class="icon-btn" onclick="document.getElementById('crm-modal-host').innerHTML=''"><span class="material-icons">close</span></button>
+                    </div>
                 </div>
 
                 <!-- BODY -->
