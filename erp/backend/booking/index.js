@@ -108,7 +108,7 @@ const DEFAULT_TYPES = (fixedId) => [
         slug: 'demo', active: true, order: 2, name_fr: 'Présentation de votre démo', name_en: 'Your demo walkthrough',
         desc_fr: 'On vous présente le site et le logiciel préparés pour vous, et on les adapte à votre façon de travailler.',
         desc_en: 'We walk you through the website and software prepared for you, and shape them to the way you work.',
-        duration: 45, step: 30, bufferBefore: 0, bufferAfter: 15, minNoticeHours: 4, maxDaysAhead: 21, maxPerDay: 4, location: 'meet', assignment: fixedId ? 'fixed' : 'round_robin', memberIds: fixedId ? [fixedId] : []
+        duration: 45, step: 60, bufferBefore: 0, bufferAfter: 15, minNoticeHours: 4, maxDaysAhead: 21, maxPerDay: 4, location: 'meet', assignment: fixedId ? 'fixed' : 'round_robin', memberIds: fixedId ? [fixedId] : []
     }
 ];
 

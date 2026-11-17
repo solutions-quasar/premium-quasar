@@ -102,7 +102,35 @@
             .times .list { max-height: none; display: grid; grid-template-columns: repeat(3, 1fr); }
             .row { grid-template-columns: 1fr; gap: 0; }
         }
-        @media (max-width: 380px) { .times .list { grid-template-columns: repeat(2, 1fr); } }
+        /* Phone: the window takes the whole width with thin, equal margins (safe areas included) */
+        @media (max-width: 600px) {
+            header { padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
+            .brand { font-size: .98rem; }
+            .brand i { width: 26px; height: 26px; }
+            main { padding: 0 max(6px, env(safe-area-inset-right)) 18px max(6px, env(safe-area-inset-left)); }
+            .shell { border-radius: 20px; min-height: 0; box-shadow: none; }
+            .side { padding: 18px 16px; gap: 12px; }
+            .side h1 { font-size: 1.3rem; }
+            .side p { font-size: .88rem; }
+            .facts { flex-direction: row; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; }
+            .perks { display: none; }
+            .pane { padding: 18px 12px 20px; }
+            .pane h2 { font-size: 1.1rem; }
+            .sub { margin-bottom: 14px; }
+            .grid { gap: 4px; }
+            .grid button { font-size: .9rem; }
+            .tz select { flex: 1; max-width: none; }
+            .times { scroll-margin-top: 10px; }
+            .times .list { gap: 8px; }
+            .times button { padding: 13px 6px; }
+            input, textarea { font-size: 16px; } /* below 16px, iPhone zooms in on focus */
+            .chosen { font-size: .9rem; }
+            .btn { width: 100%; }
+            .acts .btn { width: 100%; }
+            .done { margin-top: 10px; }
+            footer { padding: 0 12px 20px; }
+        }
+        @media (max-width: 340px) { .times .list { grid-template-columns: repeat(2, 1fr); } }
     </style>
 </head>
 <body>
@@ -119,6 +147,7 @@
         const qs = new URLSearchParams(location.search);
         const path = location.pathname.replace(/^\/rdv\/?/, '').replace(/\.html$/, '').split('/').filter(Boolean);
         const Q = { type: qs.get('type') || path[0] || '', member: qs.get('member') || path[1] || '', l: qs.get('l') || '', m: qs.get('m') || '', demo: qs.get('demo') || '' };
+        const TYPE_FROM_LINK = !!Q.type;
         let lang = ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : null;
         let tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
         let P = null, slots = [], month = null, day = null, chosen = null, step = 'pick', busy = false, error = '', result = null, form = {};
@@ -159,7 +188,10 @@
         // ---------- side panel ----------
         function side() {
             const t = P.type, host = P.fixedMember || (P.manage ? { name: P.manage.host } : null);
-            const showTypes = !Q.l && !Q.m && !P.fixedMember && P.types.length > 1 && step === 'pick';
+            // The choice only appears on the plain /rdv page; a link that names its type (/rdv/demo) keeps it.
+            // The demo walkthrough is offered only to someone coming from their demo.
+            const choices = P.types.filter(x => x.slug !== 'demo' || Q.demo);
+            const showTypes = !TYPE_FROM_LINK && !Q.l && !Q.m && !P.fixedMember && choices.length > 1 && step === 'pick';
             const initials = (n) => String(n || 'Q').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
             return `<aside class="side">
                 <div class="eye">${L('Réserver un appel', 'Book a call')}</div>
@@ -171,7 +203,7 @@
                     ${chosen ? `<div>${ICON.globe}<span>${esc(dfmt(chosen))} · ${esc(tfmt(chosen))}</span></div>` : ''}
                 </div>
                 ${host ? `<div class="host"><div class="av">${host.photo ? `<img src="${esc(host.photo)}" alt="">` : esc(initials(host.name))}</div><div><b>${esc(host.name)}</b><small>${esc(host.name === 'Solutions Quasar' ? L('Votre équipe', 'Your team') : host.role || 'Solutions Quasar')}</small></div></div>` : ''}
-                ${showTypes ? `<div class="types">${P.types.map(x => `<button data-type="${esc(x.slug)}" class="${x.slug === t.slug ? 'on' : ''}"><b>${esc(tn(x))}</b><small>${x.duration} min</small></button>`).join('')}</div>` : ''}
+                ${showTypes ? `<div class="types">${choices.map(x => `<button data-type="${esc(x.slug)}" class="${x.slug === t.slug ? 'on' : ''}"><b>${esc(tn(x))}</b><small>${x.duration} min</small></button>`).join('')}</div>` : ''}
                 <div class="perks"><span>${L('Gratuit', 'Free')}</span><span>${L('Sans engagement', 'No commitment')}</span><span>${L('100 % sur mesure', '100% custom')}</span></div>
             </aside>`;
         }
@@ -278,12 +310,19 @@
                 const months = [...new Set(slots.map(s => dkey(s).slice(0, 7)))];
                 month = months[months.indexOf(month) + Number(b.dataset.month)] || month; day = null; render();
             });
-            app.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { day = b.dataset.day; render(); });
+            // On a phone the hours sit under the calendar, and the form under the hours: bring them into view
+            const isPhone = () => window.matchMedia('(max-width: 860px)').matches;
+            app.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+                day = b.dataset.day; render();
+                if (isPhone()) app.querySelector('.times')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
             const z = app.querySelector('#tz'); if (z) z.onchange = () => { tz = z.value; month = null; day = null; render(); };
             app.querySelectorAll('[data-slot]').forEach(b => b.onclick = async () => {
                 chosen = b.dataset.slot; error = '';
                 if (step === 'move') return move();
-                step = 'form'; render(); app.querySelector('#n')?.focus();
+                step = 'form'; render();
+                if (isPhone()) app.querySelector('.pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); // no focus: the keyboard would hide the form
+                else app.querySelector('#n')?.focus();
             });
             app.querySelector('#change')?.addEventListener('click', () => { keep(); step = 'pick'; render(); });
             app.querySelector('#f')?.addEventListener('submit', submit);
