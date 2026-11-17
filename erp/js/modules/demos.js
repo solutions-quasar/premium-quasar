@@ -291,7 +291,38 @@ function renderDemosUI(container) {
             </div>
         </div>
 
-        <style>#demos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}@media(max-width:1100px){#demos-grid{grid-template-columns:1fr}}</style>
+        <style>
+            #demos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+            @media(max-width:1100px){#demos-grid{grid-template-columns:1fr}}
+            .dc{display:flex;flex-direction:column;padding:0!important;overflow:hidden;border-radius:18px;transition:transform .2s,border-color .2s,box-shadow .2s}
+            .dc:hover{transform:translateY(-3px);border-color:rgba(223,165,58,.45);box-shadow:0 22px 50px -24px rgba(0,0,0,.8)}
+            .dc-prev{padding:12px 12px 0;background:linear-gradient(180deg,rgba(255,255,255,.03),transparent)}
+            .dc-bar{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;background:#1a1d23;border:1px solid rgba(255,255,255,.07);border-bottom:0;border-radius:12px 12px 0 0}
+            .dc-bar>i{width:9px;height:9px;border-radius:50%;background:#3a3f48;flex-shrink:0}.dc-bar>i:nth-child(1){background:#ef6a5e}.dc-bar>i:nth-child(2){background:#f4be4f}.dc-bar>i:nth-child(3){background:#61c454}
+            .dc-url{flex:1;min-width:0;margin-left:8px;height:20px;line-height:20px;padding:0 10px;border-radius:6px;background:#0f1115;color:#8b93a1;font-size:.7rem;font-family:ui-monospace,Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            .dc-open{color:#8b93a1;display:flex}.dc-open:hover{color:var(--gold)}.dc-open .material-icons{font-size:15px}
+            .dc-site{position:relative;height:200px;background-size:cover;background-position:center;border:1px solid rgba(255,255,255,.07);border-top:0;overflow:hidden}
+            .dc-shade{position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.72) 0%,rgba(0,0,0,.35) 60%,rgba(0,0,0,.15) 100%),linear-gradient(0deg,rgba(0,0,0,.35),transparent 50%)}
+            .dc-nav{position:relative;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;color:#fff;font-size:.75rem}
+            .dc-logo{display:inline-flex;align-items:center;background:rgba(255,255,255,.92);border-radius:7px;padding:3px 7px;height:26px}.dc-logo img{max-height:20px;max-width:90px;object-fit:contain}
+            .dc-links{display:flex;align-items:center;gap:8px}.dc-links i{width:22px;height:4px;border-radius:2px;background:rgba(255,255,255,.55)}.dc-links em{width:44px;height:16px;border-radius:999px;background:var(--p)}
+            .dc-hero{position:relative;padding:4px 16px 0;max-width:78%}
+            .dc-h{color:#fff;font-size:1.35rem;line-height:1.08;font-weight:700;letter-spacing:-.03em;text-shadow:0 2px 14px rgba(0,0,0,.45);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+            .dc-cta{display:flex;gap:8px;margin-top:12px}.dc-cta em{width:78px;height:20px;border-radius:999px;background:var(--p)}.dc-cta i{width:58px;height:20px;border-radius:999px;border:1px solid rgba(255,255,255,.6)}
+            .dc-play{position:absolute;right:12px;bottom:12px;display:inline-flex;align-items:center;gap:4px;border:0;cursor:pointer;background:rgba(0,0,0,.65);color:#fff;font-weight:700;font-size:.78rem;padding:5px 10px 5px 6px;border-radius:999px;backdrop-filter:blur(6px)}.dc-play:hover{background:var(--gold);color:#000}.dc-play .material-icons{font-size:18px}
+            .dc-body{padding:16px 18px 16px;display:flex;flex-direction:column;gap:12px;flex:1}
+            .dc-top{display:flex;gap:12px;align-items:flex-start}
+            .dc-name{font-size:1.12rem;font-weight:700;letter-spacing:-.01em;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            .dc-meta{display:flex;align-items:center;gap:7px;color:var(--text-muted,#94a3b8);font-size:.8rem;margin-top:3px;min-width:0}.dc-meta span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dc-meta .material-icons{font-size:14px;flex-shrink:0}
+            .dc-swatch{display:flex;align-items:center;gap:4px;flex-shrink:0}.dc-swatch i{width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,.25)}.dc-swatch span{font-size:.65rem;font-weight:700;color:var(--text-muted,#94a3b8);border:1px solid var(--border);border-radius:6px;padding:1px 5px;margin-left:4px}
+            .dc-chips{display:flex;flex-wrap:wrap;gap:6px}
+            .dc-chip{display:inline-flex;align-items:center;gap:5px;font-size:.74rem;font-weight:600;border-radius:999px;padding:3px 10px;border:1px solid}.dc-chip .material-icons{font-size:14px}
+            .dc-chip.ok{color:#3ecf8e;border-color:rgba(62,207,142,.4);background:rgba(62,207,142,.08)}.dc-chip.gold{color:#f0c468;border-color:rgba(223,165,58,.45);background:rgba(223,165,58,.08)}
+            .dc-svcs{display:flex;flex-wrap:wrap;gap:6px}.dc-svcs span{font-size:.72rem;color:#cbd5e1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:7px;padding:3px 8px}.dc-svcs em{font-style:normal;font-size:.72rem;color:var(--text-muted,#94a3b8);padding:3px 4px}
+            .dc-actions{margin-top:auto;padding-top:14px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+            .dc-actions .btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}.dc-actions .btn .material-icons{font-size:16px}.dc-actions .icon-btn .material-icons{font-size:19px}
+            .dc-actions .btn.dc-ok{border-color:rgba(62,207,142,.5);color:#3ecf8e}.dc-actions .btn.dc-busy{border-color:rgba(223,165,58,.6);color:var(--gold)}
+        </style>
         <div id="demos-grid" class="crm-grid">
             <div class="text-center p-5 text-muted" style="grid-column: 1/-1;">
                 <span class="material-icons rotating" style="font-size: 2rem; color: var(--gold);">refresh</span> 
@@ -330,90 +361,67 @@ async function renderDemosGrid() {
     grid.innerHTML = '';
     demosList.forEach(demo => {
         const card = document.createElement('div');
-        card.className = 'card demo-card clickable';
-        card.style.cssText = `
-            display:flex; 
-            flex-direction:column; 
-            gap:15px; 
-            padding:0; 
-            position:relative;
-            overflow:hidden;
-            transition: transform 0.2s, background 0.2s;
-        `;
+        card.className = 'card demo-card clickable dc';
+        const fr = demo.lang === 'fr';
+        const pk = (k) => (fr ? (demo[`${k}_fr`] || demo[k]) : (demo[k] || demo[`${k}_fr`])) || '';
+        const hero = /^https?:/.test(demo.heroImage || '') ? demo.heroImage : ((demo.gallery || []).find(u => /^https?:/.test(u)) || '');
+        const primary = /^#[0-9a-f]{3,8}$/i.test(demo.primaryColor || '') ? demo.primaryColor : '#DFA53A';
+        const secondary = /^#[0-9a-f]{3,8}$/i.test(demo.secondaryColor || '') ? demo.secondaryColor : '#1f2937';
+        const serif = ['instrument', 'newsreader'].includes(demo.headingFont);
+        const v = demo.video || {};
+        const vBusy = ['queued', 'running'].includes(v.status), vDone = v.status === 'done' && v.url;
+        const dur = (n) => `${Math.floor((n || 0) / 60)}:${String((n || 0) % 60).padStart(2, '0')}`;
+        const chips = [
+            vDone && `<span class="dc-chip ok"><span class="material-icons">movie</span>${L('Vidéo', 'Video')}${v.views ? ` · 👀 ${v.views}` : ''}</span>`,
+            vBusy && `<span class="dc-chip gold"><span class="material-icons rotating">autorenew</span>${L('Vidéo en cours', 'Video in progress')}</span>`,
+            demo.booking?.appointmentTime && `<span class="dc-chip gold" title="${escA(demo.booking.name || '')}"><span class="material-icons">event_available</span>${L('RDV', 'Meeting')} ${escA(new Date(demo.booking.appointmentTime).toLocaleString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>`,
+            demo.discovery?.count && `<span class="dc-chip ok" title="${escA(L('Demande de rappel envoyée depuis la démo (coordonnées dans le courriel d\'alerte)', 'Callback request sent from the demo (details in the alert email)'))}"><span class="material-icons">phone_callback</span>${L('Rappel demandé', 'Callback')} · ${escA(demo.discovery.name || '')}</span>`
+        ].filter(Boolean).join('');
 
-        // Card content with preview-like header
+        // Top: a live-looking preview of the demo site (its hero image, logo, headline, colors and font)
         card.innerHTML = `
-            <div style="height: 80px; background: ${demo.primaryColor || 'var(--gold)'}; position: relative; display:flex; align-items:flex-end; padding: 10px 15px;">
-                <div style="position:absolute; top:0; left:0; width:100%; height:100%; background: linear-gradient(to bottom, transparent, rgba(0,0,0,0.4));"></div>
-                <div class="text-white font-bold" style="position:relative; z-index:1; font-size:1.1rem; text-shadow: 0 2px 4px rgba(0,0,0,0.5);">
-                    ${demo.clinicName}
+            <div class="dc-prev">
+                <div class="dc-bar"><i></i><i></i><i></i><span class="dc-url">${escA(demoUrl(demo).replace(/^https?:\/\//, ''))}</span>
+                    <a class="dc-open" href="${demoUrl(demo)}" target="_blank" onclick="event.stopPropagation()" title="${t('demos_view')}"><span class="material-icons">open_in_new</span></a></div>
+                <div class="dc-site" style="--p:${primary}; --s:${secondary}; ${hero ? `background-image:url('${escA(hero)}')` : `background:linear-gradient(135deg, ${secondary}, ${primary})`}">
+                    <div class="dc-shade"></div>
+                    <div class="dc-nav">${/^https?:/.test(demo.logoUrl || '') ? `<span class="dc-logo"><img src="${escA(demo.logoUrl)}" alt="" loading="lazy"></span>` : `<b>${escA(demo.clinicName || '')}</b>`}<span class="dc-links"><i></i><i></i><i></i><em></em></span></div>
+                    <div class="dc-hero">
+                        <div class="dc-h" style="${serif ? "font-family:Georgia,'Times New Roman',serif; font-weight:500; letter-spacing:-.01em;" : ''}">${escA(pk('heroHeadline') || demo.clinicName || '')}</div>
+                        <div class="dc-cta"><em></em><i></i></div>
+                    </div>
+                    ${vDone ? `<button class="dc-play" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Voir la vidéo', 'Watch the video')}"><span class="material-icons">play_arrow</span>${dur(v.seconds)}</button>` : ''}
                 </div>
             </div>
-            
-            <div style="padding: 15px; display:flex; flex-direction:column; gap:10px; flex:1;">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <span class="badge ${demo.theme === 'split' ? 'badge-blue' : 'badge-gold'}" style="font-size:10px;">
-                        ${demo.theme === 'split' ? '50/50 Split' : 'Full Hero'} Theme
-                    </span>
-                    <div style="display:flex; gap:5px;">
-                        <div style="width:12px; height:12px; border-radius:50%; background:${demo.primaryColor}; border:1px solid rgba(255,255,255,0.2);" title="Primary"></div>
-                        <div style="width:12px; height:12px; border-radius:50%; background:${demo.secondaryColor}; border:1px solid rgba(255,255,255,0.2);" title="Secondary"></div>
-                    </div>
-                </div>
 
-                ${demo.booking?.appointmentTime ? `<div style="display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(223,165,58,.1); border:1px solid rgba(223,165,58,.45); color:#f0c468; font-size:.8rem; font-weight:600;">
-                    <span class="material-icons" style="font-size:16px;">event_available</span>
-                    <span>${L('RDV réservé', 'Meeting booked')} · ${escA(demo.booking.name || '')} · ${escA(new Date(demo.booking.appointmentTime).toLocaleString(L('fr-CA', 'en-CA'), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>
-                </div>` : ''}
-                ${demo.discovery?.count ? `<div title="${escA(L('Demande(s) d\'appel découverte envoyée(s) depuis la démo. Les coordonnées sont dans le courriel d\'alerte.', 'Discovery call request(s) sent from the demo. The contact details are in the alert email.'))}" style="display:flex; align-items:center; gap:8px; margin-top:8px; padding:8px 10px; border-radius:10px; background:rgba(62,207,142,.1); border:1px solid rgba(62,207,142,.4); color:#b7f5d8; font-size:.8rem; font-weight:600;">
-                    <span class="material-icons" style="font-size:16px; color:#3ecf8e;">phone_callback</span>
-                    <span>${L('Appel demandé', 'Call requested')} · ${escA(demo.discovery.name || '')}${demo.discovery.count > 1 ? ` (${demo.discovery.count})` : ''} · ${escA(new Date(demo.discovery.lastAt).toLocaleDateString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short' }))}</span>
-                </div>` : ''}
-                <div class="text-xs text-muted" style="display:flex; flex-direction:column; gap:5px; margin-top:5px;">
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="material-icons" style="font-size:14px;">location_on</span>
-                        <span style="display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;">${demo.address || 'No Address'}</span>
+            <div class="dc-body">
+                <div class="dc-top">
+                    <div style="min-width:0; flex:1;">
+                        <div class="dc-name">${escA(demo.clinicName || '')}</div>
+                        <div class="dc-meta"><span class="material-icons">location_on</span><span>${escA(demo.address || L('Pas d\'adresse', 'No address'))}</span></div>
+                        <div class="dc-meta"><span class="material-icons">email</span><span>${escA(demo.email || L('Pas de courriel', 'No email'))}</span></div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="material-icons" style="font-size:14px;">email</span>
-                        <span>${demo.email || 'No Email'}</span>
-                    </div>
+                    <div class="dc-swatch" title="${escA(`${demo.theme === 'split' ? '50/50 Split' : 'Full Hero'} · ${(demo.lang || 'en').toUpperCase()}`)}"><i style="background:${primary}"></i><i style="background:${secondary}"></i><span>${escA((demo.lang || 'en').toUpperCase())}</span></div>
                 </div>
+                ${chips ? `<div class="dc-chips">${chips}</div>` : ''}
+                <div class="dc-svcs">${(demo.services || []).slice(0, 4).map(x => `<span>${escA(x.title || x.title_fr || '')}</span>`).join('')}${(demo.services || []).length > 4 ? `<em>+${demo.services.length - 4}</em>` : ''}</div>
 
-                <div style="margin-top:10px; display:flex; gap:5px; flex-wrap:wrap;">
-                    ${(demo.services || []).slice(0, 3).map(s => `<span class="badge-status status-sent" style="font-size:9px; padding:2px 6px;">${s.title}</span>`).join('')}
-                    ${(demo.services || []).length > 3 ? `<span class="text-xs text-muted">+${demo.services.length - 3} more</span>` : ''}
-                </div>
-
-                <div style="margin-top:auto; padding-top:15px; border-top:1px solid var(--border); display:flex; gap:10px;">
-                    <a href="${demoUrl(demo)}" target="_blank" class="btn btn-primary btn-sm" style="flex:1; display:flex; align-items:center; justify-content:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()">
-                        <span class="material-icons" style="font-size:16px;">visibility</span> ${t('demos_view')}
-                    </a>
+                <div class="dc-actions">
+                    <a href="${demoUrl(demo)}" target="_blank" class="btn btn-primary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">visibility</span>${t('demos_view')}</a>
                     ${demo.erp?.contacts?.length
-                        ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px; text-decoration:none;" onclick="event.stopPropagation()"><span class="material-icons" style="font-size:16px;">dashboard</span> ERP</a>
-                           <button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons" style="font-size:18px;">auto_awesome</span></button>`
-                        : `<button class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px;" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons" style="font-size:16px;">auto_awesome</span> ERP</button>`}
-                    <button class="btn btn-secondary btn-sm" style="display:flex; align-items:center; gap:5px;${demo.video?.status === 'done' ? ' border-color:rgba(62,207,142,.5); color:#3ecf8e;' : ['queued', 'running'].includes(demo.video?.status) ? ' border-color:rgba(223,165,58,.6); color:var(--gold);' : ''}" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Vidéo de présentation (générée seulement sur demande)', 'Presentation video (generated on request only)')}">
-                        <span class="material-icons" style="font-size:16px;">${['queued', 'running'].includes(demo.video?.status) ? 'hourglass_top' : 'movie'}</span> ${L('Vidéo', 'Video')}
-                    </button>
-                    <button class="icon-btn" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: demo.lang === "en" ? "en" : "fr", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}">
-                        <span class="material-icons" style="font-size:18px;">event_available</span>
-                    </button>
-                    <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}">
-                        <span class="material-icons" style="font-size:18px;">add_photo_alternate</span>
-                    </button>
-                    <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}">
-                        <span class="material-icons" style="font-size:18px;">settings</span>
-                    </button>
-                    <button class="icon-btn text-danger" onclick="event.stopPropagation(); deleteDemoRecord('${demo.id}')" title="${t('btn_delete')}">
-                        <span class="material-icons" style="font-size:18px;">delete_outline</span>
-                    </button>
+                        ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">dashboard</span>ERP</a>`
+                        : `<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons">auto_awesome</span>ERP</button>`}
+                    <button class="btn btn-secondary btn-sm ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Vidéo de présentation (générée seulement sur demande)', 'Presentation video (generated on request only)')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span>${L('Vidéo', 'Video')}</button>
+                    <button class="btn btn-secondary btn-sm" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: fr ? "fr" : "en", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}"><span class="material-icons">event_available</span>${L('Lien RDV', 'Booking link')}</button>
+                    <span style="flex:1"></span>
+                    ${demo.erp?.contacts?.length ? `<button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons">auto_awesome</span></button>` : ''}
+                    <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}"><span class="material-icons">add_photo_alternate</span></button>
+                    <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}"><span class="material-icons">settings</span></button>
+                    <button class="icon-btn text-danger" onclick="event.stopPropagation(); deleteDemoRecord('${demo.id}')" title="${t('btn_delete')}"><span class="material-icons">delete_outline</span></button>
                 </div>
             </div>
         `;
 
-        card.onmouseover = () => { card.style.transform = 'translateY(-5px)'; card.style.background = 'var(--bg-card-hover)'; };
-        card.onmouseout = () => { card.style.transform = 'translateY(0)'; card.style.background = 'var(--bg-card)'; };
         card.onclick = () => openDemoModal(demo);
 
         grid.appendChild(card);
