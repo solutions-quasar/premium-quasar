@@ -182,6 +182,7 @@ async function startApp() {
                 }
                 handleRoute();
                 setupUI();
+                import('./nav.js?v=1').then(m => m.initNav()).catch(e => console.error('[Nav]', e));
                 initProspectionAlertService(db);
 
                 window.removeEventListener('hashchange', handleRoute);
@@ -227,15 +228,15 @@ const MODULE_TITLES = {
     '': { fr: 'Tableau de Bord', en: 'Dashboard' },
     '#dashboard': { fr: 'Tableau de Bord', en: 'Dashboard' },
     '#crm': { fr: 'Clients', en: 'Clients' },
-    '#workspace': { fr: 'Notion', en: 'Notion' },
+    '#workspace': { fr: 'Espace de travail', en: 'Workspace' },
     '#prospection': { fr: 'Réglages IA', en: 'AI Settings' },
-    '#leads': { fr: 'Pipeline Leads', en: 'Pipeline Leads' },
-    '#sms': { fr: 'Boîte SMS & Réseaux', en: 'SMS & Social Inbox' },
+    '#leads': { fr: 'Pipeline', en: 'Pipeline' },
+    '#sms': { fr: 'Messages', en: 'Messages' },
     '#leadhunter': { fr: 'Chasseur de Leads', en: 'Lead Hunter' },
-    '#coldcall': { fr: 'Cold Call & Suivis', en: 'Cold Call' },
+    '#coldcall': { fr: 'Appels et suivis', en: 'Calls and follow-ups' },
     '#followup': { fr: 'Suivis', en: 'Follow-ups' },
     '#calendar': { fr: 'Calendrier', en: 'Calendar' },
-    '#sales': { fr: 'Facture / Devis', en: 'Invoice / Quote' },
+    '#sales': { fr: 'Soumissions et factures', en: 'Quotes and invoices' },
     '#cashflow': { fr: 'Trésorerie', en: 'Cashflow' },
     '#demos': { fr: 'Démos Web', en: 'Web Demos' },
     '#team': { fr: 'Équipe', en: 'Team' },
@@ -256,7 +257,7 @@ export function updateDocumentTitle(customTitle = null) {
         if (titleDef) {
             moduleName = titleDef[lang] || titleDef['fr'] || titleDef['en'];
         } else {
-            const activeNav = document.querySelector(`.nav-item[href="${baseHash}"]`);
+            const activeNav = document.querySelector(`.qn-item[href="${baseHash}"], .nav-item[href="${baseHash}"]`);
             if (activeNav) {
                 moduleName = activeNav.innerText.trim();
             } else {
@@ -346,7 +347,7 @@ function handleRoute() {
     }
 
     // Update Nav Links
-    const allLinks = document.querySelectorAll('.nav-link, .nav-item');
+    const allLinks = document.querySelectorAll('.nav-link, .nav-item, .qn-item');
     allLinks.forEach(link => {
         link.classList.remove('active');
         const href = link.getAttribute('href');
@@ -451,7 +452,7 @@ window.toggleSidebar = () => {
 
 window.updateSidebarIcon = (collapsed) => {
     const icon = document.getElementById('sidebar-toggle-icon');
-    if (icon) icon.innerText = collapsed ? 'chevron_right' : 'chevron_left';
+    if (icon) icon.innerText = collapsed ? 'menu' : 'menu_open';
 };
 
 // Sidebar Init (IIFE)
@@ -486,7 +487,7 @@ window.toggleNavGroup = (groupId) => {
 // Auto-expand group if active item is inside
 function autoExpandNavGroup() {
     const hash = window.location.hash || '#dashboard';
-    const activeLink = document.querySelector(`.nav-item[href="${hash}"]`);
+    const activeLink = document.querySelector(`.qn-item[href="${hash.split('?')[0]}"], .nav-item[href="${hash}"]`);
     if (activeLink) {
         const group = activeLink.closest('.nav-group');
         if (group) {
