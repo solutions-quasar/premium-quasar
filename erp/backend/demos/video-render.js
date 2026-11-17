@@ -234,30 +234,29 @@ function scenePlan(d, script, presence) {
         benefits: { html: benefits },
         today: presence?.website?.reachable ? {
             url: presence.website.url,
-            async act(page, ms) {
+            async act(page, ms, at) {
                 await label(page, 'Your website today');
                 const facts = script.todayFacts || [];
                 await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; const c = (t) => String(t || '').replace(/[<>&]/g, ''); box.innerHTML = f.map(x => (typeof x === 'string' ? `<div><i></i>${c(x)}</div>` : `<div><i></i><span>${c(x.fact)}${x.impact ? `<small>${c(x.impact)}</small>` : ''}</span></div>`)).join(''); document.body.append(box); }, facts).catch(() => { });
                 const max = await page.evaluate(() => Math.max(0, Math.min(document.body.scrollHeight - innerHeight, innerHeight * 2.2))).catch(() => 0);
-                scrollTo(page, max, ms * 0.85);
+                scrollTo(page, max, ms * 0.9);
+                // Each gap appears as Katie starts saying it
                 for (let i = 0; i < facts.length; i++) {
-                    await sleep(ms * (i === 0 ? 0.28 : 0.18));
+                    if (!(await at(`fact${i + 1}`, 200))) await sleep(ms * 0.18);
                     await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
                 }
             }
         } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`) },
         site: {
             url: `${demoUrl}?lang=en`,
-            async act(page, ms) {
+            async act(page, ms, at) {
                 await label(page, 'Your new website');
-                await sleep(ms * 0.14);
-                for (const [sel, share] of [['#services', 0.2], ['#about', 0.16], ['#reviews', 0.12], ['#contact', 0.14]]) {
-                    const y = await elementY(page, sel);
-                    if (y === null) continue;
-                    await scrollTo(page, y, ms * share * 0.75);
-                    await sleep(ms * share * 0.25);
+                // Scroll to each section as the sentence about it starts (the scroll takes ~1.1 s)
+                for (const sec of ['services', 'about', 'reviews', 'contact']) {
+                    if (!(await at(sec, 700))) continue;
+                    const y = await elementY(page, `#${sec}`);
+                    if (y !== null) await scrollTo(page, y, 1100);
                 }
-                await scrollTo(page, 0, ms * 0.08);
             }
         },
         // Harper answers a visitor live (real agent); the conversation then shows up in the ERP inbox
@@ -313,12 +312,12 @@ function scenePlan(d, script, presence) {
         },
         erp: {
             url: `${demoUrl}/erp?lang=en`,
-            async act(page, ms) {
+            async act(page, ms, at) {
                 await label(page, 'Your business software');
-                await sleep(ms * 0.2);
-                for (const nav of ['crm', 'calendar', 'inbox']) {
+                // Click each module as the sentence about it starts (cursor travel ~1 s, then the click)
+                for (const [cue, nav] of [['pipeline', 'crm'], ['calendar', 'calendar'], ['inbox', 'inbox']]) {
+                    if (!(await at(cue, 1250))) await sleep(ms * 0.22);
                     await clickOn(page, `.side [data-nav="${nav}"]`);
-                    await sleep(ms * 0.22);
                 }
             }
         }
@@ -384,12 +383,32 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
         }
 
         onProgress('voice');
-        await Promise.all(scenes.map((s, i) => tts(s.text, audio[i])));
+        const wav = async (src, dst) => run(['-y', '-i', src, '-ar', '48000', '-ac', '2', dst]);
+        const silence = async (sec, dst) => run(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(sec), dst]);
+        // One take per sentence: we know when each sentence starts, and its on-screen action fires right then
+        const GAP = 0.3;
+        await silence(GAP, path.join(dir, 'gap.wav'));
+        const beatsOf = (s) => (s.beats && s.beats.length ? s.beats : [{ cue: 'none', text: s.text }]);
+        await Promise.all(scenes.flatMap((s, i) => beatsOf(s).map((b, j) => tts(b.text, path.join(dir, `b${i}_${j}.mp3`)))));
+        for (let i = 0; i < scenes.length; i++) {
+            const parts = []; const at = {};
+            let t = LEAD_IN;
+            const beats = beatsOf(scenes[i]);
+            for (let j = 0; j < beats.length; j++) {
+                const f = path.join(dir, `b${i}_${j}.wav`);
+                await wav(path.join(dir, `b${i}_${j}.mp3`), f);
+                if (beats[j].cue !== 'none' && at[beats[j].cue] === undefined) at[beats[j].cue] = Math.round(t * 1000);
+                parts.push(f); t += await durationOf(f);
+                if (j < beats.length - 1) { parts.push(path.join(dir, 'gap.wav')); t += GAP; }
+            }
+            fs.writeFileSync(path.join(dir, `n${i}.txt`), parts.map(p => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
+            audio[i] = path.join(dir, `a${i}.wav`);
+            await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, `n${i}.txt`), '-c', 'copy', audio[i]]);
+            scenes[i] = { ...scenes[i], cues: at };
+        }
         if (callTurns) {
             // Narration, a short pause, then the call: one track for the scene, with the moment each line starts
             await Promise.all(callTurns.map((t, k) => tts(t.text, path.join(dir, `c${k}.mp3`), t.voice).catch(() => tts(t.text, path.join(dir, `c${k}.mp3`), 'Telnyx.Ultra.79f8b5fb-2cc8-479a-80df-29f7a7cf1a3e'))));
-            const wav = async (src, dst) => run(['-y', '-i', src, '-ar', '48000', '-ac', '2', dst]);
-            const silence = async (sec, dst) => run(['-y', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(sec), dst]);
             const pieces = [];
             let t = LEAD_IN + await durationOf(audio[ci]);
             await wav(audio[ci], path.join(dir, 'cn.wav')); pieces.push(path.join(dir, 'cn.wav'));
@@ -437,8 +456,12 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
             }
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
             await record(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms) => {
-                if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
-                else await sc.act(page, ms);
+                if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
+                // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
+                const t0 = Date.now();
+                const cues = scenes[i].cues || {};
+                const at = async (cue, lead = 0) => { if (cues[cue] === undefined) return false; const wait = cues[cue] - lead - (Date.now() - t0); if (wait > 0) await sleep(wait); return true; };
+                await sc.act(page, ms, at);
             });
             await page.close();
             onProgress(`scene ${i + 1}/${scenes.length}`);
@@ -459,7 +482,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'v.txt'), '-i', path.join(dir, 'voice.m4a'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'copy', '-movflags', '+faststart', '-shortest', out]);
     const total = durs.reduce((a, b) => a + b, 0);
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { }
-    return { out, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1) })) };
+    return { out, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1), cues: s.cues || {} })) };
 }
 
 module.exports = { renderVideo, _tts: tts };
