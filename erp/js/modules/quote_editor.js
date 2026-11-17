@@ -13,7 +13,7 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
-import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=2';
+import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=3';
 
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);

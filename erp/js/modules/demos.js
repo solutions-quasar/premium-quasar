@@ -90,7 +90,7 @@ window.quoteFromDemo = async (id, forceNew = false) => {
     if (!demo) return;
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261117i');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261117j');
     const ctx = { host, onClose: async () => { host.innerHTML = ''; await loadDemoQuotes(); renderDemosGrid(); } };
     const existing = (demoQuotes[id] || [])[0];
     if (existing && !forceNew) return openQuoteEditor(existing, ctx);

@@ -147,9 +147,11 @@ async function dossierImage(quoteId, { slot } = {}) {
 /** What the client page shows of the dossier (only known keys, trimmed). */
 function publicDossier(d) {
     if (!d || !(d.headline || (d.goals || []).length || (d.phases || []).length)) return null;
-    const demo = d.demo?.url ? {
-        name: str(d.demo.name, 120), url: str(d.demo.url, 300), erpUrl: str(d.demo.erpUrl, 300), image: str(d.demo.image, 600),
-        presence: d.demo.presence || null
+    // Only https addresses reach the client page (a demo may be hosted outside Quasar: external)
+    const https = (u, max) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? str(u, max) : '');
+    const demo = https(d.demo?.url, 300) ? {
+        name: str(d.demo.name, 120), url: https(d.demo.url, 300), erpUrl: https(d.demo.erpUrl, 300), image: https(d.demo.image, 600),
+        presence: d.demo.presence || null, external: !!d.demo.external
     } : null;
     return {
         headline: str(d.headline, 120), situation: str(d.situation, 800),

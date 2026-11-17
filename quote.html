@@ -147,7 +147,11 @@
         .d-deliv li span small { color: var(--dim); font-size: .86rem; }
         .d-deliv .tag { display: inline-block; font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--gold); border: 1px solid rgba(223,165,58,.35); padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
         .d-demo { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 0; border-radius: 22px; overflow: hidden; border: 1px solid rgba(223,165,58,.35); background: var(--card); margin-top: 30px; }
-        .d-demo .img { background: #0b0d10 center/cover no-repeat; min-height: 300px; }
+        .d-demo .img { background: #0b0d10 center/cover no-repeat; min-height: 300px; position: relative; overflow: hidden; }
+        /* Demo without any picture: its address on a soft gold card */
+        .d-demo .img .d-site { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; text-align: center; background: radial-gradient(70% 70% at 30% 20%, rgba(223,165,58,.22), transparent 70%), #0e1015; }
+        .d-demo .img .d-site .material-icons { font-size: 44px; color: var(--gold); }
+        .d-demo .img .d-site b { font-size: 1rem; color: #e9d5a7; word-break: break-all; }
         .d-demo .txt { padding: 30px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
         .d-demo .txt p { margin: 0; color: #cbd5e1; line-height: 1.6; }
         .d-why { padding: 22px; border-radius: 18px; background: var(--card); border: 1px solid var(--border); }
@@ -393,6 +397,8 @@
         }
         function renderDossier() {
             const d = q.dossier;
+            // Demo picture: its own image, else the dossier cover; a live preview of the site only without either
+            const demoImg = d.demo ? (d.demo.image || d.images?.cover || '') : '';
             const company = q.client.company || q.client.name || '';
             const phases = d.phases.map((p, k) => ({ ...p, k, items: q.items.filter(i => i.phase === k) }));
             const unphased = q.items.filter(i => i.phase == null || i.phase >= d.phases.length);
@@ -457,9 +463,11 @@
                     <div class="d-eye">${num()}${L('Voyez-le en vrai', 'See it for real')}</div>
                     <h2>${L('Nous avons déjà commencé à le construire', 'We already started building it')}</h2>
                     <div class="d-demo">
-                        <div class="img" style="${d.demo.image ? `background-image:url('${esc(d.demo.image)}')` : ''}"></div>
+                        <div class="img" style="${demoImg ? `background-image:url('${esc(demoImg)}')` : ''}">${demoImg ? '' : `<div class="d-site">${icon('language')}<b>${esc(d.demo.url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</b></div>`}</div>
                         <div class="txt">
-                            <p>${L('Explorez votre nouveau site et votre logiciel de gestion, préparés pour vous. Essayez la réceptionniste IA : posez-lui une question, comme le feraient vos clients.', 'Explore your new website and your business software, prepared for you. Try the AI receptionist: ask it a question, like your customers would.')}</p>
+                            <p>${d.demo.external
+                                ? L(`Explorez votre nouveau site${d.demo.erpUrl ? ' et votre logiciel de gestion' : ''}, préparés pour vous : c'est la base de ce que nous allons livrer.`, `Explore your new website${d.demo.erpUrl ? ' and your business software' : ''}, prepared for you: it is the base of what we will deliver.`)
+                                : L('Explorez votre nouveau site et votre logiciel de gestion, préparés pour vous. Essayez la réceptionniste IA : posez-lui une question, comme le feraient vos clients.', 'Explore your new website and your business software, prepared for you. Try the AI receptionist: ask it a question, like your customers would.')}</p>
                             <div class="d-ctas noprint" style="margin-top:6px;">
                                 <a class="d-btn gold" href="${esc(d.demo.url)}" target="_blank" rel="noopener">${icon('language')}${L('Votre nouveau site', 'Your new website')}</a>
                                 ${d.demo.erpUrl ? `<a class="d-btn" href="${esc(d.demo.erpUrl)}" target="_blank" rel="noopener">${icon('dashboard')}${L('Votre logiciel', 'Your software')}</a>` : ''}

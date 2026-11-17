@@ -194,7 +194,15 @@ export function mountDossier(el, q, ctx) {
         ov.innerHTML = `<div class="qe-dlg"><h3>${L('Lier une démo', 'Link a demo')}</h3>
             <input class="qe-in" id="qd-f" placeholder="${L('Filtrer…', 'Filter…')}" style="margin-bottom:10px;">
             <div class="qe-pick">${list.map(x => `<button data-id="${x.id}"><b>${esc(x.clinicName || x.slug)}</b><small>/d/${esc(x.slug)}${x.presence ? L(' · audit de présence ✓', ' · presence audit ✓') : ''}</small></button>`).join('') || `<div class="qd-small">${L('Aucune démo.', 'No demo.')}</div>`}</div>
-            <div style="display:flex; justify-content:flex-end; margin-top:14px;"><button class="qe-btn" data-x>${L('Fermer', 'Close')}</button></div></div>`;
+            <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border, #2d3139);">
+                <b style="font-size:.9rem;">${L('Ou une démo hébergée ailleurs', 'Or a demo hosted elsewhere')}</b>
+                <div class="qd-small" style="margin:2px 0 8px;">${L('GitHub Pages, Netlify… Collez les adresses : le client les ouvre depuis son dossier.', 'GitHub Pages, Netlify… Paste the addresses: the client opens them from their dossier.')}</div>
+                <input class="qe-in" id="qd-x-url" placeholder="${L('Adresse du site · https://…', 'Website address · https://…')}" style="margin-bottom:6px;">
+                <input class="qe-in" id="qd-x-erp" placeholder="${L('Adresse du logiciel (facultatif) · https://…', 'Software address (optional) · https://…')}" style="margin-bottom:6px;">
+                <input class="qe-in" id="qd-x-img" placeholder="${L('Image (facultatif) · https://… sinon un aperçu du site', 'Image (optional) · https://… otherwise a preview of the site')}">
+                <div class="qd-small" id="qd-x-err" style="color:#f87171; margin-top:6px; display:none;"></div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;"><button class="qe-btn" data-x>${L('Fermer', 'Close')}</button><button class="qe-btn main" data-ext>${L('Lier ces adresses', 'Link these addresses')}</button></div></div>`;
         document.body.appendChild(ov);
         const close = () => ov.remove();
         ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
@@ -205,6 +213,19 @@ export function mountDossier(el, q, ctx) {
             q.dossier.demo = demoSnapshot(demos.find(x => x.id === b.dataset.id));
             close(); paint(); ctx.onChange();
         }));
+        // A demo built outside Quasar (e.g. GitHub Pages): just its addresses
+        ov.querySelector('[data-ext]').addEventListener('click', () => {
+            const val = (id) => ov.querySelector(id).value.trim();
+            const ok = (u) => !u || /^https:\/\/[^\s"'<>]+$/i.test(u);
+            const url = val('#qd-x-url'), erpUrl = val('#qd-x-erp'), image = val('#qd-x-img');
+            const err = ov.querySelector('#qd-x-err');
+            if (!url || !ok(url) || !ok(erpUrl) || !ok(image)) {
+                err.textContent = L('Entrez des adresses complètes qui commencent par https://', 'Enter full addresses starting with https://');
+                err.style.display = 'block'; return;
+            }
+            q.dossier.demo = { external: true, name: q.clientCompany || q.clientName || '', url, erpUrl, image, presence: null };
+            close(); paint(); ctx.onChange();
+        });
     }
 
     function pickIcon(btn, i) {
