@@ -24,6 +24,7 @@
         .monthly { margin-top: 16px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--border); }
         .monthly .total strong { font-size: 1.3rem; }
         @media (max-width: 520px) { .print span:last-child { display: none; } .lang a { padding: 6px 10px; } }
+        @media (max-width: 440px) { .hdr-r { gap: 8px; } .lang a { font-size: 0 !important; padding: 6px 9px; } .lang a::after { content: attr(data-lang); font-size: .78rem; text-transform: uppercase; } }
         .brand { font-weight: 800; letter-spacing: -.5px; font-size: 1.15rem; color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
         .brand img { width: 26px; height: 26px; }
         .brand span { color: var(--gold); }
@@ -51,6 +52,9 @@
         .item-price { text-align: right; white-space: nowrap; }
         .item-price strong { display: block; font-size: 1rem; }
         .item-price small { color: var(--dim); font-size: .75rem; }
+        .item-price s { display: block; color: var(--dim); font-size: .8rem; }
+        .save-tag { display: inline-block; margin-top: 4px; font-size: .7rem; font-weight: 700; color: #4ade80; background: rgba(74,222,128,.1); border: 1px solid rgba(74,222,128,.35); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+        .line.save { color: #4ade80; font-weight: 700; }
         .item.opt { opacity: .95; }
         .opt-tag { display: inline-block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--gold); background: rgba(223,165,58,.12); border: 1px solid rgba(223,165,58,.35); padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: middle; }
         .switch { position: relative; width: 44px; height: 26px; flex-shrink: 0; margin-top: 2px; }
@@ -175,6 +179,7 @@
             body.dossier .item-price { flex: 1 0 100%; text-align: left; display: flex; align-items: baseline; gap: 8px; }
             body.dossier .item.opt .item-price { padding-left: 58px; }
             body.dossier .item-price strong { display: inline; }
+            body.dossier .item-price s { display: inline; }
         }
         @media (max-width: 900px) {
             .d-inv { grid-template-columns: 1fr; }
@@ -242,7 +247,9 @@
             const subtotal = sum(counted.filter(i => !i.monthly)), taxes = tax(subtotal);
             const total = r2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
             const mSub = sum(counted.filter(i => i.monthly)), mTaxes = tax(mSub);
-            return { subtotal, taxes, total, deposit: r2(total * (q.depositPercent || 0) / 100), monthly: { subtotal: mSub, taxes: mTaxes, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) } };
+            const saved = (list) => r2(list.reduce((n, i) => n + (i.listPrice > i.price ? (i.listPrice - i.price) * i.qty : 0), 0));
+            const savings = { once: saved(counted.filter(i => !i.monthly)), monthly: saved(counted.filter(i => i.monthly)) };
+            return { subtotal, taxes, total, savings, deposit: r2(total * (q.depositPercent || 0) / 100), monthly: { subtotal: mSub, taxes: mTaxes, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) } };
         }
         const perMonth = () => L('/ mois', '/ month');
 
@@ -260,13 +267,17 @@
             const on = q.acceptance ? q.acceptance.selected.includes(i.index) : picked.has(i.index);
             const priceTxt = i.qty !== 1 ? `<small>${i.qty} × ${money(i.price)}${i.monthly ? ` ${perMonth()}` : ''}</small>` : '';
             if (i.monthly) i = { ...i, totalHtml: `${money(i.total)}<span class="pm">${perMonth()}</span>` };
+            const save = i.listPrice > i.price ? r2((i.listPrice - i.price) * i.qty) : 0;
+            const saveHtml = save ? `<s>${money(r2(i.listPrice * i.qty))}</s>` : '';
+            const saveTag = save ? `<span class="save-tag">${L(`Économie ${money(save)}${i.monthly ? ` ${perMonth()}` : ''}`, `You save ${money(save)}${i.monthly ? ` ${perMonth()}` : ''}`)}</span>` : '';
             return `<div class="item ${i.optional ? 'opt' : ''}">
                 ${i.optional ? `<label class="switch noprint" title="${L('Ajouter cette option', 'Add this option')}"><input type="checkbox" data-opt="${i.index}" ${on ? 'checked' : ''} ${open ? '' : 'disabled'}><span></span></label>` : ''}
                 <div class="item-main">
                     <div class="item-title">${esc(i.title)}${i.optional ? `<span class="opt-tag">${L('Option', 'Option')}</span>` : ''}</div>
+                    ${i.benefit ? `<div class="ben"><span class="material-icons">east</span><span>${esc(i.benefit)}</span></div>` : ''}
                     ${details(i.details)}
                 </div>
-                <div class="item-price"><strong>${i.totalHtml || money(i.total)}</strong>${priceTxt}</div>
+                <div class="item-price">${saveHtml}<strong>${i.totalHtml || money(i.total)}</strong>${priceTxt}${saveTag}</div>
             </div>`;
         }
 
@@ -308,6 +319,7 @@
                 <h2>${L('Récapitulatif', 'Summary')}</h2>
                 ${hasOnce ? `
                 <div class="sum-h">${L('Projet · paiement unique', 'Project · one-time')}</div>
+                ${t.savings.once ? `<div class="line save"><span>${L('Vous économisez (forfaits)', 'You save (packs)')}</span><span>${money(t.savings.once)}</span></div>` : ''}
                 <div class="line"><span>${L('Sous-total', 'Subtotal')}</span><span>${money(t.subtotal)}</span></div>
                 ${t.taxes.map(x => `<div class="line dim"><span>${rate(x)}</span><span>${money(x.amount)}</span></div>`).join('')}
                 <div class="total"><span>${L('Total', 'Total')}</span><strong>${money(t.total)}</strong></div>
@@ -315,6 +327,7 @@
                 ${t.monthly.subtotal ? `
                 <div class="monthly">
                     <div class="sum-h" style="margin-top:0;">${L('Services mensuels', 'Monthly services')}</div>
+                    ${t.savings.monthly ? `<div class="line save"><span>${L('Vous économisez (forfaits)', 'You save (packs)')}</span><span>${money(t.savings.monthly)}<span class="pm">${perMonth()}</span></span></div>` : ''}
                     <div class="line"><span>${L('Par mois', 'Per month')}</span><span>${money(t.monthly.subtotal)}</span></div>
                     ${t.monthly.taxes.map(x => `<div class="line dim"><span>${rate(x)}</span><span>${money(x.amount)}</span></div>`).join('')}
                     <div class="total" style="margin-top:6px;"><span>${L('Total mensuel', 'Monthly total')}</span><strong>${money(t.monthly.total)}<span class="pm">${perMonth()}</span></strong></div>

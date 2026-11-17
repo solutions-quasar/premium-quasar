@@ -1,11 +1,14 @@
 // Starting Quasar price list: every feature à la carte (CAD, before taxes).
 // Proposed on 2026-11-17, edited afterwards in ERP Ventes › Paramètres (settings/quote_catalog).
-// Item: key, name, desc (what is included), price (one-time) or monthly (per month), unit, setup (one-time for a monthly item), from (= "à partir de").
+// Item: key, name, desc (what is included), why (plain sentence for the client, catalog-why.js), price (one-time) or monthly (per month), unit, setup (one-time for a monthly item), from (= "à partir de").
 const i = (key, name, desc, price, extra = {}) => ({ key, name, desc, price, unit: 'forfait', ...extra });
 const m = (key, name, desc, monthly, extra = {}) => ({ key, name, desc, monthly, unit: 'mois', ...extra });
 
+const WHY = require('./catalog-why');
+const withWhy = (cats) => cats.map(c => ({ ...c, items: c.items.map(o => ({ ...o, why: WHY[o.key] || '' })) }));
+
 module.exports = {
-    categories: [
+    categories: withWhy([
         {
             key: 'site', name: 'Site web', publicFrom: 1800,
             items: [
@@ -158,7 +161,7 @@ module.exports = {
                 i('h_bank', 'Banque de 10 heures', 'Heures prépayées, valides 12 mois, tous services', 1100)
             ]
         }
-    ],
+    ]),
     // How the assistant builds packs (it creates them itself from the à la carte lines)
     packs: {
         minDiscount: 10, maxDiscount: 30,

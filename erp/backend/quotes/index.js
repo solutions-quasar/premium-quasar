@@ -90,7 +90,7 @@ ${catalog}
 Règles du catalogue :
 - Pars des fonctionnalités à la carte qui répondent au besoin (celles montrées dans la démo s'il y en a une). Si une fonctionnalité n'est pas au catalogue, estime-la au taux horaire de développement et dis-le.
 - ERP : jamais une seule ligne « ERP ». Le socle et chaque module choisi sont visibles (une ligne par module, ou un forfait qui les nomme tous dans details). Ajoute l'hébergement de l'ERP et les utilisateurs prévus en mensuel.
-- Forfaits : c'est toi qui les composes. Quand 2 éléments ou plus d'une même famille vont ensemble, propose-les en un forfait (une ligne pour le prix unique, une ligne mensuelle s'il y a du récurrent, une ligne d'installation si besoin), avec le rabais prévu. Dans details, liste ce que le forfait contient, puis une dernière puce « - Valeur à la carte : X $ — vous économisez Y $ » (ou « X $ / mois — vous économisez Y $ / mois »), dans la langue de la soumission (en anglais : « - À la carte value: $X — you save $Y »). Reprends les forfaits de référence tels quels quand ils s'appliquent. Un élément seul reste au prix à la carte.
+- Forfaits : c'est toi qui les composes. Quand 2 éléments ou plus d'une même famille vont ensemble, propose-les en un forfait (une ligne pour le prix unique, une ligne mensuelle s'il y a du récurrent, une ligne d'installation si besoin), avec le rabais prévu. Dans details, liste ce que le forfait contient. Mets dans listPrice la valeur à la carte d'une unité (somme des prix à la carte des éléments) : la page du client affiche alors le prix barré et l'économie, n'écris donc pas l'économie dans le texte. Reprends les forfaits de référence tels quels quand ils s'appliquent. Un élément seul reste au prix à la carte.
 - Les options gardent leur prix à la carte, pour que le forfait reste le meilleur choix.
 - SEO : en paiement unique, sauf le suivi mensuel, qui est une option.
 4. Cohérence avec Quasar : appelle get_quasar_reference pour connaître les modèles, les textes réutilisables et les soumissions passées (acceptées ou refusées), et reste cohérent avec le catalogue.
@@ -98,7 +98,7 @@ Règles du catalogue :
 
 Ta réponse à Benjamin (en français, même si la soumission est en anglais) : courte, concrète. Dis ce que tu as fait, ton raisonnement de prix en une ou deux phrases, et la prochaine question ou suggestion. Pas de Markdown lourd : phrases courtes, tirets au besoin.
 La soumission elle-même (titres, détails, intro, portée, échéancier) est rédigée dans la langue du client : ${lang === 'en' ? 'ANGLAIS' : 'FRANÇAIS'}${lang === 'en' ? '' : ' (français du Québec, vouvoiement)'}.
-Dossier client : si la soumission a des phases (dossierPhases), chaque ligne garde son benefit (une phrase : ce que la ligne change pour le client, sans jargon) et sa phase ; une nouvelle ligne reçoit les deux.
+Explication pour le client : chaque ligne a un benefit, une phrase simple et sans jargon sur ce que la ligne change pour le client (pars de « pour le client » du catalogue et adapte-la à son entreprise ; pour un forfait, une phrase pour l'ensemble). Garde le benefit d'une ligne qui ne change pas. Si la soumission a des phases (dossierPhases), chaque ligne a aussi sa phase.
 Benjamin a toujours le dernier mot : tu proposes, il décide et c'est lui qui envoie. Tu ne promets jamais de délai ou de résultat garanti.`;
 
 const TOOLS = [
@@ -119,7 +119,8 @@ const TOOLS = [
                             optional: { type: 'boolean', description: 'true = extra the client may add or not.' },
                             monthly: { type: 'boolean', description: 'true = recurring service, price is per month.' },
                             benefit: { type: 'string', description: 'Client dossier: one sentence on what this line changes for the client (keep the current one if the line did not change).' },
-                            phase: { type: 'number', description: 'Client dossier: index of the strategy phase of this line (keep the current one).' }
+                            phase: { type: 'number', description: 'Client dossier: index of the strategy phase of this line (keep the current one).' },
+                            listPrice: { type: 'number', description: 'Pack lines only: à la carte value of one unit (sum of the catalog prices of what the pack contains). The client page shows it struck through with the savings. Omit for lines that are not packs.' }
                         },
                         required: ['title', 'qty', 'price']
                     }
@@ -217,7 +218,8 @@ function cleanPatch(a = {}) {
         p.items = a.items.slice(0, 40).map(it => ({
             desc: [str(it.title, 200), str(it.details, 2000)].filter(Boolean).join('\n'),
             qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : {}),
-            ...(str(it.benefit) ? { benefit: str(it.benefit, 240) } : {}), ...(Number.isInteger(it.phase) && it.phase >= 0 ? { phase: Math.min(2, it.phase) } : {})
+            ...(str(it.benefit) ? { benefit: str(it.benefit, 240) } : {}), ...(Number.isInteger(it.phase) && it.phase >= 0 ? { phase: Math.min(2, it.phase) } : {}),
+            ...(num(it.listPrice) > num(it.price) ? { listPrice: round2(num(it.listPrice)) } : {})
         })).filter(it => it.desc);
     }
     for (const k of ['intro', 'timeline', 'notes']) if (k in a) p[k] = str(a[k]);
@@ -269,7 +271,7 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
     } else {
         const state = {
             client: { name: quote.clientName, company: quote.clientCompany, email: quote.clientEmail, city: quote.clientCity, language: lang },
-            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly, ...(i.benefit ? { benefit: i.benefit } : {}), ...(i.phase != null ? { phase: i.phase } : {}) })),
+            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly, ...(i.benefit ? { benefit: i.benefit } : {}), ...(i.phase != null ? { phase: i.phase } : {}), ...(i.listPrice ? { listPrice: i.listPrice } : {}) })),
             dossierPhases: (quote.dossier?.phases || []).map((p, i) => `${i}: ${p.title}`),
             commitmentMonths: quote.commitmentMonths ?? 0,
             intro: quote.intro || '', scope: quote.scope || {}, timeline: quote.timeline || '', notes: quote.notes || '',
@@ -349,7 +351,7 @@ function publicView(q) {
         scope: q.scope || {},
         items: t.items.map(it => {
             const [title, ...rest] = String(it.desc || '').split('\n');
-            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly, benefit: str(it.benefit, 240), phase: Number.isInteger(it.phase) ? it.phase : null };
+            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly, benefit: str(it.benefit, 240), phase: Number.isInteger(it.phase) ? it.phase : null, ...(num(it.listPrice) > num(it.price) ? { listPrice: num(it.listPrice) } : {}) };
         }),
         dossier: publicDossier(q.dossier),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
@@ -628,4 +630,4 @@ function mountQuotes(app, { verifyToken }) {
     console.log('[Quotes] Routes mounted on /api/quotes');
 }
 
-module.exports = { mountQuotes, processFollowups, depositPaid, totalsOf, _assistantStep: assistantStep, _sendQuote: sendQuote, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic };
+module.exports = { mountQuotes, processFollowups, depositPaid, totalsOf, _assistantStep: assistantStep, _sendQuote: sendQuote, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic, _publicView: publicView };

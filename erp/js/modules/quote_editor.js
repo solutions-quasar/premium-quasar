@@ -88,6 +88,13 @@ const STYLES = `
 .qe-qp input.p { width:96px; }
 .qe-qp span { color:var(--text-muted, #94a3b8); font-size:.8rem; }
 .qe-lt { font-weight:800; font-size:1rem; }
+.qe-lp { display:flex; align-items:center; gap:4px; }
+.qe-lp span { color:var(--text-muted, #94a3b8); font-size:.72rem; }
+.qe-lp input { width:96px; text-align:right; font-size:.8rem; padding:3px 6px; color:var(--text-muted, #94a3b8); text-decoration:line-through; }
+.qe-lp input:placeholder-shown { text-decoration:none; }
+.qe-benefit { display:flex; align-items:center; gap:6px; margin:2px 0 0 8px; }
+.qe-benefit .material-icons { font-size:16px; color:var(--gold, #dfa53a); }
+.qe-benefit input { flex:1; font-size:.84rem; color:#e9d5a7; padding:4px 6px; }
 .qe-lt.opt { color:var(--text-muted, #94a3b8); font-weight:600; }
 .qe-tools { display:flex; gap:2px; opacity:.35; transition:opacity .15s; }
 .qe-line:hover .qe-tools, .qe-line:focus-within .qe-tools { opacity:1; }
@@ -198,7 +205,7 @@ export function openQuoteEditor(item, ctx) {
             clientName: q.clientName || '', clientCompany: q.clientCompany || '', clientEmail: (q.clientEmail || '').trim(), clientPhone: q.clientPhone || '',
             clientAddress: q.clientAddress || '', clientCity: q.clientCity || '', clientLanguage: q.clientLanguage === 'en' ? 'en' : 'fr',
             number: q.number, status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
-            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}) })),
+            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) })),
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
@@ -322,8 +329,8 @@ export function openQuoteEditor(item, ctx) {
             <div class="body">
                 <input class="qe-in title" data-f="title" value="${esc(lineTitle(it))}" placeholder="${L('Titre de la ligne (ex. Site web 5 pages)', 'Line title (e.g. 5-page website)')}">
                 <textarea class="qe-ta details" data-f="details" rows="1" placeholder="${L('Ce qui est inclus : une puce par ligne, commencez par « - »', 'What is included: one bullet per line, start with "- "')}">${esc(lineDetails(it))}</textarea>
-                ${q.dossier ? `<div class="qe-benefit"><span class="material-icons">east</span><input class="qe-in" data-f="benefit" value="${esc(it.benefit || '')}" placeholder="${L('Ce que ça change pour le client (sans jargon)', 'What it changes for the client (no jargon)')}">
-                    ${(q.dossier.phases || []).length ? `<select data-f="phase" title="${L('Étape de la stratégie', 'Strategy step')}">${q.dossier.phases.map((ph, k) => `<option value="${k}" ${Number(it.phase) === k ? 'selected' : ''}>${k + 1}. ${esc(ph.title || L('Étape', 'Step'))}</option>`).join('')}</select>` : ''}</div>` : ''}
+                <div class="qe-benefit"><span class="material-icons">east</span><input class="qe-in" data-f="benefit" value="${esc(it.benefit || '')}" placeholder="${L('Ce que ça change pour le client (sans jargon)', 'What it changes for the client (no jargon)')}">
+                    ${(q.dossier?.phases || []).length ? `<select data-f="phase" title="${L('Étape de la stratégie', 'Strategy step')}">${q.dossier.phases.map((ph, k) => `<option value="${k}" ${Number(it.phase) === k ? 'selected' : ''}>${k + 1}. ${esc(ph.title || L('Étape', 'Step'))}</option>`).join('')}</select>` : ''}</div>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px; padding-left:8px;">
                     <button class="qe-chip ${it.monthly ? 'on' : ''}" data-act="monthly" title="${L('Service mensuel : le prix est par mois, affiché à part du projet', 'Monthly service: the price is per month, shown apart from the project')}">${it.monthly ? L('✓ Mensuel', '✓ Monthly') : L('+ Mensuel', '+ Monthly')}</button>
                     <button class="qe-chip ${it.optional ? 'on' : ''}" data-act="opt" title="${L('Option : hors du total, le client peut l\'ajouter sur sa page', 'Optional: not in the total, the client can add it on their page')}">${it.optional ? L('✓ Option', '✓ Optional') : L('+ Option', '+ Optional')}</button>
@@ -337,6 +344,7 @@ export function openQuoteEditor(item, ctx) {
             </div>
             <div class="nums">
                 <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>$${it.monthly ? L(' / mois', ' / mo') : ''}</span></div>
+                <div class="qe-lp" title="${L('Forfait : valeur à la carte d\u2019une unité. Le client voit ce prix barré et son économie.', 'Pack: à la carte value of one unit. The client sees it struck through with the savings.')}"><span>${L('Valeur à la carte', 'À la carte value')}</span><input class="qe-in" data-f="listPrice" type="number" step="0.01" min="0" value="${it.listPrice || ''}" placeholder="—"></div>
                 <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total><span>${money(total)}</span>${it.monthly ? `<small style="color:var(--text-muted, #94a3b8); font-weight:600;">${L(' / mois', ' / month')}</small>` : ''}</div>
             </div>
         </div>`;
@@ -427,7 +435,7 @@ export function openQuoteEditor(item, ctx) {
             // The assistant may drop benefit / phase: keep the ones of the same line (same title) if it does
             const old = q.items.find(o => lineTitle(o) === String(i.desc || '').split('\n')[0]) || {};
             const benefit = i.benefit || old.benefit, phase = Number.isInteger(i.phase) ? i.phase : old.phase;
-            return { desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(benefit ? { benefit } : {}), ...(Number.isInteger(phase) ? { phase } : {}) };
+            return { desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(benefit ? { benefit } : {}), ...(Number.isInteger(phase) ? { phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) };
         });
         if ('commitmentMonths' in p) q.commitmentMonths = p.commitmentMonths;
         if ('intro' in p) q.intro = p.intro;
@@ -583,7 +591,7 @@ export function openQuoteEditor(item, ctx) {
         const { id, aiChat, analysis, ai, publicToken, views, followup, followupsSent, dossier, ...rest } = { ...q, ...payload() };
         // Options: only the ones the client kept on the quote page
         const keep = new Set(q.acceptance?.selected || []);
-        const items = q.items.map((it, idx) => ({ it, idx })).filter(({ it, idx }) => !it.optional || keep.has(idx)).map(({ it }) => { const { optional, benefit, phase, ...line } = it; return line; });
+        const items = q.items.map((it, idx) => ({ it, idx })).filter(({ it, idx }) => !it.optional || keep.has(idx)).map(({ it }) => { const { optional, benefit, phase, listPrice, ...line } = it; return line; });
         const inv = { ...rest, items, number: `INV-${Date.now().toString().slice(-6)}`, status: 'Draft', createdAt: new Date().toISOString(), convertedFrom: q.id };
         // Totals with the options the client kept
         const sub = r2(inv.items.reduce((n, i) => n + num(i.qty) * num(i.price), 0));
@@ -711,6 +719,7 @@ export function openQuoteEditor(item, ctx) {
             const it = q.items[+line.dataset.i];
             if (el.dataset.f === 'title') setDesc(it, el.value, lineDetails(it));
             else if (el.dataset.f === 'benefit') it.benefit = el.value;
+            else if (el.dataset.f === 'listPrice') { if (num(el.value) > 0) it.listPrice = num(el.value); else delete it.listPrice; }
             else if (el.dataset.f === 'phase') { it.phase = +el.value; dossierUi?.paint(); }
             else if (el.dataset.f === 'details') setDesc(it, lineTitle(it), el.value);
             else { it[el.dataset.f] = el.value; line.querySelector('[data-total] span').textContent = money(num(it.qty) * num(it.price)); paintTotals(); }

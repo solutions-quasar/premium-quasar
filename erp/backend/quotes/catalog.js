@@ -13,7 +13,7 @@ function cleanItem(o, used) {
     used.add(key);
     const monthly = o.monthly != null && o.monthly !== '' && !(o.price > 0);
     return {
-        key, name: s(o.name), desc: s(o.desc, 400),
+        key, name: s(o.name), desc: s(o.desc, 400), why: s(o.why, 300),
         ...(monthly ? { monthly: n(o.monthly) } : { price: n(o.price) }),
         unit: s(o.unit, 40) || (monthly ? 'mois' : 'forfait'),
         ...(n(o.setup) ? { setup: n(o.setup) } : {}), ...(o.from ? { from: true } : {}), ...(o.core ? { core: true } : {})
@@ -70,7 +70,7 @@ function catalogText(c) {
     const lines = [];
     for (const cat of c.categories) {
         lines.push(`${cat.name}${cat.publicFrom ? ` (affiché « à partir de ${money(cat.publicFrom)} » sur le site)` : ''} :`);
-        for (const o of cat.items) lines.push(`- [${o.key}] ${o.name} : ${priceOf(o)}${o.monthly != null ? ' (mensuel)' : ''}${o.core ? ' (base de la catégorie)' : ''} — ${o.desc}`);
+        for (const o of cat.items) lines.push(`- [${o.key}] ${o.name} : ${priceOf(o)}${o.monthly != null ? ' (mensuel)' : ''}${o.core ? ' (base de la catégorie)' : ''} — inclus : ${o.desc}${o.why ? ` — pour le client : ${o.why}` : ''}`);
     }
     const p = c.packs;
     lines.push('', `Forfaits : ${p.rule} Rabais entre ${p.minDiscount} % et ${p.maxDiscount} % de la valeur à la carte.`);
