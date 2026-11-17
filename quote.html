@@ -291,6 +291,8 @@
                 else if (t.deposit > 0) action += `<button class="btn" id="pay" style="margin-top:12px;"><span class="material-icons">lock</span>${L(`Payer l'acompte · ${money(q.acceptance.deposit ?? t.deposit)}`, `Pay the deposit · ${money(q.acceptance.deposit ?? t.deposit)}`)}</button>`;
             } else if (q.status === 'declined') {
                 action = `<div class="note err"><span class="material-icons">block</span><div>${L('Vous avez refusé cette soumission. Écrivez-nous si vous souhaitez en discuter ou l\'ajuster.', 'You declined this quote. Write to us if you want to talk about it or adjust it.')}</div></div>`;
+            } else if (q.status === 'draft') {
+                action = `<div class="note warn"><span class="material-icons">visibility</span><div>${L('<b>Aperçu · brouillon.</b> Cette soumission n\'a pas encore été envoyée : le client pourra l\'accepter et payer l\'acompte ici une fois qu\'elle lui sera envoyée.', '<b>Preview · draft.</b> This quote has not been sent yet: the client can accept it and pay the deposit here once it is sent.')}</div></div>`;
             } else if (q.expired) {
                 action = `<div class="note warn"><span class="material-icons">schedule</span><div>${L('Cette soumission a expiré. Écrivez-nous pour la renouveler.', 'This quote has expired. Write to us to renew it.')}</div></div>`;
             } else if (declining) {

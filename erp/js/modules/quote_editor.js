@@ -291,6 +291,7 @@ export function openQuoteEditor(item, ctx) {
             <div class="qe-acts">
                 <span class="qe-save" data-act="retry"></span>
                 <button class="qe-btn ai ${aiOpen ? 'on' : ''}" data-act="ai" title="${L('Assistant IA', 'AI assistant')}"><span class="material-icons">auto_awesome</span><span class="lbl">${L('Assistant IA', 'AI assistant')}</span></button>
+                <button class="qe-btn icon" data-act="clientView" title="${L('Voir comme le client', 'View as the client')}"><span class="material-icons">visibility</span></button>
                 <button class="qe-btn icon" data-act="settings" title="${L('Paramètres', 'Settings')}"><span class="material-icons">tune</span></button>
                 <button class="qe-btn icon" data-act="more" title="${L('Plus d\'actions', 'More actions')}"><span class="material-icons">more_horiz</span></button>
                 ${mainAction()}
@@ -633,12 +634,32 @@ export function openQuoteEditor(item, ctx) {
         window.showToast?.(L('Soumission supprimée.', 'Quote deleted.'), 'normal');
         close();
     }
+    // The client page as the client will see it (dossier, prices, options), also before sending.
+    // The tab opens right away (a popup opened after an await is blocked), then gets its address.
+    async function clientView() {
+        const w = window.open('about:blank', '_blank');
+        try {
+            await flush();
+            if (!q.id) throw new Error(L('Enregistrez d\'abord la soumission.', 'Save the quote first.'));
+            if (!q.publicToken) {
+                const res = await fetch(`${API_BASE}/api/quotes/${q.id}/preview-link`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}` } });
+                const j = await res.json().catch(() => ({}));
+                if (!res.ok || j.success === false) throw new Error(j.error || `HTTP ${res.status}`);
+                q.publicToken = j.token;
+            }
+            const url = `${location.origin}/quote.html?q=${q.publicToken}&preview=1`;
+            if (w) w.location.href = url; else window.open(url, '_blank');
+        } catch (e) {
+            w?.close();
+            window.showToast?.(e.message, 'error');
+        }
+    }
     function more(anchor) {
-        const link = q.publicToken ? `${location.origin}/quote.html?q=${q.publicToken}` : null;
+        const link = q.publicToken && q.sentAt ? `${location.origin}/quote.html?q=${q.publicToken}` : null;
         menu(anchor, [
+            { k: 'page', icon: 'visibility', label: L('Voir comme le client', 'View as the client'), run: clientView },
             { k: 'pdf', icon: 'picture_as_pdf', label: L('Aperçu PDF', 'PDF preview'), run: previewPdf },
             ...(link ? [
-                { k: 'page', icon: 'open_in_new', label: L('Voir la page du client', 'View the client page'), run: () => window.open(`${link}&preview=1`, '_blank') },
                 { k: 'copy', icon: 'link', label: L('Copier le lien client', 'Copy the client link'), run: async () => { await navigator.clipboard.writeText(link).catch(() => { }); window.showToast?.(L('Lien copié.', 'Link copied.'), 'success'); } }
             ] : []),
             '-',
@@ -682,6 +703,7 @@ export function openQuoteEditor(item, ctx) {
             case 'ai': aiOpen = !aiOpen; paintTop(); paintDoc(); return paintAi();
             case 'settings': return settings();
             case 'more': return more(b);
+            case 'clientView': return clientView();
             case 'send': return send();
             case 'convert': return convert();
             case 'openInvoice': dispose(); return ctx.onOpenInvoice?.({ id: q.convertedTo });

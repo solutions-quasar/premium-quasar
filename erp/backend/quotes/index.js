@@ -356,7 +356,8 @@ function publicView(q) {
         dossier: publicDossier(q.dossier),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
         depositPercent: t.depositPercent, commitmentMonths: t.commitmentMonths,
-        status: q.acceptance ? 'accepted' : q.declined ? 'declined' : 'open',
+        // 'draft' = not sent yet: the team previews it, the client page shows nothing to accept
+        status: q.acceptance ? 'accepted' : q.declined ? 'declined' : !q.sentAt ? 'draft' : 'open',
         acceptance: q.acceptance ? { name: q.acceptance.name, at: q.acceptance.at, selected: q.acceptance.selected || [], total: q.acceptance.total, deposit: q.acceptance.deposit } : null,
         depositPaid: !!q.depositPaidAt,
         company: COMPANY
@@ -448,8 +449,22 @@ function applyTranslation(view, c) {
     };
 }
 
+// A quote previewed before sending has a link but cannot be answered
+const notSent = (q) => { if (!q.sentAt) throw Object.assign(new Error(T(langOf(q), 'Cette soumission n\'a pas encore été envoyée.', 'This quote has not been sent yet.')), { status: 409 }); };
+
+/** Staff preview of the client page, also for a draft: gives the quote its link without sending anything. */
+async function previewLink(id) {
+    const ref = quotesRef().doc(String(id));
+    const snap = await ref.get();
+    if (!snap.exists) throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
+    let token = snap.data().publicToken;
+    if (!token) { token = newToken(); await ref.set({ publicToken: token, updatedAt: nowIso() }, { merge: true }); }
+    return { token, url: `${PUBLIC_BASE}/quote.html?q=${token}&preview=1` };
+}
+
 async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = {}) {
     const { ref, quote } = await byToken(token);
+    notSent(quote);
     if (quote.acceptance) throw new Error(T(langOf(quote), 'Cette soumission est déjà acceptée.', 'This quote is already accepted.'));
     if (quote.declined) throw new Error(T(langOf(quote), 'Cette soumission a été refusée. Écrivez-nous pour en discuter.', 'This quote was declined. Write to us to talk about it.'));
     if (isExpired(quote)) throw new Error(T(langOf(quote), 'Cette soumission a expiré. Écrivez-nous pour la renouveler.', 'This quote has expired. Write to us to renew it.'));
@@ -519,6 +534,7 @@ async function depositPaid(session) {
 
 async function declinePublic(token, { reason }) {
     const { ref, quote } = await byToken(token);
+    notSent(quote);
     if (quote.acceptance) throw new Error(T(langOf(quote), 'Cette soumission est déjà acceptée.', 'This quote is already accepted.'));
     if (quote.declined) return { declined: true };
     await ref.set({ declined: { at: nowIso(), reason: str(reason, 1500) }, status: 'Rejected', followup: { step: 99, nextAt: null }, updatedAt: nowIso() }, { merge: true });
@@ -620,6 +636,7 @@ function mountQuotes(app, { verifyToken }) {
     router.post('/dossier/write', verifyToken, staff, handle(async (req) => writeDossier(req.body?.quote || {})));
     router.post('/:id/dossier/image', verifyToken, staff, handle(async (req) => dossierImage(req.params.id, req.body || {})));
     router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user })));
+    router.post('/:id/preview-link', verifyToken, staff, handle(async (req) => previewLink(req.params.id)));
 
     router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' && !req.query.lang, lang: ['fr', 'en'].includes(req.query.lang) ? req.query.lang : null }) })));
     router.post('/public/:token/accept', handle(async (req) => acceptPublic(req.params.token, req.body || {}, { ip: req.headers['x-forwarded-for'] || req.ip, userAgent: req.headers['user-agent'] })));
