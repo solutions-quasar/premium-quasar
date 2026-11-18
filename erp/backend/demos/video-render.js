@@ -181,7 +181,7 @@ async function recordFrames(page, file, seconds, actions, F = FORMATS.horizontal
         const dirty = await page.evaluate((t) => (window.__qv ? window.__qv.tick(t) : true), clock.t).catch(() => true);
         // Nothing moved: the previous frame is still right (saves a capture)
         if (dirty || !last) {
-            const r = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 }).catch(() => null);
+            const r = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86, optimizeForSpeed: true }).catch(() => cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 86 }).catch(() => null));
             if (r?.data) { last = Buffer.from(r.data, 'base64'); shots++; }
         }
         if (last && !ff.stdin.write(last)) await new Promise(r => ff.stdin.once('drain', r));
@@ -256,12 +256,12 @@ const scrollTo = (page, y, ms) => page.evaluate(([y, ms]) => new Promise(res => 
     const step = (now) => { const t = Math.min(1, (now - t0) / ms); scrollTo(0, y0 + (y - y0) * ease(t)); t < 1 ? requestAnimationFrame(step) : res(); };
     requestAnimationFrame(step);
 }), [y, ms]).catch(() => { });
-async function clickOn(page, selector) {
+async function clickOn(page, selector, clk = null) {
     const box = await page.locator(selector).first().boundingBox().catch(() => null);
     if (!box) return false;
     const x = box.x + Math.min(box.width / 2, 60), y = box.y + box.height / 2;
     await page.evaluate(([x, y]) => { const c = document.getElementById('qv-cursor'); if (c) c.style.transform = `translate(${x}px, ${y}px)`; }, [x, y]).catch(() => { });
-    await sleep(1000);
+    await (clk ? clk.sleep(1000) : sleep(1000));
     await page.evaluate(() => { const c = document.getElementById('qv-cursor'); if (c) { c.classList.remove('click'); void c.offsetWidth; c.classList.add('click'); } }).catch(() => { });
     await page.locator(selector).first().click({ timeout: 3000 }).catch(() => { });
     return true;
@@ -419,16 +419,20 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
         // Harper answers a visitor live (real agent); the conversation then shows up in the ERP inbox
         agent: {
             url: `${demoUrl}?lang=en`,
-            async act(page, ms) {
+            async act(page, ms, at, clk) {
                 await label(page, `${d.erp?.agentName || 'Your AI receptionist'} · AI receptionist, 24/7`);
-                await sleep(700);
-                await clickOn(page, sel.chat);
-                await sleep(900);
-                await clickOn(page, '.qa-f input');
-                await page.locator('.qa-f input').pressSequentially(script.chatQuestion || 'Hi, how can I book an appointment?', { delay: 42 }).catch(() => { });
-                await sleep(350);
+                await clk.sleep(700);
+                await clickOn(page, sel.chat, clk);
+                await clk.sleep(900);
+                await clickOn(page, '.qa-f input', clk);
+                // Typed at a human pace on the scene clock (42 ms a character)
+                for (const ch of script.chatQuestion || 'Hi, how can I book an appointment?') { await page.keyboard.type(ch).catch(() => { }); await clk.sleep(42); }
+                await clk.sleep(350);
                 await page.keyboard.press('Enter').catch(() => { });
-                await page.waitForFunction(() => !document.querySelector('.qa-typing') && document.querySelectorAll('.qa-m.ai').length >= 2, null, { timeout: 15000 }).catch(() => { });
+                for (let k = 0; k < 100; k++) {
+                    if (await page.evaluate(() => !document.querySelector('.qa-typing') && document.querySelectorAll('.qa-m.ai').length >= 2).catch(() => true)) break;
+                    await clk.sleep(150);
+                }
             }
         },
         // Example phone call: the real voice window of the site, Harper's real voice and real answers (asked off camera),
@@ -436,19 +440,19 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
         call: {
             url: `${demoUrl}?lang=en`,
             timeline: [],
-            async act(page) {
-                const t0 = Date.now();
+            async act(page, ms, at, clk) {
+                const t0 = clk.now();
                 await label(page, `${d.erp?.agentName || 'Your AI receptionist'} answers the phone too · 24/7`);
-                await sleep(400);
-                if (F.mobile) { await clickOn(page, '.mbar [data-call]'); await sleep(700); }
+                await clk.sleep(400);
+                if (F.mobile) { await clickOn(page, '.mbar [data-call]', clk); await clk.sleep(700); }
                 else {
-                    await clickOn(page, '.qa-launch');
-                    await sleep(500);
-                    await clickOn(page, '.qa-call');
-                    await sleep(600);
+                    await clickOn(page, '.qa-launch', clk);
+                    await clk.sleep(500);
+                    await clickOn(page, '.qa-call', clk);
+                    await clk.sleep(600);
                 }
                 await page.evaluate(() => { const b = document.querySelector('.qv-go'); if (b) b.onclick = (e) => e.preventDefault(); }).catch(() => { });
-                await clickOn(page, '.qv-go');
+                await clickOn(page, '.qv-go', clk);
                 await page.evaluate(() => { const c = document.getElementById('qv-cursor'); if (c) c.style.transform = `translate(${innerWidth * .82}px, ${innerHeight * .86}px)`; }).catch(() => { });
                 await page.evaluate(() => {
                     const ui = document.querySelector('.qv'); const role = ui?.querySelector('.qv-role');
@@ -468,17 +472,17 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
                         const p = document.createElement('p'); p.className = t.role; p.textContent = t.text; cap.append(p); cap.scrollTop = cap.scrollHeight;
                         setTimeout(() => { if (t.role === 'assistant') { speaking = false; who.textContent = 'Listening…'; } }, t.dur);
                     }, Math.max(0, t.at - now)));
-                }, [this.timeline, Date.now() - t0]).catch(() => { });
+                }, [this.timeline, clk.now() - t0]).catch(() => { });
             }
         },
         erp: {
             url: `${demoUrl}/erp?lang=en`,
-            async act(page, ms, at) {
+            async act(page, ms, at, clk) {
                 await label(page, 'Your business software');
                 // Click each module as the sentence about it starts (cursor travel ~1 s, then the click)
                 for (const [cue, nav] of [['pipeline', 'crm'], ['calendar', 'calendar'], ['inbox', 'inbox']]) {
-                    if (!(await at(cue, 1250))) await sleep(ms * 0.22);
-                    await clickOn(page, `${sel.nav} [data-nav="${nav}"]`);
+                    if (!(await at(cue, 1250))) await clk.sleep(ms * 0.22);
+                    await clickOn(page, `${sel.nav} [data-nav="${nav}"]`, clk);
                 }
             }
         }
@@ -605,8 +609,15 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
         if (ci >= 0 && !callTurns) { durs.splice(ci, 1); audio.splice(ci, 1); scenes.splice(ci, 1); }   // no answers: skip the call scene
 
         onProgress('recording');
-        for (let i = 0; i < scenes.length; i++) {
+        // Every scene is recorded frame by frame on its own clock (real-time capture gave 2–20 frames per second on
+        // the server). Scenes are independent: several are recorded at once to keep the render time down.
+        let finished = 0;
+        // The ERP inbox shows the chat the agent scene just had (same browser storage): ERP waits for it
+        let chatDone; const chatGate = new Promise(r => { chatDone = r; });
+        if (!scenes.some(s => s.id === 'agent')) chatDone();
+        const recordScene = async (i) => {
             const sc = plan[scenes[i].id];
+            if (scenes[i].id === 'erp') await chatGate;
             const page = await (sc.html ? cardCtx : ctx).newPage();
             if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(900); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
             // Never place a real call from the renderer (it would use one of the demo's 5 calls)
@@ -627,14 +638,11 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
                 await page.evaluate(() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('in'))).catch(() => { });
             }
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
-            const rec = sc.frames ? recordFrames : record;
             const t1 = Date.now();
-            const stats = await rec(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
+            const stats = await recordFrames(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
                 if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : '19%');
                 if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
-                // Scene clock: virtual for frame-by-frame scenes, real otherwise
-                const t0 = Date.now();
-                const clk = vclock || { now: () => Date.now() - t0, sleep };
+                const clk = vclock;
                 // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
                 const cues = scenes[i].cues || {};
                 const at = async (cue, lead = 0) => { if (cues[cue] === undefined) return false; const wait = cues[cue] - lead - clk.now(); if (wait > 0) await clk.sleep(wait); return true; };
@@ -642,8 +650,12 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             }, F);
             if (stats) console.log(`[video] ${scenes[i].id}: ${stats.frames} frames, ${stats.shots} captures, ${((Date.now() - t1) / 1000).toFixed(1)} s`);
             await page.close();
-            onProgress(`scene ${i + 1}/${scenes.length}`);
-        }
+            if (scenes[i].id === 'agent') chatDone();
+            onProgress(`scene ${++finished}/${scenes.length}`);
+        };
+        const PARALLEL = Math.max(1, Number(process.env.DEMO_VIDEO_PARALLEL) || 3);
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(PARALLEL, scenes.length) }, async () => { while (next < scenes.length) await recordScene(next++); }));
     } finally { await browser.close().catch(() => { }); }
 
     onProgress('editing');
