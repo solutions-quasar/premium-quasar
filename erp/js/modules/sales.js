@@ -96,6 +96,7 @@ export async function initSales() {
             <button class="tab-btn ${currentTab === 'quotes' ? 'active' : ''}" id="tab-quotes" onclick="switchSalesTab('quotes')">${t('sales_quotes')}</button>
             <button class="tab-btn ${currentTab === 'invoices' ? 'active' : ''}" id="tab-invoices" onclick="switchSalesTab('invoices')">${t('sales_invoices')}</button>
             <button class="tab-btn ${currentTab === 'subscriptions' ? 'active' : ''}" id="tab-subscriptions" onclick="switchSalesTab('subscriptions')">Subscriptions</button>
+            <button class="tab-btn ${currentTab === 'catalog' ? 'active' : ''}" id="tab-catalog" onclick="switchSalesTab('catalog')">${QL('Catalogue de prix', 'Price catalog')}</button>
             <button class="tab-btn ${currentTab === 'settings' ? 'active' : ''}" id="tab-settings" onclick="switchSalesTab('settings')">${t('sales_settings')}</button>
         </div>
 
@@ -109,8 +110,10 @@ export async function initSales() {
     // Load Settings First (Async but don't block render of list)
     loadSalesSettings().then(() => {
         if (currentTab === 'settings') renderSalesSettings();
+        else if (currentTab === 'catalog') renderPriceCatalog();
         else if (currentTab === 'subscriptions') loadSubscriptionsList();
         else loadSalesList();
+        reopenLastQuote();
     });
 
     // Check for payment redirect feedback
@@ -125,6 +128,19 @@ export async function initSales() {
         window.showToast("Subscription setup cancelled.", "normal");
         window.location.hash = window.location.hash.split('?')[0];
     }
+}
+
+/** After a page refresh, reopen the quote that was open in the editor (sessionStorage, set by quote_editor.js). */
+async function reopenLastQuote() {
+    try {
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118c');
+        const last = lastOpenQuote();
+        if (!last?.id || last.view !== '#sales' || document.querySelector('.qe')) return;
+        const snap = await getDoc(doc(db, 'quotes', last.id));
+        if (!snap.exists()) return;
+        if (currentTab !== 'quotes') window.switchSalesTab('quotes');
+        window.openSalesEditor(encodeURIComponent(JSON.stringify({ ...snap.data(), id: last.id })).replace(/'/g, '%27'));
+    } catch (e) { console.warn('[Sales] Reopen quote failed:', e.message); }
 }
 
 // Global Settings State
@@ -147,7 +163,7 @@ window.switchSalesTab = (tab) => {
             actionBtn.innerHTML = '<span class="material-icons">add_card</span> New Subscription';
             actionBtn.onclick = () => window.openNewSubscriptionModal();
             actionBtn.style.display = 'flex';
-        } else if (tab === 'settings') {
+        } else if (tab === 'settings' || tab === 'catalog') {
             actionBtn.style.display = 'none';
         } else {
             actionBtn.innerHTML = `<span class="material-icons">add</span> ${tab === 'quotes' ? t('sales_new_quote') : 'New Invoice'}`;
@@ -158,6 +174,8 @@ window.switchSalesTab = (tab) => {
 
     if (tab === 'settings') {
         renderSalesSettings();
+    } else if (tab === 'catalog') {
+        renderPriceCatalog();
     } else if (tab === 'subscriptions') {
         loadSubscriptionsList();
     } else {
@@ -227,10 +245,16 @@ window.applyProvinceTaxes = (locationString, forceProvince = null) => {
     }
 };
 
+/** Price catalog tab: every feature à la carte + pack rules, used by the quote AI (quote_catalog_admin.js). */
+function renderPriceCatalog() {
+    const container = document.getElementById('sales-list-container');
+    container.innerHTML = '<div id="quote-catalog-card"></div>';
+    import('./quote_catalog_admin.js?v=1').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
+}
+
 function renderSalesSettings() {
     const container = document.getElementById('sales-list-container');
     container.innerHTML = `
-        <div id="quote-catalog-card"></div>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:20px; max-width:1200px; margin:0 auto; padding-bottom: 50px;">
             
             <!-- Left Column: Basics & Taxes -->
@@ -298,7 +322,6 @@ function renderSalesSettings() {
             </div>
         </div>
     `;
-    import('./quote_catalog_admin.js?v=1').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
 }
 
 window.saveSalesSettings = async () => {
@@ -447,7 +470,7 @@ async function loadSalesList() {
             const itemJson = encodeURIComponent(JSON.stringify({ ...data, id })).replace(/'/g, "%27");
 
             // Format Currency
-            const total = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(data.total || 0);
+            const total = new Intl.NumberFormat('en-CA', { style: 'currency', currency: data.currency === 'USD' ? 'USD' : 'CAD' }).format(data.total || 0);
             const date = data.createdAt ? new Date(data.createdAt).toLocaleDateString() : 'N/A';
 
             html += `
@@ -625,7 +648,7 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
-        import('./quote_editor.js?v=20261117j').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+        import('./quote_editor.js?v=20261118c').then(({ openQuoteEditor }) => openQuoteEditor(item, {
             host,
             onClose: () => { host.innerHTML = ''; loadSalesList(); },
             onOpenInvoice: async (inv) => {
@@ -1041,7 +1064,7 @@ const authToken = async () => (auth.currentUser ? auth.currentUser.getIdToken() 
 
 /** Left sidebar: what the client sees online + tracking (sent, opened, accepted, deposit). */
 function quoteClientPageSection(item) {
-    const fmt = (n) => new Intl.NumberFormat(QL('fr-CA', 'en-CA'), { style: 'currency', currency: 'CAD' }).format(n || 0);
+    const fmt = (n) => new Intl.NumberFormat(QL('fr-CA', 'en-CA'), { style: 'currency', currency: item.currency === 'USD' ? 'USD' : 'CAD' }).format(n || 0);
     const track = [];
     if (item.sentAt) track.push(`<div>📨 ${QL('Envoyée le', 'Sent on')} ${fmtDate(item.sentAt)}${item.validUntil ? ` · ${QL('valide jusqu\'au', 'valid until')} ${fmtDate(item.validUntil + 'T12:00:00')}` : ''}</div>`);
     if (item.views?.count) track.push(`<div>👀 ${QL(`Ouverte ${item.views.count} fois`, `Opened ${item.views.count} times`)} · ${QL('dernière fois le', 'last on')} ${fmtDate(item.views.lastAt)}</div>`);
