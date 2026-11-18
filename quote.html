@@ -184,6 +184,12 @@
             body.dossier .item.opt .item-price { padding-left: 58px; }
             body.dossier .item-price strong { display: inline; }
             body.dossier .item-price s { display: inline; }
+            /* The price and its "You save…" tag wrap instead of pushing the page sideways */
+            .item-price { white-space: normal; }
+            body.dossier .item-price { flex-wrap: wrap; row-gap: 4px; }
+            /* More room for the text on phones: slimmer side margins */
+            body.dossier .dz { padding-left: 12px; padding-right: 12px; }
+            body.dossier .card { padding: 16px 14px; }
         }
         @media (max-width: 900px) {
             .d-inv { grid-template-columns: 1fr; }
@@ -238,7 +244,7 @@
 
         const L = (fr, en) => (lang === 'en' ? en : fr);
         const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-        const money = (n) => new Intl.NumberFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD' }).format(Number(n) || 0);
+        const money = (n) => new Intl.NumberFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { style: 'currency', currency: q && q.currency === 'USD' ? 'USD' : 'CAD' }).format(Number(n) || 0);
         const day = (iso) => iso ? new Date(String(iso).length === 10 ? iso + 'T12:00:00' : iso).toLocaleDateString(lang === 'en' ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
         const r2 = (n) => Math.round(n * 100) / 100;
 
