@@ -205,6 +205,7 @@ const INSTRUCTIONS = `You build a website demo for Solutions Quasar Inc. (Quebec
 
 Rules:
 - Use the business's REAL facts only (name, services, prices, phone, email, address, hours, story). Never invent facts, prices, phone numbers, addresses or emails: leave "" when unknown.
+- address: the full postal address as written by the business or its Google listing, always with the city, the state or province (2-letter code: CA, FL, QC, ON…) and the postal code, e.g. "13800 Main St, Suite 600, Cerritos, CA 90703". The site shows "City, State" from it: never drop the state.
 - Reviews: include ONLY real customer reviews quoted on the website, found in public sources or listed under GOOGLE REVIEWS, with the author's name as shown (first name + initial is fine). Never write or embellish a review. If none, return an empty array.
   When GOOGLE REVIEWS are given, use them first: up to 6 reviews rated 4 or 5 with a meaningful text (skip one-word reviews), the most specific ones first. Copy the text exactly in the field of its own language (quote for English, quote_fr for French; fix nothing, cut nothing except a very long review, which you may end with "…" at a sentence end), and write a faithful translation in the other field. author = the name exactly as given; role = "Google review", role_fr = "Avis Google"; rating = the given rating.
 - REFERENCE IMAGES (when attached, each introduced by its label):
@@ -343,7 +344,7 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
     const brief = [
         name && `Business name: ${name}`, city && `City: ${city}`, notes && `Notes from the Quasar team: ${notes}`,
         site && `Website content (read just now; image list = "images", "logos", "icons", "ogImage"):\n${JSON.stringify({ ...site, images: site.images.map(i => `${i.src}${i.alt ? ` | ${i.alt}` : ''}`) }).slice(0, 60000)}`,
-        google && `GOOGLE BUSINESS LISTING (real, from Google Maps): ${google.name || ''}, rated ${google.rating}/5 from ${google.count} reviews.${gReviews.length ? `\nGOOGLE REVIEWS (real, exact text):\n${JSON.stringify(gReviews)}` : ''}`,
+        google && `GOOGLE BUSINESS LISTING (real, from Google Maps): ${google.name || ''}${google.address ? `, address: ${google.address}` : ''}, rated ${google.rating}/5 from ${google.count} reviews.${gReviews.length ? `\nGOOGLE REVIEWS (real, exact text):\n${JSON.stringify(gReviews)}` : ''}`,
         photos.length && `Team photos (real photos of this business, allowed image URLs; they are attached below as PHOTO 1, 2…):\n${photos.map((x, i) => `PHOTO ${i + 1}: ${x.url}${x.note ? ` | ${x.note}` : ''}`).join('\n')}`,
         thin && `${site ? 'The website gave little text. ' : 'No website content available. '}Use web search to find the business's official website and public listings (Google Business, Facebook, directories) and use what you find.${site || photos.length ? '' : ' Image fields must be "" (no image list).'}`
     ].filter(Boolean).join('\n\n');
@@ -368,6 +369,9 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
     try { data = JSON.parse(r.output_text || '{}'); } catch (_) { throw new Error('Réponse de l\'IA illisible, réessayez.'); }
     const demo = clean(data, site, { photos: photos.map(x => x.url), google });
     if (!demo.google) delete demo.google;
+    // The state / province must be in the address (the site shows "City, ST"): the Google listing's address otherwise
+    const hasRegion = (a) => /\b[A-Z]{2}\b,?\s*(\d{5}|[A-Z]\d[A-Z])/.test(String(a || ''));
+    if (google?.address && !hasRegion(demo.address)) demo.address = String(google.address).replace(/,\s*(USA|United States|Canada)$/i, '').slice(0, 200);
     if (!demo.clinicName) demo.clinicName = name || site?.title || 'Démo';
     demo.slug = await uniqueSlug(demo.clinicName);
     return { demo, source: { url: site?.url || null, pages: site?.pages.length || 0, images: site?.images.length || 0, webSearch: thin, refs: refs.length, google: google ? { rating: google.rating, count: google.count, reviews: google.reviews.length } : null } };

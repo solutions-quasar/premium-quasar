@@ -99,7 +99,8 @@ function designsOf(raw) {
     const style1 = raw.style || (raw.theme === 'full' ? 'immersive' : 'editorial');
     const d1 = { style: style1, primaryColor: raw.primaryColor, secondaryColor: raw.secondaryColor, bgColor: raw.bgColor, btnRadius: raw.btnRadius, cardRadius: raw.cardRadius, imgRadius: raw.imgRadius, headingFont: raw.headingFont, why: raw.designWhy, why_fr: raw.designWhy_fr };
     const alt = raw.altDesign || {};
-    const d2 = { ...d1, why: '', why_fr: '', ...alt, style: alt.style || (style1 === 'immersive' ? 'editorial' : 'immersive') };
+    const other = style1 === 'immersive' ? 'editorial' : 'immersive';
+    const d2 = { ...d1, why: '', why_fr: '', ...alt, style: alt.style && alt.style !== style1 ? alt.style : other };
     if (!alt.headingFont) d2.headingFont = d1.headingFont === 'instrument' || d1.headingFont === 'newsreader' || d1.headingFont === 'serif' ? 'geist' : 'instrument';
     return [d1, d2].map(x => ({ ...x, headingFont: fontKey(x.headingFont, x.style) }));
 }
@@ -184,19 +185,47 @@ function header(d, name) {
     </div>`;
 }
 
+/**
+ * Where the business is, as people say it: "Cerritos, CA", "Port St. Lucie, FL", "Laval, QC".
+ * From a full address ("13800 Main St Suite 600 Cerritos, CA 90703, USA"): the state or province is the key part,
+ * then the city; the postal code when no city can be found ("FL 34986").
+ */
+const REGIONS = /^(A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|PR|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]|AB|BC|MB|N[BLST]|NU|ON|PE|QC|SK|YT)$/;
+function placeOf(address) {
+    const parts = String(address || '').split(',').map(x => x.trim()).filter(Boolean)
+        .filter(x => !/^(usa|us|u\.s\.a?\.?|united states( of america)?|canada|ca)$/i.test(x));
+    if (!parts.length) return '';
+    // The part holding the state / province (often with the postal code): "CA 90703", "QC H2X 1Y4", "Florida 34986"
+    let ri = -1, region = '', postal = '';
+    for (let i = parts.length - 1; i >= 0; i--) {
+        const m = /^([A-Za-z]{2}|[A-Za-zÀ-ÿ .'-]{4,})\s*(\d{5}(?:-\d{4})?|[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d)?$/.exec(parts[i]);
+        if (m && (REGIONS.test(m[1].toUpperCase()) || (m[2] && m[1].length > 3))) { ri = i; region = m[1].trim().length === 2 ? m[1].trim().toUpperCase() : m[1].trim(); postal = (m[2] || '').toUpperCase(); break; }
+        // "Cerritos CA 90703" in a single part
+        const m2 = /^(.*?)[\s]+([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?|[A-Za-z]\d[A-Za-z] ?\d[A-Za-z]\d)$/.exec(parts[i]);
+        if (m2 && REGIONS.test(m2[2].toUpperCase())) { parts.splice(i, 1, m2[1], `${m2[2]} ${m2[3]}`); ri = i + 1; region = m2[2].toUpperCase(); postal = m2[3].toUpperCase(); break; }
+    }
+    if (ri < 0) return parts.length > 1 ? parts[parts.length - 1] : '';
+    // The city is the part just before; drop a street number or "Suite 600" stuck in front of it
+    let city = ri > 0 ? parts[ri - 1] : '';
+    city = city.replace(/^.*\b(suite|ste\.?|unit|bureau|apt\.?|app\.?|#)\s*[\w-]+\s+/i, '').replace(/^\d[\w-]*\s+.*\s+(?=[A-ZÀ-Ý][a-zà-ÿ]+(\s[A-ZÀ-Ý.][\w.'-]*)*$)/, '').trim();
+    if (/^\d/.test(city) || /\b(st|street|ave|avenue|rd|road|blvd|dr|drive|rue|chemin|boul|pl|way|hwy|highway)\b\.?$/i.test(city)) city = '';
+    return city ? `${city}, ${region}` : `${region}${postal ? ` ${postal}` : ''}`;
+}
+
 function badge(d) {
-    // Real Google rating of the business (from its listing), shown only when it is a strength
+    // Always where the business is (city, state / province), then its real Google rating when it is a strength
+    const place = placeOf(d.address);
+    const out = [];
+    if (place) out.push(`<span class="badge">${icon('place')} ${esc(place)}</span>`);
     const g = d.google;
     if (g && Number(g.rating) >= 4 && Number(g.count) >= 5) {
         const txt = `<span class="stars">★★★★★</span> ${Number(g.rating).toFixed(1)} · ${esc(T.reviewsN(Number(g.count)))} Google`;
-        return /^https:\/\//.test(g.url || '') ? `<a class="badge" href="${esc(g.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${txt}</a>` : `<span class="badge">${txt}</span>`;
-    }
-    if (d._reviews) {
+        out.push(/^https:\/\//.test(g.url || '') ? `<a class="badge" href="${esc(g.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${txt}</a>` : `<span class="badge">${txt}</span>`);
+    } else if (d._reviews) {
         const avg = d.reviews.reduce((n, r) => n + (Number(r.rating) || 5), 0) / d.reviews.length;
-        return `<span class="badge"><span class="stars">★★★★★</span> ${avg.toFixed(1)} · ${esc(T.reviewsN(d.reviews.length))}</span>`;
+        out.push(`<span class="badge"><span class="stars">★★★★★</span> ${avg.toFixed(1)} · ${esc(T.reviewsN(d.reviews.length))}</span>`);
     }
-    const city = (d.address || '').split(',').slice(-2, -1)[0]?.trim() || (d.address || '').split(',')[1]?.trim() || '';
-    return city ? `<span class="badge">${icon('place')} ${esc(city)}</span>` : '';
+    return out.length > 1 ? `<div class="badges" style="display:flex;flex-wrap:wrap;gap:8px;">${out.join('')}</div>` : out.join('');
 }
 
 function hero(d, name) {

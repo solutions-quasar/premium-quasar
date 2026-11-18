@@ -131,10 +131,10 @@ async function googleReviews({ name, city, url } = {}) {
             const o = v.originalText || v.text || {};
             return { author: String(v.authorAttribution?.displayName || '').trim().slice(0, 80), rating: Math.round(Number(v.rating) || 0), text: String(o.text || '').trim().slice(0, 1200), lang: String(o.languageCode || '').slice(0, 2).toLowerCase(), when: String(v.relativePublishTimeDescription || '').slice(0, 40) };
         }).filter(v => v.author && v.text);
-        return { name: p.name, rating: Number(x.rating ?? p.rating) || 0, count: Number(x.userRatingCount ?? p.reviews) || 0, url: /^https:\/\//.test(x.googleMapsUri || '') ? x.googleMapsUri : '', reviews };
+        return { name: p.name, address: p.address || '', rating: Number(x.rating ?? p.rating) || 0, count: Number(x.userRatingCount ?? p.reviews) || 0, url: /^https:\/\//.test(x.googleMapsUri || '') ? x.googleMapsUri : '', reviews };
     } catch (e) {
         console.warn('[Presence] Place details:', e.response?.data?.error?.message || e.message);
-        return { name: p.name, rating: p.rating || 0, count: p.reviews || 0, url: '', reviews: [] };
+        return { name: p.name, address: p.address || '', rating: p.rating || 0, count: p.reviews || 0, url: '', reviews: [] };
     }
 }
 

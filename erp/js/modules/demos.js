@@ -962,7 +962,7 @@ window.openDemoModal = (existingDemo = null) => {
                             <div class="dm-f">${dmLabel('Logo')}${dmImg(d.logoUrl || '', 'id="demo-logo" class="form-input"')}</div>
                         </div>
                         ${why ? `<div class="dm-why"><b>${L('Pourquoi ce design', 'Why this design')}</b> — ${escA(why)}</div>` : ''}
-                        ${alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : ${alt.style === 'immersive' ? L('Immersif', 'Immersive') : L('Éditorial', 'Editorial')}
+                        ${alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : <b id="dm-alt-style" style="font-weight:600;">${(d.theme || (d.style === 'immersive' ? 'full' : 'split')) === 'full' ? L('Éditorial', 'Editorial') : L('Immersif', 'Immersive')}</b>
                             ${['primaryColor', 'secondaryColor', 'bgColor'].filter(k => alt[k]).map(k => `<span class="dm-dot" style="background:${escA(alt[k])}"></span>`).join('')}</div>` : ''}
                         <div class="dm-sub">${L('Couleurs', 'Colors')}</div>
                         <div class="dm-g3">
@@ -1050,6 +1050,9 @@ window.openDemoModal = (existingDemo = null) => {
     const modal = $id('demo-modal-body');
     const main = $id('dm-main');
     const isHex = (v) => /^#([0-9A-F]{3}){1,2}$/i.test(v);
+
+    // The alternative design is the other layout: its note follows the main design choice
+    $id('demo-theme')?.addEventListener('change', () => { const a = $id('dm-alt-style'); if (a) a.textContent = $id('demo-theme').value === 'full' ? L('Éditorial', 'Editorial') : L('Immersif', 'Immersive'); });
 
     // Color picker <-> hex text
     ['demo-color-primary', 'demo-color-secondary', 'demo-color-bg'].forEach(id => {
@@ -1213,6 +1216,8 @@ window.handleDemoSubmit = async (e) => {
         const demoData = {
             ...demoExtras,
             style: theme === 'full' ? 'immersive' : 'editorial',
+            // The alternative design is always the other layout (else both designs look the same)
+            ...(demoExtras.altDesign ? { altDesign: { ...demoExtras.altDesign, style: theme === 'full' ? 'editorial' : 'immersive', theme: theme === 'full' ? 'split' : 'full' } } : {}),
             slug,
             websiteUrl: document.getElementById('demo-website').value,
             industry: document.getElementById('demo-industry').value,
