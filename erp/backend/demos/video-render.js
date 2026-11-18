@@ -92,6 +92,98 @@ async function record(page, file, seconds, actions) {
     await done;
 }
 
+/**
+ * Frame-by-frame recording for scenes that scroll (their current site, the new demo site).
+ * A full-page repaint at 1920×1080 without a GPU is too slow for real time (measured: 5–12 real frames per second
+ * while scrolling, the rest duplicates → jerky video). Here the page runs on a virtual clock: for each of the 30
+ * frames of a second, time moves forward by exactly 1/30 s (timers, requestAnimationFrame, CSS animations and
+ * transitions), then the frame is captured. Slower to render, perfectly regular to watch.
+ */
+function installVirtualClock() {
+    if (window.__qv) return;
+    const base = performance.now(), dateBase = Date.now();
+    let now = 0, nextId = 1e6, rid = 1, mutated = false, lastY = scrollY;
+    const timers = new Map(), rafs = new Map(), seen = new WeakMap();
+    window.setTimeout = (fn, ms, ...a) => { const i = nextId++; timers.set(i, { fn, at: now + Math.max(0, +ms || 0), a }); return i; };
+    window.setInterval = (fn, ms, ...a) => { const every = Math.max(4, +ms || 0); const i = nextId++; timers.set(i, { fn, at: now + every, every, a }); return i; };
+    window.clearTimeout = window.clearInterval = (i) => { timers.delete(i); };
+    window.requestAnimationFrame = (fn) => { const i = rid++; rafs.set(i, fn); return i; };
+    window.cancelAnimationFrame = (i) => { rafs.delete(i); };
+    performance.now = () => base + now;
+    Date.now = () => dateBase + now;
+    // Native smooth scrolling would run on the real clock
+    document.documentElement.style.scrollBehavior = 'auto';
+    if (document.body) document.body.style.scrollBehavior = 'auto';
+    new MutationObserver(() => { mutated = true; }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+    const call = (fn, a) => { try { typeof fn === 'function' ? fn(...a) : (0, eval)(String(fn)); } catch (_) { } };
+    window.__qv = {
+        /** Moves the page to time t (ms); true when something may have changed on screen since the last frame. */
+        tick(t) {
+            now = t;
+            let ran = false;
+            for (let guard = 0; guard < 60; guard++) {
+                const due = [...timers.entries()].filter(([, x]) => x.at <= now).sort((a, b) => a[1].at - b[1].at);
+                if (!due.length) break;
+                for (const [i, x] of due) {
+                    if (!timers.has(i)) continue;
+                    if (x.every) x.at += x.every; else timers.delete(i);
+                    ran = true; call(x.fn, x.a);
+                }
+            }
+            const cbs = [...rafs.values()]; rafs.clear();
+            cbs.forEach(f => call(f, [base + now]));
+            let moving = false;
+            for (const an of document.getAnimations()) {
+                // Already finished before recording (page load effects): leave as is
+                if (!seen.has(an)) { if (an.playState === 'finished') { seen.set(an, null); continue; } seen.set(an, now - (Number(an.currentTime) || 0)); }
+                const start = seen.get(an);
+                if (start === null) continue;
+                an.pause(); an.currentTime = now - start;
+                if (an.playState !== 'finished') moving = true;
+            }
+            const scrolled = scrollY !== lastY; lastY = scrollY;
+            const dirty = ran || cbs.length > 0 || moving || scrolled || mutated;
+            mutated = false;
+            return dirty;
+        }
+    };
+}
+
+// Records `seconds` frame by frame; `actions(ms, clock)` runs on the virtual clock (clock.sleep, clock.now)
+async function recordFrames(page, file, seconds, actions) {
+    const cdp = await page.context().newCDPSession(page);
+    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
+    let ffErr = ''; ff.stderr.on('data', d => { ffErr = (ffErr + d).slice(-4000); });
+    const done = new Promise((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error('ffmpeg record: ' + ffErr.slice(-400))))));
+    await page.evaluate(installVirtualClock).catch(e => console.warn('[video] virtual clock:', e.message));
+    const clock = { t: 0, waits: [], now() { return this.t; }, sleep(ms) { return new Promise(r => this.waits.push({ at: this.t + Math.max(0, Number(ms) || 0), r })); } };
+    const act = Promise.resolve(actions ? actions(seconds * 1000, clock) : null).catch(e => console.warn('[video] scene action:', e.message));
+    await sleep(30);
+    const total = Math.round(seconds * FPS);
+    let last = null, shots = 0;
+    for (let k = 0; k < total; k++) {
+        clock.t = k * 1000 / FPS;
+        const due = clock.waits.filter(w => w.at <= clock.t);
+        if (due.length) {
+            clock.waits = clock.waits.filter(w => w.at > clock.t);
+            due.forEach(w => w.r());
+            await sleep(25);   // the scene sends its page commands for this moment
+        }
+        const dirty = await page.evaluate((t) => (window.__qv ? window.__qv.tick(t) : true), clock.t).catch(() => true);
+        // Nothing moved: the previous frame is still right (saves a capture)
+        if (dirty || !last) {
+            const r = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 88 }).catch(() => null);
+            if (r?.data) { last = Buffer.from(r.data, 'base64'); shots++; }
+        }
+        if (last && !ff.stdin.write(last)) await new Promise(r => ff.stdin.once('drain', r));
+    }
+    ff.stdin.end();
+    clock.waits.splice(0).forEach(w => w.r());
+    await Promise.race([act, sleep(500)]);
+    await done;
+    return { frames: total, shots };
+}
+
 // ---------- in-page helpers (cursor, smooth scroll, captions) ----------
 const OVERLAY_CSS = `
 #qv-cursor{position:fixed;left:0;top:0;width:26px;height:26px;z-index:2147483647;pointer-events:none;transition:transform .9s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 6px rgba(0,0,0,.35))}
@@ -234,7 +326,8 @@ function scenePlan(d, script, presence) {
         benefits: { html: benefits },
         today: presence?.website?.reachable ? {
             url: presence.website.url,
-            async act(page, ms, at) {
+            frames: true,   // scrolls: recorded frame by frame (recordFrames)
+            async act(page, ms, at, clk) {
                 await label(page, 'Your website today');
                 const facts = script.todayFacts || [];
                 await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; const c = (t) => String(t || '').replace(/[<>&]/g, ''); box.innerHTML = f.map(x => (typeof x === 'string' ? `<div><i></i>${c(x)}</div>` : `<div><i></i><span>${c(x.fact)}${x.impact ? `<small>${c(x.impact)}</small>` : ''}</span></div>`)).join(''); document.body.append(box); }, facts).catch(() => { });
@@ -242,13 +335,14 @@ function scenePlan(d, script, presence) {
                 scrollTo(page, max, ms * 0.9);
                 // Each gap appears as Katie starts saying it
                 for (let i = 0; i < facts.length; i++) {
-                    if (!(await at(`fact${i + 1}`, 200))) await sleep(ms * 0.18);
+                    if (!(await at(`fact${i + 1}`, 200))) await clk.sleep(ms * 0.18);
                     await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
                 }
             }
         } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`) },
         site: {
             url: `${demoUrl}?lang=en`,
+            frames: true,
             async act(page, ms, at) {
                 await label(page, 'Your new website');
                 // Scroll to each section as the sentence about it starts (the scroll takes ~1.1 s)
@@ -459,14 +553,19 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
                 await page.evaluate(() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('in'))).catch(() => { });
             }
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
-            await record(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms) => {
+            const rec = sc.frames ? recordFrames : record;
+            const t1 = Date.now();
+            const stats = await rec(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
                 if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
-                // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
+                // Scene clock: virtual for frame-by-frame scenes, real otherwise
                 const t0 = Date.now();
+                const clk = vclock || { now: () => Date.now() - t0, sleep };
+                // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
                 const cues = scenes[i].cues || {};
-                const at = async (cue, lead = 0) => { if (cues[cue] === undefined) return false; const wait = cues[cue] - lead - (Date.now() - t0); if (wait > 0) await sleep(wait); return true; };
-                await sc.act(page, ms, at);
+                const at = async (cue, lead = 0) => { if (cues[cue] === undefined) return false; const wait = cues[cue] - lead - clk.now(); if (wait > 0) await clk.sleep(wait); return true; };
+                await sc.act(page, ms, at, clk);
             });
+            if (stats) console.log(`[video] ${scenes[i].id}: ${stats.frames} frames, ${stats.shots} captures, ${((Date.now() - t1) / 1000).toFixed(1)} s`);
             await page.close();
             onProgress(`scene ${i + 1}/${scenes.length}`);
         }
