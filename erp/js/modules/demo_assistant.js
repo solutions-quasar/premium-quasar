@@ -11,7 +11,7 @@ const L = (fr, en) => (isEn() ? en : fr);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const CSS = `
-.da{position:fixed;right:0;bottom:0;width:min(440px,100vw);z-index:10001;display:flex;flex-direction:column;background:var(--bg-card,#121418);border-left:1px solid var(--border,#2d3139);box-shadow:-20px 0 50px rgba(0,0,0,.35)}
+.da{position:fixed;isolation:isolate;right:0;bottom:0;width:min(440px,100vw);z-index:10001;display:flex;flex-direction:column;background:var(--bg-card,#121418);border-left:1px solid var(--border,#2d3139);box-shadow:-20px 0 50px rgba(0,0,0,.35)}
 .da-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border,#2d3139)}
 .da-head .material-icons{color:var(--gold,#dfa53a)}
 .da-head strong{flex:1;font-size:.95rem}
@@ -57,6 +57,12 @@ const CSS = `
 .da-send{background:var(--gold,#dfa53a);border-color:var(--gold,#dfa53a);color:#000}
 .da-send:hover{color:#000;filter:brightness(1.08)}
 .da-btn:disabled{opacity:.4;cursor:default}
+.da-drop{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(13,15,18,.92);border:2px dashed var(--gold,#dfa53a);border-radius:4px;color:var(--text-main,#fff);font-weight:600;pointer-events:none}
+.da-drop .material-icons{font-size:44px;color:var(--gold,#dfa53a)}
+.da.dragging .da-drop{display:flex}
+.da-pick{margin-top:14px;display:flex;align-items:center;gap:10px;padding:14px;border:1.5px dashed var(--border,#2d3139);border-radius:12px;color:var(--text-muted,#94a3b8);font-size:.8rem;cursor:pointer;line-height:1.4}
+.da-pick:hover{border-color:var(--gold,#dfa53a);color:var(--text-main,#fff)}
+.da-pick .material-icons{color:var(--gold,#dfa53a);font-size:26px}
 .da-hint{font-size:.7rem;color:var(--text-muted,#94a3b8);margin-top:6px}
 @media (max-width:900px){.da{width:100vw}}
 `;
@@ -102,7 +108,7 @@ const chatOf = (key) => {
 export const isDemoAssistantOpen = (key) => !!chats.get(key)?.open;
 
 export function closeDemoAssistant() {
-    if (ui) { chatOf(ui.key).open = false; ui.el.remove(); ui = null; }
+    if (ui) { chatOf(ui.key).open = false; ui.off?.abort(); ui.el.remove(); ui = null; }
 }
 
 /**
@@ -112,7 +118,7 @@ export function closeDemoAssistant() {
  */
 export function openDemoAssistant(ctx) {
     if (!document.getElementById('da-css')) document.head.insertAdjacentHTML('beforeend', `<style id="da-css">${CSS}</style>`);
-    if (ui) ui.el.remove();
+    if (ui) { ui.off?.abort(); ui.el.remove(); }
     const chat = chatOf(ctx.key);
     chat.open = true;
     const el = document.createElement('aside');
@@ -124,18 +130,21 @@ export function openDemoAssistant(ctx) {
             <strong>${L('Assistant de la démo', 'Demo assistant')}<small>${L('Les changements vont dans le formulaire : relisez, puis enregistrez.', 'Changes go into the form: review, then save.')}</small></strong>
             <button type="button" class="da-x" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button></div>
         <div class="da-body"></div>
+        <div class="da-drop"><span class="material-icons">add_photo_alternate</span>${L('Déposez les images ici', 'Drop the images here')}</div>
         <div class="da-foot">
             <div class="da-refs"></div>
             <div class="da-row">
                 <button type="button" class="da-btn da-attach" title="${L('Ajouter des images (ou collez une capture : Ctrl+V)', 'Add images (or paste a screenshot: Ctrl+V)')}"><span class="material-icons">add_photo_alternate</span></button>
-                <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                <input type="file" accept="image/*" multiple hidden>
                 <textarea class="da-in" rows="1" placeholder="${L('Ex. : mets la photo du camion en image d\'accueil', 'E.g. use the truck photo as hero image')}"></textarea>
                 <button type="button" class="da-btn da-send" title="${L('Envoyer', 'Send')}"><span class="material-icons">arrow_upward</span></button>
             </div>
             <div class="da-hint">${L('Entrée pour envoyer · Maj+Entrée : nouvelle ligne · Collez ou glissez des captures', 'Enter to send · Shift+Enter: new line · Paste or drop screenshots')}</div>
         </div>`;
     (ctx.host || document.body).appendChild(el);
-    ui = { el, key: ctx.key, ctx };
+    // Page-wide listeners (paste and drop work wherever the cursor is), removed when the panel goes
+    const off = new AbortController();
+    ui = { el, key: ctx.key, ctx, off };
 
     const body = el.querySelector('.da-body');
     const input = el.querySelector('.da-in');
@@ -157,22 +166,27 @@ export function openDemoAssistant(ctx) {
             const undo = i === last && chat.undo && m.changes?.length;
             return `<div class="da-msg assistant">${esc(m.text)}${m.changes?.length ? `<div class="da-chg">${m.changes.map(c => `<span>${esc(c)}</span>`).join('')}${undo ? `<button type="button" class="da-undo"><span class="material-icons">undo</span>${L('Annuler', 'Undo')}</button>` : ''}</div>` : ''}</div>`;
         }).join('') : `<div class="da-empty">${L('Dites-moi quoi changer sur cette démo, en mots simples. Vous pouvez <b>coller des captures d\'écran</b> (ancien site, Facebook, dépliant, un site qui vous inspire) ou des <b>photos de l\'entreprise</b>.', 'Tell me what to change on this demo, in plain words. You can <b>paste screenshots</b> (current site, Facebook, flyer, a site you like) or <b>photos of the business</b>.')}
-            <div class="da-sugg">${SUGGESTIONS().map(s => `<button type="button">${esc(s)}</button>`).join('')}</div></div>`;
+            <div class="da-sugg">${SUGGESTIONS().map(s => `<button type="button">${esc(s)}</button>`).join('')}</div>
+            <div class="da-pick" role="button" tabindex="0"><span class="material-icons">add_photo_alternate</span><span>${L('<b>Glissez des images ici</b>, collez une capture (Ctrl+V) ou cliquez pour choisir des fichiers', '<b>Drop images here</b>, paste a screenshot (Ctrl+V) or click to pick files')}</span></div></div>`;
         if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
         body.scrollTop = body.scrollHeight;
         send.disabled = chat.busy;
     };
 
     const addFiles = async (files) => {
-        for (const f of [...files].filter(f => /^image\/(png|jpeg|webp)$/.test(f.type))) {
+        const list = [...files];
+        const imgs = list.filter(f => /^image\//.test(f.type) && !/svg/.test(f.type));
+        if (list.length && !imgs.length) window.showToast?.(L('Seules les images sont acceptées (PNG, JPG, WebP…).', 'Only images are accepted (PNG, JPG, WebP…).'), 'error');
+        for (const f of imgs) {
             if (chat.refs.length >= 6) { window.showToast?.(L('6 images au maximum par message.', 'Up to 6 images per message.'), 'error'); break; }
             try {
                 const data = await shrinkImage(f);
                 if (data.length > 3_900_000) { window.showToast?.(L('Image trop lourde, ignorée.', 'Image too large, skipped.'), 'error'); continue; }
                 chat.refs.push({ data, kind: f.type === 'image/png' ? 'brand' : 'photo' });
-            } catch (e) { window.showToast?.(e.message, 'error'); }
+            } catch (e) { window.showToast?.(`${e.message} ${L('(format non lu par le navigateur, ex. HEIC : convertissez en JPG)', '(format the browser cannot read, e.g. HEIC: convert to JPG)')}`, 'error'); }
         }
         renderRefs();
+        if (imgs.length) input.focus({ preventScroll: true });
     };
 
     const submit = async (text) => {
@@ -217,14 +231,34 @@ export function openDemoAssistant(ctx) {
     fileIn.addEventListener('change', () => { addFiles(fileIn.files); fileIn.value = ''; });
     refsBox.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { chat.refs.splice(+b.dataset.rm, 1); renderRefs(); } });
     refsBox.addEventListener('change', (e) => { const s = e.target.closest('[data-kind]'); if (s) chat.refs[+s.dataset.kind].kind = s.value; });
-    el.addEventListener('paste', (e) => {
-        const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+    // Paste an image anywhere in the editor (a screenshot, "Copy image" from a site…)
+    document.addEventListener('paste', (e) => {
+        if (!document.body.contains(el)) return off.abort();
+        const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file' && /^image\//.test(i.type)).map(i => i.getAsFile()).filter(Boolean);
         if (files.length) { e.preventDefault(); addFiles(files); }
-    });
-    ['dragenter', 'dragover'].forEach(t => el.addEventListener(t, (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); foot.classList.add('over'); } }));
-    ['dragleave', 'drop'].forEach(t => el.addEventListener(t, (e) => { if (t === 'drop' || !el.contains(e.relatedTarget)) foot.classList.remove('over'); }));
-    el.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
+    }, { signal: off.signal });
+    // Drag files from the computer or an image from another tab, drop anywhere on the editor
+    const dragged = (e) => { const t = [...(e.dataTransfer?.types || [])]; return t.includes('Files') || t.includes('text/uri-list'); };
+    let depth = 0;
+    document.addEventListener('dragenter', (e) => { if (!dragged(e)) return; depth++; el.classList.add('dragging'); }, { signal: off.signal });
+    document.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) el.classList.remove('dragging'); }, { signal: off.signal });
+    document.addEventListener('dragover', (e) => { if (!dragged(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('dragging'); }, { signal: off.signal });
+    document.addEventListener('drop', (e) => {
+        depth = 0; el.classList.remove('dragging');
+        if (!document.body.contains(el)) return off.abort();
+        if (!dragged(e)) return;
+        e.preventDefault();   // never let the browser open the file instead of the ERP
+        const files = [...(e.dataTransfer.files || [])];
+        if (files.length) return addFiles(files);
+        // An image dragged from another site gives only its address: the AI can use a public https image URL
+        const url = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain') || '').split('\n').find(u => /^https:\/\//.test(u.trim()));
+        if (url) {
+            input.value = `${input.value ? `${input.value.trim()} ` : ''}${url.trim()}`; chat.draft = input.value; grow(); input.focus();
+            window.showToast?.(L('Image d’un autre site : son adresse est ajoutée au message.', 'Image from another site: its address was added to the message.'), 'info');
+        }
+    }, { signal: off.signal });
     body.addEventListener('click', (e) => {
+        if (e.target.closest('.da-pick')) return fileIn.click();
         const s = e.target.closest('.da-sugg button');
         if (s) return submit(s.textContent);
         if (e.target.closest('.da-undo') && chat.undo) {
