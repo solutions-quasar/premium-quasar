@@ -24,8 +24,10 @@
         .eye::before { content: ''; width: 26px; height: 2px; background: var(--gold); }
         h1 { font-size: clamp(1.7rem, 4.4vw, 3rem); line-height: 1.06; letter-spacing: -.04em; font-weight: 650; margin: 14px 0 0; max-width: 860px; }
         .lead { color: #c9cdd4; font-size: 1.05rem; line-height: 1.6; max-width: 760px; margin: 14px 0 26px; }
-        .player { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid rgba(223,165,58,.35); background: #000; box-shadow: 0 40px 100px -40px rgba(0,0,0,.9); aspect-ratio: 16 / 9; }
-        .player video { width: 100%; height: 100%; display: block; background: #000; }
+        #app { display: flex; flex-direction: column; }
+        .player { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid rgba(223,165,58,.35); background: #000; box-shadow: 0 40px 100px -40px rgba(0,0,0,.9); aspect-ratio: var(--ar, 16 / 9); margin: 0 auto; width: 100%; max-width: calc(78svh * var(--arn, 1.7778)); }
+        .player video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+        .sticky { display: none; }
         .player video::cue { background: rgba(8,9,11,.82); color: #fff; font-family: 'Geist', system-ui, sans-serif; font-size: 1.05rem; line-height: 1.35; }
         .cta { margin-top: 22px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 22px 24px; border-radius: 20px; background: radial-gradient(70% 120% at 100% 0%, rgba(223,165,58,.18), transparent 60%), var(--card); border: 1px solid rgba(223,165,58,.3); }
         .cta b { font-size: 1.25rem; letter-spacing: -.02em; display: block; }
@@ -40,6 +42,23 @@
         .msg { text-align: center; padding: 80px 20px; color: var(--dim); }
         footer { text-align: center; color: #6b7280; font-size: .75rem; padding: 0 20px 30px; }
         @media (max-width: 760px) { .cta { grid-template-columns: 1fr; } .acts .btn { flex: 1; } .player { border-radius: 14px; } }
+        /* Phones: the video first, nearly edge to edge; the booking button always at hand */
+        @media (max-width: 600px) {
+            header { padding: 12px 14px; }
+            .brand { font-size: .98rem; } .brand i { width: 26px; height: 26px; }
+            main { padding: 4px 6px calc(96px + env(safe-area-inset-bottom)); }
+            .eye { order: 0; padding: 0 8px; font-size: .68rem; }
+            .player { order: 1; margin-top: 12px; border-radius: 12px; box-shadow: 0 24px 60px -30px rgba(0,0,0,.9); max-width: calc(72svh * var(--arn, 1.7778)); }
+            .player video::cue { font-size: .82rem; }
+            h1 { order: 2; font-size: 1.42rem; margin-top: 18px; padding: 0 8px; }
+            .lead { order: 3; font-size: .95rem; margin: 10px 0 18px; padding: 0 8px; }
+            .cta { order: 4; padding: 18px 16px; border-radius: 16px; margin: 0 2px; }
+            .cta b { font-size: 1.1rem; }
+            .acts { flex-direction: column; } .acts .btn { width: 100%; }
+            .sticky { transition: opacity .25s; display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(8,9,11,0), rgba(8,9,11,.92) 30%); }
+            .sticky .btn { flex: 1; padding: 15px 18px; font-size: 1rem; }
+            footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+        }
     </style>
 </head>
 <body>
@@ -50,7 +69,8 @@
     <main id="app"><div class="msg">…</div></main>
     <footer>Solutions Quasar Inc. · <a href="/privacy.html" style="color:#6b7280">Privacy / Confidentialité</a></footer>
     <script type="module">
-        import { db } from '../erp/js/firebase-config.js';
+        // Absolute path: this page is served at /d/<slug>/video, where "../erp/…" would point to /d/erp/… (an HTML page)
+        import { db } from '/erp/js/firebase-config.js';
         import { collection, query, where, limit, getDocs, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
         const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port === '8765' ? 'http://localhost:5000' : '';
         const qs = new URLSearchParams(location.search);
@@ -91,9 +111,17 @@
                         <p>${L('Pick the time that suits you: we walk you through it and shape it to the way you work.', 'Choisissez le moment qui vous convient : on vous la présente et on l\'adapte à votre façon de travailler.')}</p>
                         <div class="perks"><span>${L('Free', 'Gratuit')}</span><span>${L('No commitment', 'Sans engagement')}</span><span>${L('100% custom', '100 % sur mesure')}</span></div></div>
                     <div class="acts"><a class="btn gold" href="${book}">${CAL}${L('Book my call', 'Réserver mon appel')}</a><a class="btn ghost" href="${site}" target="_blank" rel="noopener">${EYE}${L('Explore the demo', 'Explorer la démo')}</a></div>
-                </div>`;
+                </div>
+                <div class="sticky"><a class="btn gold" href="${book}">${CAL}${L('Book my free call', 'Réserver mon appel gratuit')}</a></div>`;
             const vid = app.querySelector('video');
             if (t) vid.currentTime = t;
+            const shape = () => { if (vid.videoWidth && vid.videoHeight) { const p = vid.closest('.player'); p.style.setProperty('--ar', `${vid.videoWidth} / ${vid.videoHeight}`); p.style.setProperty('--arn', String(vid.videoWidth / vid.videoHeight)); } };
+            vid.addEventListener('loadedmetadata', shape); shape();
+            // Phones: the fixed booking button steps aside while the booking card itself is on screen
+            const sticky = app.querySelector('.sticky'), card = app.querySelector('.cta');
+            const stickyFit = () => { if (!sticky || !card) return; const r = card.getBoundingClientRect(); const shown = r.top < innerHeight - 90 && r.bottom > 0; sticky.style.opacity = shown ? '0' : '1'; sticky.style.pointerEvents = shown ? 'none' : ''; };
+            if (!window.__stickyOn) { window.__stickyOn = true; addEventListener('scroll', () => window.__stickyFit?.(), { passive: true }); addEventListener('resize', () => window.__stickyFit?.()); }
+            window.__stickyFit = stickyFit; stickyFit();
             vid.addEventListener('play', () => {
                 if (counted || navigator.webdriver) return;
                 counted = true;
