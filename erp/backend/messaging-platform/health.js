@@ -1,5 +1,5 @@
 /**
- * Daily health check of client channels (Messenger, Instagram, WhatsApp, Gmail).
+ * Daily health check of client channels (Messenger, Instagram, WhatsApp, Gmail; SMS: Twilio inbound address).
  * A channel whose access stopped working (expired token, access removed by the client, password change…)
  * is flagged (lastError) and the client + the team are told once; when it works again, they are told too.
  * Network hiccups and provider outages are ignored: only clear "access refused" answers count.
@@ -44,7 +44,14 @@ async function checkAllChannels() {
     const summary = { checked: 0, broken: 0, restored: 0 };
     for (const doc of snap.docs) {
         const ch = { id: doc.id, ...doc.data() };
-        if (ch.active === false || !ch.projectId || ch.type === 'sms') continue;
+        if (ch.active === false || !ch.projectId) continue;
+        if (ch.type === 'sms') {
+            // The Twilio number must send to this channel: fixed silently when it drifted (recreated channel…)
+            const w = await providers.syncSmsWebhook(ch, { base: process.env.MP_PUBLIC_BASE_URL || 'https://quasar-erp-b26d5.web.app', fix: true });
+            if (w.status === 'fixed') summary.smsFixed = (summary.smsFixed || 0) + 1;
+            if (w.status === 'not_found' || w.status === 'error') console.warn(`[MP health] ${ch.id}: ${w.message}`);
+            continue;
+        }
         summary.checked++;
         const wasBroken = !!ch.health?.broken;
         const label = ch.label || ch.externalId;

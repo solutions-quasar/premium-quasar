@@ -371,7 +371,10 @@ function createRouter({ verifyToken }) {
     router.get('/projects/:projectId/channels', staff, async (req, res) => {
         try {
             const channels = await core.listChannels(req.params.projectId);
-            res.json({ success: true, channels: channels.map(c => core.publicChannel(c, { withWebhookKey: true })) });
+            // SMS: does Twilio send this number's messages to this channel? (check only, never slower than 5 s)
+            const smsCheck = (c) => Promise.race([require('./providers').syncSmsWebhook(c), new Promise(r => setTimeout(() => r({ status: 'error', message: 'Twilio ne répond pas.' }), 5000))]);
+            const webhook = await Promise.all(channels.map(c => (c.type === 'sms' && c.active !== false ? smsCheck(c) : null)));
+            res.json({ success: true, channels: channels.map((c, i) => ({ ...core.publicChannel(c, { withWebhookKey: true }), ...(webhook[i] ? { webhook: webhook[i] } : {}) })) });
         } catch (e) {
             res.status(500).json({ success: false, error: e.message });
         }
@@ -380,7 +383,9 @@ function createRouter({ verifyToken }) {
     router.post('/projects/:projectId/channels', staff, async (req, res) => {
         try {
             const ch = await core.saveChannel(req.params.projectId, req.body || {});
-            res.json({ success: true, channel: core.publicChannel(ch, { withWebhookKey: true }) });
+            // SMS: point the Twilio number to this channel right away (a recreated channel has a new address)
+            const webhook = ch.type === 'sms' ? await require('./providers').syncSmsWebhook(ch, { base: process.env.MP_PUBLIC_BASE_URL || DEFAULT_BASE_URL, fix: true }) : null;
+            res.json({ success: true, channel: { ...core.publicChannel(ch, { withWebhookKey: true }), ...(webhook ? { webhook } : {}) } });
         } catch (e) {
             res.status(400).json({ success: false, error: e.message });
         }
@@ -402,7 +407,12 @@ function createRouter({ verifyToken }) {
         try {
             const ch = await core.getChannelById(req.params.channelId);
             if (!ch || ch.projectId !== req.params.projectId) return res.status(404).json({ success: false, error: 'Canal introuvable.' });
-            if (ch.type === 'sms') return res.json({ success: true, info: 'Canal SMS : envoyez un SMS au numéro pour tester.' });
+            if (ch.type === 'sms') {
+                const w = await require('./providers').syncSmsWebhook(ch, { base: process.env.MP_PUBLIC_BASE_URL || DEFAULT_BASE_URL, fix: true });
+                if (w.status === 'ok') return res.json({ success: true, info: 'Twilio est bien relié à ce canal. Envoyez un SMS au numéro pour tester.' });
+                if (w.status === 'fixed') return res.json({ success: true, info: 'Adresse corrigée dans Twilio : les SMS arrivent maintenant ici. Envoyez un SMS pour tester.' });
+                return res.status(400).json({ success: false, error: w.message || 'Vérification Twilio impossible.' });
+            }
             if (ch.type === 'email') {
                 // "Test" on a Gmail channel = sync now
                 const { imported } = await core.syncEmailChannel(ch);

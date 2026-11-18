@@ -124,6 +124,29 @@ async function sendSms({ channel, to, text }) {
     return msg.sid;
 }
 
+/**
+ * Inbound address of an SMS channel's number in Twilio. Twilio must POST to /api/mp/sms/twilio/<webhookKey> of THIS
+ * channel: a channel deleted and created again gets a new key, and the number kept the old one (every SMS lost, 404).
+ * fix = true → points the number to the right address when it doesn't (the number must be in the account we can reach).
+ * → { status: 'ok' | 'fixed' | 'mismatch' | 'not_found' | 'error', message? }
+ */
+async function syncSmsWebhook(channel, { base, fix = false } = {}) {
+    if (channel.type !== 'sms' || !channel.webhookKey) return { status: 'error', message: 'Canal SMS sans clé de webhook.' };
+    const path = `/api/mp/sms/twilio/${channel.webhookKey}`;
+    try {
+        const client = twilioClientFor(channel);
+        const [num] = await client.incomingPhoneNumbers.list({ phoneNumber: channel.externalId, limit: 1 });
+        if (!num) return { status: 'not_found', message: 'Numéro absent de ce compte Twilio : réglez l\'adresse à la main dans Twilio.' };
+        if (String(num.smsUrl || '').endsWith(path) && String(num.smsMethod || 'POST').toUpperCase() === 'POST') return { status: 'ok' };
+        if (!fix) return { status: 'mismatch', message: 'Twilio envoie les SMS de ce numéro à une autre adresse : ils n\'arrivent pas ici.' };
+        await client.incomingPhoneNumbers(num.sid).update({ smsUrl: `${base}${path}`, smsMethod: 'POST' });
+        console.log(`[MP SMS] Twilio inbound address set for ${channel.id}`);
+        return { status: 'fixed' };
+    } catch (e) {
+        return { status: 'error', message: e.message };
+    }
+}
+
 /** Display name of a Messenger / Instagram user (best effort). */
 async function getMetaProfile({ token, userId, type }) {
     if (!token) return null;
@@ -190,6 +213,6 @@ async function sendTypingIndicator({ channel, contactId, messageId }) {
 
 module.exports = {
     sendTypingIndicator,
-    sendMetaDM, sendWhatsApp, sendSms, getMetaProfile, inspectMetaToken,
+    sendMetaDM, sendWhatsApp, sendSms, syncSmsWebhook, getMetaProfile, inspectMetaToken,
     sendWhatsAppTemplate, listWhatsAppTemplates, createWhatsAppTemplate
 };

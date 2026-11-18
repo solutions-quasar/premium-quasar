@@ -1347,8 +1347,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const cards = state.channels.map(c => {
             const ch = CHANNELS[c.type];
             const agent = agentName(c.agentId);
-            const credOk = c.type === 'sms' ? true : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken);
-            const credLabel = c.type === 'sms' ? (c.hasTwilioCredentials ? L('Twilio du client', 'Client\'s Twilio') : 'Twilio Quasar')
+            // SMS: is the Twilio number sending its messages to this channel? (checked by the server on each load)
+            const wh = c.type === 'sms' ? c.webhook?.status : null;
+            const credOk = c.type === 'sms' ? (!wh || wh === 'ok' || wh === 'fixed') : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken);
+            const credLabel = c.type === 'sms' ? `${c.hasTwilioCredentials ? L('Twilio du client', 'Client\'s Twilio') : 'Twilio Quasar'}${wh === 'ok' || wh === 'fixed' ? ` · ${L('relié', 'linked')}` : wh === 'mismatch' ? ` · ${L('mauvaise adresse', 'wrong address')}` : wh === 'not_found' ? ` · ${L('numéro introuvable', 'number not found')}` : wh === 'error' ? ` · ${L('à vérifier', 'check needed')}` : ''}`
                 : c.type === 'email' ? (!c.hasToken ? L('À reconnecter', 'Reconnect needed') : (c.lastError ? L('Erreur de synchro', 'Sync error') : L('Gmail connecté', 'Gmail connected')))
                 : (c.hasToken ? L('Jeton enregistré', 'Token saved') : L('Jeton manquant', 'Token missing'));
             const smsUrl = c.type === 'sms' ? smsWebhookUrl(c) : '';
@@ -1363,7 +1365,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                             </div>
                         </div>
                         <div class="mp-col-opt"><span class="mp-chip ${agent ? 'ok' : 'warn'}"><span class="material-icons">smart_toy</span>${agent ? esc(agent) : L('Aucun agent', 'No agent')}</span></div>
-                        <div class="mp-col-opt"><span class="mp-chip ${credOk ? 'ok' : 'warn'}"><span class="material-icons">${credOk ? 'key' : 'key_off'}</span>${credLabel}</span></div>
+                        <div class="mp-col-opt"><span class="mp-chip ${credOk ? 'ok' : 'warn'}" ${c.webhook?.message ? `title="${esc(c.webhook.message)}"` : ''}><span class="material-icons">${credOk ? 'key' : 'key_off'}</span>${credLabel}</span></div>
                         <div class="mp-col-opt"><span class="mp-chip ${c.active ? 'ok' : 'off'}">${c.active ? L('Actif', 'Active') : L('En pause', 'Paused')}</span></div>
                         <label class="mp-col-opt" style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;" title="${L('L\'agent répond automatiquement aux messages de ce canal', 'The agent automatically replies to messages on this channel')}">
                             <span class="mp-switch"><input type="checkbox" class="mp-quick-ai" ${c.aiEnabled ? 'checked' : ''} ${agent ? '' : 'disabled'}><span></span></span>
@@ -1375,7 +1377,8 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                             ${agent ? `<button class="mp-iconbtn mp-prompt" title="${L('Voir le prompt final de l\'agent sur ce canal', 'View the agent\'s final prompt on this channel')}"><span class="material-icons">visibility</span></button>` : ''}
                             <button class="mp-iconbtn mp-sim" title="${L('Simuler un message entrant', 'Simulate an incoming message')}"><span class="material-icons">play_arrow</span></button>
                             ${c.type === 'email' ? `<button class="mp-iconbtn mp-test" title="${L('Synchroniser Gmail maintenant', 'Sync Gmail now')}"><span class="material-icons">sync</span></button>`
-                                : c.type !== 'sms' ? `<button class="mp-iconbtn mp-test" title="${L('Vérifier le jeton', 'Check the token')}"><span class="material-icons">verified</span></button>` : ''}
+                                : c.type === 'sms' ? `<button class="mp-iconbtn mp-test" title="${L('Vérifier le lien avec Twilio (et le réparer au besoin)', 'Check the Twilio link (and repair it if needed)')}"><span class="material-icons">verified</span></button>`
+                                : `<button class="mp-iconbtn mp-test" title="${L('Vérifier le jeton', 'Check the token')}"><span class="material-icons">verified</span></button>`}
                             <button class="mp-iconbtn mp-edit" title="${L('Modifier', 'Edit')}"><span class="material-icons">edit</span></button>
                             <button class="mp-iconbtn danger mp-del" title="${L('Supprimer', 'Delete')}"><span class="material-icons">delete_outline</span></button>
                         </div>
@@ -1444,10 +1447,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 try {
                     const r = await api(`/channels/${encodeURIComponent(c.id)}/test`, { method: 'POST' });
                     toast(r.account ? `${L('Jeton valide', 'Valid token')} · ${r.account.name || ''}` : (r.info || 'OK'), 'success');
-                    if (c.type === 'email') renderChannels();
+                    if (c.type === 'email' || c.type === 'sms') renderChannels();
                 } catch (err) {
-                    toast(`${c.type === 'email' ? L('Synchronisation impossible', 'Sync failed') : L('Jeton invalide', 'Invalid token')} : ${err.message}`, 'error');
-                    if (c.type === 'email') renderChannels();
+                    toast(`${c.type === 'email' ? L('Synchronisation impossible', 'Sync failed') : c.type === 'sms' ? 'Twilio' : L('Jeton invalide', 'Invalid token')} : ${err.message}`, 'error');
+                    if (c.type === 'email' || c.type === 'sms') renderChannels();
                 }
                 finally { btn.disabled = false; }
             });
@@ -1558,8 +1561,14 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <div style="font-size:1.1rem; font-weight:700;">${ch.label} ${ed ? L('mis à jour', 'updated') : L('connecté', 'connected')}</div>
                     <div class="mp-muted" style="font-size:.85rem; margin-top:4px;">${esc(c.label || c.externalId)}</div>
                 </div>
-                ${url ? `
+                ${url && ['ok', 'fixed'].includes(c.webhook?.status) ? `
+                <div class="mp-panel" style="margin-top:14px; display:flex; gap:10px; align-items:flex-start;">
+                    <span class="material-icons" style="color:#3ecf8e;">link</span>
+                    <div><div style="font-weight:700; margin-bottom:4px;">${L('Numéro relié automatiquement dans Twilio', 'Number linked automatically in Twilio')}</div>
+                    <div class="mp-muted" style="font-size:.8rem;">${L('Les SMS reçus au', 'Texts received at')} ${esc(c.externalId)} ${L('arrivent dans cette boîte de réception. Rien à faire dans Twilio.', 'land in this inbox. Nothing to do in Twilio.')}</div></div>
+                </div>` : url ? `
                 <div class="mp-panel" style="margin-top:14px;">
+                    ${c.webhook?.message ? `<div style="color:#f5a524; font-size:.8rem; margin-bottom:8px;">${esc(c.webhook.message)}</div>` : ''}
                     <div style="font-weight:700; margin-bottom:4px;">${L('Dernière étape : brancher le numéro dans Twilio', 'Last step: connect the number in Twilio')}</div>
                     <div class="mp-muted" style="font-size:.8rem; margin-bottom:10px;">Twilio › Phone Numbers › ${esc(c.externalId)} › Messaging › "A message comes in" › Webhook, ${L('méthode HTTP POST', 'HTTP POST method')}.</div>
                     <div class="mp-copy"><code>${esc(url)}</code><button class="mp-iconbtn mp-copy-btn" data-copy="${esc(url)}" title="${L('Copier', 'Copy')}"><span class="material-icons">content_copy</span></button></div>
