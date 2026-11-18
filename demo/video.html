@@ -103,6 +103,8 @@
             document.title = `${L('Your demo video', 'Votre vidéo de démo')} · ${name} | Solutions Quasar`;
             const playing = app.querySelector('video');
             const t = playing ? playing.currentTime : 0;
+            // 30 % by default; the viewer's own setting is kept when the language changes
+            const vol = playing ? playing.volume : 0.3;
             app.innerHTML = `
                 <div class="eye">${L('Prepared for', 'Préparé pour')} ${esc(name)}</div>
                 <h1>${L('Your new website and business software, in a few minutes.', 'Votre nouveau site et votre logiciel de gestion, en quelques minutes.')}</h1>
@@ -117,6 +119,7 @@
                 <div class="sticky"><a class="btn gold" href="${book}">${CAL}${L('Book my free call', 'Réserver mon appel gratuit')}</a></div>`;
             const vid = app.querySelector('video');
             if (t) vid.currentTime = t;
+            vid.volume = vol;
             const shape = () => { if (vid.videoWidth && vid.videoHeight) { const p = vid.closest('.player'); p.style.setProperty('--ar', `${vid.videoWidth} / ${vid.videoHeight}`); p.style.setProperty('--arn', String(vid.videoWidth / vid.videoHeight)); } };
             vid.addEventListener('loadedmetadata', shape); shape();
             // Phones: the fixed booking button steps aside while the booking card itself is on screen
