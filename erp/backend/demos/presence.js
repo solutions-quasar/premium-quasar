@@ -29,26 +29,30 @@ async function findLead(host) {
     return null;
 }
 
-async function places(d, key) {
-    if (!key || !d.clinicName) return null;
+async function places(d, key, { fields = '', timeout = 10000, byName = false } = {}) {
+    if (!key || !(d.clinicName || d.websiteUrl)) return null;
     const host = hostOf(d.websiteUrl || '');
     const find = async (textQuery) => {
         const r = await axios.post('https://places.googleapis.com/v1/places:searchText', { textQuery, maxResultCount: 3 }, {
-            headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.formattedAddress', Referer: 'https://solutionsquasar.ca/' },
-            timeout: 10000
+            headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': `places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.formattedAddress${fields}`, Referer: 'https://solutionsquasar.ca/' },
+            timeout
         });
         const list = r.data?.places || [];
         // Prefer the listing that links to the business's own website
-        return list.find(p => host && hostOf(p.websiteUri || '') === host) || (list.length === 1 ? list[0] : null);
+        const norm = (x) => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        return list.find(p => host && hostOf(p.websiteUri || '') === host) || (list.length === 1 ? list[0] : null)
+            // Optional: without a website to compare, the first listing carrying exactly the business name
+            || (byName && !host && d.clinicName ? list.find(p => norm(p.displayName?.text) === norm(d.clinicName)) || null : null);
     };
     try {
+        const name = String(d.clinicName || '').trim();
         const city = String(d.address || '').split(',').slice(-2).join(',').trim();
         // Long marketing names often miss: also try the first words of the name and the domain name
-        const short = d.clinicName.split(/\s+/).slice(0, 4).join(' ');
-        const queries = [d.address && `${d.clinicName} ${d.address}`, city && `${d.clinicName} ${city}`, d.clinicName, short !== d.clinicName && short, host && host.split('.')[0]].filter(Boolean);
+        const short = name.split(/\s+/).slice(0, 4).join(' ');
+        const queries = [...new Set([name && d.address && `${name} ${d.address}`, name && city && `${name} ${city}`, name, short !== name && short, host && host.split('.')[0]].filter(Boolean))];
         let p = null;
         for (const q of queries) { p = await find(q); if (p) break; }
-        return p ? { name: p.displayName?.text || '', rating: p.rating || 0, reviews: p.userRatingCount || 0, hasWebsite: !!p.websiteUri, address: p.formattedAddress || '' } : null;
+        return p ? { id: p.id || '', name: p.displayName?.text || '', rating: p.rating || 0, reviews: p.userRatingCount || 0, hasWebsite: !!p.websiteUri, address: p.formattedAddress || '' } : null;
     } catch (e) { console.warn('[Presence] Places:', e.response?.data?.error?.message || e.message); return null; }
 }
 
@@ -107,4 +111,31 @@ async function getPresence(demoId, { refresh = false } = {}) {
     return presence;
 }
 
-module.exports = { getPresence, _hostOf: hostOf };
+/**
+ * Google listing of a business being turned into a demo: rating, review count, Maps link and up to 5 real reviews
+ * (Places API, written by Google users). Two calls: a cheap search to find the listing, then its details with reviews.
+ * Returns null when no listing clearly matches (same website domain, or a single result).
+ */
+async function googleReviews({ name, city, url } = {}) {
+    const key = await googleKey();
+    if (!key) return null;
+    const p = await places({ clinicName: name, address: city, websiteUrl: url }, key, { timeout: 5000, byName: true });
+    if (!p?.id) return null;
+    try {
+        const r = await axios.get(`https://places.googleapis.com/v1/places/${encodeURIComponent(p.id)}`, {
+            headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'rating,userRatingCount,googleMapsUri,reviews', Referer: 'https://solutionsquasar.ca/' },
+            timeout: 6000
+        });
+        const x = r.data || {};
+        const reviews = (x.reviews || []).map(v => {
+            const o = v.originalText || v.text || {};
+            return { author: String(v.authorAttribution?.displayName || '').trim().slice(0, 80), rating: Math.round(Number(v.rating) || 0), text: String(o.text || '').trim().slice(0, 1200), lang: String(o.languageCode || '').slice(0, 2).toLowerCase(), when: String(v.relativePublishTimeDescription || '').slice(0, 40) };
+        }).filter(v => v.author && v.text);
+        return { name: p.name, rating: Number(x.rating ?? p.rating) || 0, count: Number(x.userRatingCount ?? p.reviews) || 0, url: /^https:\/\//.test(x.googleMapsUri || '') ? x.googleMapsUri : '', reviews };
+    } catch (e) {
+        console.warn('[Presence] Place details:', e.response?.data?.error?.message || e.message);
+        return { name: p.name, rating: p.rating || 0, count: p.reviews || 0, url: '', reviews: [] };
+    }
+}
+
+module.exports = { getPresence, googleReviews, _hostOf: hostOf };

@@ -277,7 +277,7 @@ function openGenerateDialog() {
     ov.className = 'crm-modal-overlay';
     ov.style.cssText = 'z-index:9999; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
     ov.innerHTML = `
-        <form class="card" style="width:min(560px,100%); padding:28px; display:flex; flex-direction:column; gap:14px; background:var(--bg-card);">
+        <form class="card" style="width:min(560px,100%); padding:28px; display:flex; flex-direction:column; gap:14px; background:var(--bg-card); max-height:calc(100vh - 32px); overflow-y:auto;">
             <div style="display:flex; align-items:center; gap:10px;">
                 <span class="material-icons" style="color:var(--gold);">auto_awesome</span>
                 <h3 style="margin:0; font-size:1.15rem;">${L('Générer une démo avec l\'IA', 'Generate a demo with AI')}</h3>
@@ -292,6 +292,15 @@ function openGenerateDialog() {
             </div>
             <label class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Consignes (optionnel)', 'Instructions (optional)')}</span>
                 <textarea name="notes" class="form-input" rows="2" placeholder="${L('Ex. : mettre l\'accent sur la prise de rendez-vous en ligne', 'E.g. focus on online booking')}"></textarea></label>
+            <div class="form-group" style="margin:0;"><span class="form-label text-xs uppercase text-muted">${L('Images de référence (optionnel, 8 max)', 'Reference images (optional, up to 8)')}</span>
+                <label class="gen-drop" tabindex="0">
+                    <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                    <span class="material-icons">add_photo_alternate</span>
+                    <span>${L('Glissez des images ici, cliquez, ou collez une capture (Ctrl+V)', 'Drop images here, click, or paste a screenshot (Ctrl+V)')}</span>
+                </label>
+                <div class="gen-refs"></div>
+                <div class="text-xs text-muted" style="margin-top:6px; line-height:1.45;">${L('<b>Photo à utiliser</b> : vraie photo de l\'entreprise, peut apparaître sur le site. <b>Marque du client</b> : logo, ancien site, Facebook, dépliant (l\'IA y lit les faits et les couleurs). <b>Inspiration</b> : un site que vous aimez (l\'IA reprend seulement le style).', '<b>Photo to use</b>: real photo of the business, may appear on the site. <b>Client brand</b>: logo, current site, Facebook, flyer (the AI reads facts and colors). <b>Inspiration</b>: a site you like (the AI only takes the style).')}</div>
+            </div>
             <div class="gen-status text-sm" style="min-height:1.2em; color:var(--text-muted);"></div>
             <div style="display:flex; justify-content:flex-end; gap:10px;">
                 <button type="button" class="btn btn-secondary" data-x>${L('Annuler', 'Cancel')}</button>
@@ -304,9 +313,76 @@ function openGenerateDialog() {
     ov.querySelector('[data-x]').onclick = close;
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
     form.url.focus();
+
+    // Reference images: resized in the browser (WebP), sent with the request
+    if (!document.getElementById('gen-refs-css')) document.head.insertAdjacentHTML('beforeend', `<style id="gen-refs-css">
+        .gen-drop{display:flex;align-items:center;justify-content:center;gap:10px;padding:14px;border:1.5px dashed var(--border-color,rgba(255,255,255,.18));border-radius:12px;color:var(--text-muted);font-size:.85rem;cursor:pointer;text-align:center;transition:border-color .15s,background .15s}
+        .gen-drop:hover,.gen-drop.over{border-color:var(--gold);background:rgba(223,165,58,.06);color:var(--text-main,#fff)}
+        .gen-drop .material-icons{color:var(--gold)}
+        .gen-refs{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:8px}
+        .gen-refs:empty{display:none}
+        .gen-ref{position:relative;border-radius:10px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--border-color,rgba(255,255,255,.1))}
+        .gen-ref img{display:block;width:100%;height:74px;object-fit:cover}
+        .gen-ref select{width:100%;border:0;border-top:1px solid var(--border-color,rgba(255,255,255,.1));background:transparent;color:inherit;font-size:.72rem;padding:5px 4px}
+        .gen-ref select option{color:#111}
+        .gen-ref button{position:absolute;top:4px;right:4px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+        .gen-ref button .material-icons{font-size:14px}
+    </style>`);
+    const refs = [];
+    const drop = ov.querySelector('.gen-drop');
+    const fileInput = drop.querySelector('input');
+    const list = ov.querySelector('.gen-refs');
+    const KINDS = [['photo', L('Photo à utiliser', 'Photo to use')], ['brand', L('Marque du client', 'Client brand')], ['inspiration', L('Inspiration', 'Inspiration')]];
+    const renderRefs = () => {
+        list.innerHTML = refs.map((r, i) => `<div class="gen-ref"><img src="${r.data}" alt=""><button type="button" data-rm="${i}" title="${L('Retirer', 'Remove')}"><span class="material-icons">close</span></button>
+            <select data-kind="${i}">${KINDS.map(([k, l]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('');
+        drop.style.display = refs.length >= 8 ? 'none' : '';
+    };
+    list.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { refs.splice(+b.dataset.rm, 1); renderRefs(); } });
+    list.addEventListener('change', (e) => { const s = e.target.closest('[data-kind]'); if (s) refs[+s.dataset.kind].kind = s.value; });
+    const shrink = (file) => new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const im = new Image();
+        im.onload = () => {
+            // Screenshots keep more pixels (text must stay readable), photos 1600 px
+            const max = file.type === 'image/png' ? 2000 : 1600;
+            const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            let data = c.toDataURL('image/webp', 0.82);
+            if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.85);
+            resolve(data);
+        };
+        im.onerror = () => { URL.revokeObjectURL(url); reject(new Error(L('Image illisible.', 'Unreadable image.'))); };
+        im.src = url;
+    });
+    const addFiles = async (files) => {
+        for (const f of [...files].filter(f => /^image\/(png|jpeg|webp)$/.test(f.type))) {
+            if (refs.length >= 8) break;
+            try {
+                const data = await shrink(f);
+                if (data.length > 3_900_000) { window.showToast?.(L('Image trop lourde, ignorée.', 'Image too large, skipped.'), 'error'); continue; }
+                // Screenshots (PNG, pasted) are usually the client's brand material; camera photos are photos to use
+                refs.push({ data, kind: f.type === 'image/png' ? 'brand' : 'photo' });
+            } catch (err) { window.showToast?.(err.message, 'error'); }
+        }
+        renderRefs();
+    };
+    fileInput.addEventListener('change', () => { addFiles(fileInput.files); fileInput.value = ''; });
+    drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+    ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', (e) => addFiles(e.dataTransfer?.files || []));
+    ov.addEventListener('paste', (e) => {
+        const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+        if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const body = { url: form.url.value.trim(), name: form.name.value.trim(), city: form.city.value.trim(), notes: form.notes.value.trim() };
+        const body = { url: form.url.value.trim(), name: form.name.value.trim(), city: form.city.value.trim(), notes: form.notes.value.trim(), images: refs.map(r => ({ data: r.data, kind: r.kind })) };
         if (!body.url && !body.name) { form.url.focus(); return window.showToast?.(L('Indiquez le site web ou le nom de l\'entreprise.', 'Enter the website or the business name.'), 'error'); }
         const btn = form.querySelector('[type=submit]');
         const status = ov.querySelector('.gen-status');
@@ -709,7 +785,7 @@ window.closeDemoModal = closeDemoModal;
 
 window.openDemoModal = (existingDemo = null) => {
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';

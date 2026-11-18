@@ -67,10 +67,10 @@ async function generate(prompt, quality = 'low') {
 }
 
 const store = (demoId, slot, buf) => storeAt(`demos/ai/${demoId}/${String(slot).replace(/[^a-z0-9]+/gi, '-')}-${Date.now()}.webp`, buf);
-async function storeAt(path, buf) {
+async function storeAt(path, buf, contentType = 'image/webp') {
     const token = crypto.randomUUID();
     await admin.storage().bucket(BUCKET).file(path).save(buf, {
-        contentType: 'image/webp', resumable: false,
+        contentType, resumable: false,
         metadata: { cacheControl: 'public, max-age=31536000, immutable', metadata: { firebaseStorageDownloadTokens: token } }
     });
     return `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;

@@ -185,6 +185,12 @@ function header(d, name) {
 }
 
 function badge(d) {
+    // Real Google rating of the business (from its listing), shown only when it is a strength
+    const g = d.google;
+    if (g && Number(g.rating) >= 4 && Number(g.count) >= 5) {
+        const txt = `<span class="stars">★★★★★</span> ${Number(g.rating).toFixed(1)} · ${esc(T.reviewsN(Number(g.count)))} Google`;
+        return /^https:\/\//.test(g.url || '') ? `<a class="badge" href="${esc(g.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${txt}</a>` : `<span class="badge">${txt}</span>`;
+    }
     if (d._reviews) {
         const avg = d.reviews.reduce((n, r) => n + (Number(r.rating) || 5), 0) / d.reviews.length;
         return `<span class="badge"><span class="stars">★★★★★</span> ${avg.toFixed(1)} · ${esc(T.reviewsN(d.reviews.length))}</span>`;

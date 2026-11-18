@@ -1,8 +1,9 @@
 /**
  * Demo generator (ERP › Démos Web)
  *
- * POST /api/demos/generate  { url?, name?, city?, notes? }   (staff only)
- *   Reads the business website (home page + a few inner pages), then asks the AI
+ * POST /api/demos/generate  { url?, name?, city?, notes?, images?[{ data: dataURL, kind: photo|brand|inspiration, note? }] }   (staff only)
+ *   Reads the business website (home page + a few inner pages) and its Google listing (rating + real reviews),
+ *   looks at the reference images (team photos are stored and may be used on the site), then asks the AI
  *   to fill a demo record in the exact shape of the `demos` collection (FR + EN).
  *   Returns { demo } for the ERP form to show pre-filled; nothing is saved here.
  *
@@ -204,7 +205,12 @@ const INSTRUCTIONS = `You build a website demo for Solutions Quasar Inc. (Quebec
 
 Rules:
 - Use the business's REAL facts only (name, services, prices, phone, email, address, hours, story). Never invent facts, prices, phone numbers, addresses or emails: leave "" when unknown.
-- Reviews: include ONLY real customer reviews quoted on the website or found in public sources, with the author's name as shown (first name + initial is fine). Never write or embellish a review. If none, return an empty array.
+- Reviews: include ONLY real customer reviews quoted on the website, found in public sources or listed under GOOGLE REVIEWS, with the author's name as shown (first name + initial is fine). Never write or embellish a review. If none, return an empty array.
+  When GOOGLE REVIEWS are given, use them first: up to 6 reviews rated 4 or 5 with a meaningful text (skip one-word reviews), the most specific ones first. Copy the text exactly in the field of its own language (quote for English, quote_fr for French; fix nothing, cut nothing except a very long review, which you may end with "…" at a sentence end), and write a faithful translation in the other field. author = the name exactly as given; role = "Google review", role_fr = "Avis Google"; rating = the given rating.
+- REFERENCE IMAGES (when attached, each introduced by its label):
+  "BRAND" = material from the business itself (its logo, current website, Facebook page, flyer, menu, storefront, vehicle…): real facts readable in it count as real facts (name, services, prices, phone…), and take the brand colors from it.
+  "INSPIRATION" = another website the business or the Quasar team likes: take ONLY the look from it (style editorial/immersive, font family feel, radii, how bold or calm it is), never its text, facts, colors that are not the business's, or images.
+  "PHOTO" = a real photo of the business supplied by the team, listed with its URL in "Team photos": these are the best images available, prefer them for heroImage, aboutImage, services and gallery (pick the one that fits each spot, by what you see in it).
 - Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). Headline ≤ 9 words, sub-headline 1–2 sentences, CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
 - Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
 - Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
@@ -254,8 +260,8 @@ function designFields(x, color, radius, t) {
     };
 }
 
-function clean(d, site) {
-    const allowed = new Set(site ? [site.ogImage, ...site.logos, ...site.icons, ...site.images.map(i => i.src)].filter(Boolean) : []);
+function clean(d, site, { photos = [], google = null } = {}) {
+    const allowed = new Set([...(site ? [site.ogImage, ...site.logos, ...site.icons, ...site.images.map(i => i.src)] : []), ...photos].filter(Boolean));
     const img = (u) => (u && allowed.has(u) ? u : '');
     const color = (c, fb) => (HEX.test(c || '') ? c.toUpperCase() : fb);
     const radius = (n) => Math.max(0, Math.min(40, Math.round(Number(n) || 0)));
@@ -276,48 +282,95 @@ function clean(d, site) {
         heroImage: img(d.heroImage), aboutImage: img(d.aboutImage),
         aboutText: t(d.aboutText, 3000), aboutText_fr: t(d.aboutText_fr, 3000),
         services: (d.services || []).slice(0, 8).map(s => ({ title: t(s.title, 100), title_fr: t(s.title_fr, 100), price: t(s.price, 40), description: t(s.description, 800), description_fr: t(s.description_fr, 800), image: img(s.image) })).filter(s => s.title),
-        reviews: (d.reviews || []).slice(0, 6).map(r => ({ quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) })).filter(r => r.quote && r.author),
+        reviews: (d.reviews || []).slice(0, 6).map(r => googleFix({ quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) }, google)).filter(r => r.quote && r.author),
+        google: google && google.count ? { rating: Math.round(google.rating * 10) / 10, count: google.count, url: google.url || '' } : null,
         gallery: [...new Set((d.gallery || []).map(img).filter(Boolean))].slice(0, 8),
         notes: t(d.notes, 600)
     };
 }
 
-async function generateDemo({ url, name, city, notes } = {}) {
+// A review copied from Google keeps Google's rating and its exact original text (the AI only writes the translation)
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+function googleFix(r, google) {
+    const g = (google?.reviews || []).find(x => sameName(x.author, r.author));
+    if (!g) return r;
+    const out = { ...r, rating: Math.max(1, Math.min(5, g.rating || r.rating)) };
+    const own = g.text.length > 600 ? `${g.text.slice(0, 597).replace(/\s+\S*$/, '')}…` : g.text;
+    if (g.lang === 'fr') out.quote_fr = own; else if (g.lang === 'en') out.quote = own;
+    return out;
+}
+
+// Reference images sent by the team with the request: data URLs (resized in the browser), at most 8
+const REF_KINDS = ['photo', 'brand', 'inspiration'];
+const MAGIC = { jpeg: (b) => b[0] === 0xff && b[1] === 0xd8, png: (b) => b.slice(0, 4).toString('hex') === '89504e47', webp: (b) => b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP' };
+function refImages(list) {
+    return (Array.isArray(list) ? list : []).slice(0, 8).map(x => {
+        const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(x?.data || ''));
+        if (!m) return null;
+        const buf = Buffer.from(m[2], 'base64');
+        if (buf.length < 200 || buf.length > 3_000_000 || !MAGIC[m[1]](buf)) return null;
+        return { kind: REF_KINDS.includes(x.kind) ? x.kind : 'brand', ext: m[1] === 'jpeg' ? 'jpg' : m[1], mime: `image/${m[1]}`, data: x.data, buf, note: str(x.note, 200) };
+    }).filter(Boolean);
+}
+
+async function generateDemo({ url, name, city, notes, images } = {}) {
     if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY manquant sur le serveur.');
     url = str(url, 500); name = str(name, 120); city = str(city, 120); notes = str(notes, 1500);
     if (!url && !name) throw new Error('Indiquez l\'adresse du site ou le nom de l\'entreprise.');
     if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+    const refs = refImages(images);
 
-    let site = null;
-    if (url) {
-        try { site = await crawl(url); }
-        catch (e) {
-            if (!name) throw new Error(`Lecture du site impossible : ${e.message}`);
-            console.warn('[Demos] Crawl failed, using web search:', e.message);
-        }
+    // In parallel: read the site, find the Google listing (rating + real reviews), store the team's photos
+    const { storeAt } = require('./images');
+    const batch = require('crypto').randomUUID();
+    const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+    const [crawled, google, photoUrls] = await Promise.all([
+        url ? crawl(url).then(s => ({ s }), e => ({ e })) : Promise.resolve({}),
+        withTimeout(require('./presence').googleReviews({ name, city, url }).catch(e => { console.warn('[Demos] Google reviews:', e.message); return null; }), 12000),
+        Promise.all(refs.map((x, i) => x.kind === 'photo' ? storeAt(`demos/uploads/${batch}/${i + 1}.${x.ext}`, x.buf, x.mime).catch(e => { console.warn('[Demos] Photo upload:', e.message); return ''; }) : ''))
+    ]);
+    let site = crawled.s || null;
+    if (crawled.e) {
+        if (!name && !refs.length) throw new Error(`Lecture du site impossible : ${crawled.e.message}`);
+        console.warn('[Demos] Crawl failed, using web search:', crawled.e.message);
     }
+    refs.forEach((x, i) => { x.url = photoUrls[i] || ''; });
+    const photos = refs.filter(x => x.kind === 'photo' && x.url);
 
     // Sites built in JavaScript give almost no text: let the AI search the web too
     const thin = !site || site.pages.reduce((n, p) => n + p.text.length, 0) < 800;
+    const gReviews = (google?.reviews || []).map(v => ({ author: v.author, rating: v.rating, language: v.lang, when: v.when, text: v.text }));
     const brief = [
         name && `Business name: ${name}`, city && `City: ${city}`, notes && `Notes from the Quasar team: ${notes}`,
         site && `Website content (read just now; image list = "images", "logos", "icons", "ogImage"):\n${JSON.stringify({ ...site, images: site.images.map(i => `${i.src}${i.alt ? ` | ${i.alt}` : ''}`) }).slice(0, 60000)}`,
-        thin && `${site ? 'The website gave little text. ' : 'No website content available. '}Use web search to find the business's official website and public listings (Google Business, Facebook, directories) and use what you find.${site ? '' : ' Image fields must be "" (no image list).'}`
+        google && `GOOGLE BUSINESS LISTING (real, from Google Maps): ${google.name || ''}, rated ${google.rating}/5 from ${google.count} reviews.${gReviews.length ? `\nGOOGLE REVIEWS (real, exact text):\n${JSON.stringify(gReviews)}` : ''}`,
+        photos.length && `Team photos (real photos of this business, allowed image URLs; they are attached below as PHOTO 1, 2…):\n${photos.map((x, i) => `PHOTO ${i + 1}: ${x.url}${x.note ? ` | ${x.note}` : ''}`).join('\n')}`,
+        thin && `${site ? 'The website gave little text. ' : 'No website content available. '}Use web search to find the business's official website and public listings (Google Business, Facebook, directories) and use what you find.${site || photos.length ? '' : ' Image fields must be "" (no image list).'}`
     ].filter(Boolean).join('\n\n');
 
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 48000 : 45000, maxRetries: 0 });
+    // The images themselves go with the request (vision), each one after its label
+    const n = { photo: 0, brand: 0, inspiration: 0 };
+    const content = [{ type: 'input_text', text: brief }];
+    for (const x of refs) {
+        if (x.kind === 'photo' && !x.url) continue;
+        n[x.kind]++;
+        content.push({ type: 'input_text', text: `${x.kind.toUpperCase()} ${n[x.kind]}${x.note ? ` (${x.note})` : ''}:` }, { type: 'input_image', image_url: x.data, detail: x.kind === 'brand' ? 'high' : 'low' });
+    }
+
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 46000 : 43000, maxRetries: 0 });
     const r = await respond(openai, {
-        model: MODEL, instructions: INSTRUCTIONS, input: brief,
+        model: MODEL, instructions: INSTRUCTIONS, input: content.length > 1 ? [{ role: 'user', content }] : brief,
         reasoning: { effort: 'low' },
         text: { format: { type: 'json_schema', name: 'demo', schema: SCHEMA, strict: true } }
     }, thin);
 
     let data;
     try { data = JSON.parse(r.output_text || '{}'); } catch (_) { throw new Error('Réponse de l\'IA illisible, réessayez.'); }
-    const demo = clean(data, site);
+    const demo = clean(data, site, { photos: photos.map(x => x.url), google });
+    if (!demo.google) delete demo.google;
     if (!demo.clinicName) demo.clinicName = name || site?.title || 'Démo';
     demo.slug = await uniqueSlug(demo.clinicName);
-    return { demo, source: site ? { url: site.url, pages: site.pages.length, images: site.images.length } : { url: null, webSearch: true } };
+    return { demo, source: { url: site?.url || null, pages: site?.pages.length || 0, images: site?.images.length || 0, webSearch: thin, refs: refs.length, google: google ? { rating: google.rating, count: google.count, reviews: google.reviews.length } : null } };
 }
 
 // ---------- Router ----------
