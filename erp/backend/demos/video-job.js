@@ -146,7 +146,7 @@ async function runJob(jobId, { retry = false } = {}) {
         fs.writeFileSync(vttFile, r.vtt || 'WEBVTT\n');
         const [url, thumb, vttUrl] = await Promise.all([upload(out, `${base}.mp4`, 'video/mp4'), upload(thumbFile, `${base}.jpg`, 'image/jpeg'), upload(vttFile, `${base}.vtt`, 'text/vtt')]);
         // Vertical videos have their captions in the picture: no second caption track on top
-        const video = { status: 'done', jobId, url, thumb, vttUrl, captions: !!r.vtt && !r.burned, burned: !!r.burned, format: r.format, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
+        const video = { status: 'done', error: null, previous: null, jobId, url, thumb, vttUrl, captions: !!r.vtt && !r.burned, burned: !!r.burned, format: r.format, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
         await jobRef.set({ status: 'done', progress: { step: 'done', pct: 100 }, url, thumb, vttUrl, vtt: r.vtt || '', burned: !!r.burned, format: r.format, seconds: r.seconds, title: script.title || '', script, renderSeconds: Math.round((Date.now() - t0) / 1000), finishedAt: new Date().toISOString() }, { merge: true });
         await demoRef.set({ video }, { merge: true });
         console.log(`[Demo video] ${d.clinicName}: ${r.seconds}s video in ${Math.round((Date.now() - t0) / 1000)}s`);
