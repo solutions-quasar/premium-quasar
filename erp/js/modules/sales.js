@@ -81,7 +81,32 @@ export async function initSales() {
     }
 
     container.innerHTML = `
-        <div class="top-actions" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
+        <style>
+            /* Phones: less margin, compact title and button, tabs scroll sideways instead of being cut */
+            @media (max-width:600px){
+                #view-sales{margin:-14px -14px 0;width:calc(100% + 28px)}
+                #view-sales .sl-top{gap:10px;margin-bottom:12px!important}
+                #view-sales .sl-top .text-h{font-size:1.2rem!important;gap:8px!important;min-width:0}
+                #view-sales .sl-top .text-h .material-icons{font-size:1.4rem!important}
+                #view-sales .sl-top .btn{padding:0 14px;height:40px;font-size:.82rem;white-space:nowrap}
+                #view-sales .sl-tabs{gap:4px!important;margin-bottom:12px!important;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+                #view-sales .sl-tabs::-webkit-scrollbar{display:none}
+                #view-sales .sl-tabs .tab-btn{flex-shrink:0;white-space:nowrap;padding:10px 12px;font-size:.88rem}
+                #sales-list-container .card{border-radius:12px}
+            }
+            /* Phones: the document editor stacks (settings, then lines), the actions become a bar at the bottom */
+            @media (max-width:820px){
+                #sales-editor-root{flex-direction:column!important;overflow-y:auto!important;gap:0!important;height:100dvh!important;padding-bottom:84px}
+                #sales-editor-root>.se-side{width:100%!important;border-radius:0!important;flex-shrink:0}
+                #sales-editor-root>.se-side>div:last-child{overflow:visible!important;padding:14px 12px!important}
+                #sales-editor-root>.se-side>div:first-child{padding:14px 12px!important}
+                #sales-editor-root>.se-main{padding:0 10px!important;flex:none!important}
+                #sales-editor-root>.se-main>div:first-child{padding:12px 0!important;flex-wrap:wrap;gap:8px}
+                .se-actions{left:0!important;right:0!important;bottom:0!important;gap:8px!important;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg-dark) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--border)}
+                .se-actions .btn{flex:1;justify-content:center;padding:12px 10px!important;font-size:.95rem!important;box-shadow:none!important}
+            }
+        </style>
+        <div class="top-actions sl-top" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
             <div class="text-h text-gold" style="font-size: 1.5rem; display:flex; align-items:center; gap:10px;">
                 <span class="material-icons" style="font-size: 1.8rem;">receipt_long</span> <span data-i18n="sales_title">Sales & Billing</span>
             </div>
@@ -92,7 +117,7 @@ export async function initSales() {
             </div>
         </div>
 
-        <div class="tabs-container" style="display:flex; gap:1rem; margin-bottom:1.5rem; border-bottom: 1px solid var(--border);">
+        <div class="tabs-container sl-tabs" style="display:flex; gap:1rem; margin-bottom:1.5rem; border-bottom: 1px solid var(--border);">
             <button class="tab-btn ${currentTab === 'quotes' ? 'active' : ''}" id="tab-quotes" onclick="switchSalesTab('quotes')">${t('sales_quotes')}</button>
             <button class="tab-btn ${currentTab === 'invoices' ? 'active' : ''}" id="tab-invoices" onclick="switchSalesTab('invoices')">${t('sales_invoices')}</button>
             <button class="tab-btn ${currentTab === 'subscriptions' ? 'active' : ''}" id="tab-subscriptions" onclick="switchSalesTab('subscriptions')">Subscriptions</button>
@@ -249,7 +274,7 @@ window.applyProvinceTaxes = (locationString, forceProvince = null) => {
 function renderPriceCatalog() {
     const container = document.getElementById('sales-list-container');
     container.innerHTML = '<div id="quote-catalog-card"></div>';
-    import('./quote_catalog_admin.js?v=1').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
+    import('./quote_catalog_admin.js?v=2').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
 }
 
 function renderSalesSettings() {
@@ -707,7 +732,7 @@ window.openSalesEditor = (data) => {
             <div id="sales-editor-root" style="width: 100vw; height: 100vh; background: var(--bg-dark); display: flex; overflow: hidden; gap: 12px;">
                 
                 <!-- LEFT SIDEBAR: Client & Settings -->
-                <div style="width: 350px; background: var(--bg-card); display: flex; flex-direction: column; flex-shrink: 0; border-radius: 0 12px 12px 0; border-right: none;">
+                <div class="se-side" style="width: 350px; background: var(--bg-card); display: flex; flex-direction: column; flex-shrink: 0; border-radius: 0 12px 12px 0; border-right: none;">
                     
                     <!-- Sidebar Header -->
                     <div style="padding: 1.5rem; border-bottom: 1px solid var(--border);">
@@ -803,7 +828,7 @@ window.openSalesEditor = (data) => {
                 </div>
 
                 <!-- RIGHT MAIN: Editor Area -->
-                <div style="flex: 1; display: flex; flex-direction: column; background: var(--bg-dark); padding-right: 12px;">
+                <div class="se-main" style="flex: 1; display: flex; flex-direction: column; background: var(--bg-dark); padding-right: 12px;">
                     
                     <!-- Top Toolbar -->
                     <div style="padding: 1rem 2rem 1rem 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--bg-dark);">
@@ -912,7 +937,7 @@ window.openSalesEditor = (data) => {
                                         <span id="sales-total-display">$0.00</span>
                                     </div>
                                     
-                                    <div style="position: fixed; bottom: 30px; right: 30px; display: flex; gap: 15px; z-index: 10001;">
+                                    <div class="se-actions" style="position: fixed; bottom: 30px; right: 30px; display: flex; gap: 15px; z-index: 10001;">
                                         <button class="btn btn-secondary" onclick="document.getElementById('global-sales-modal-host').innerHTML=''" style="padding: 10px 30px; border-radius: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); display:flex; align-items:center;">
                                             <span class="material-icons" style="margin-right:8px;">close</span> 
                                             ${t('btn_cancel') || (localStorage.getItem('erp_lang') === 'fr' ? 'Fermer' : 'Close')}

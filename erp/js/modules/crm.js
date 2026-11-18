@@ -9,7 +9,27 @@ export async function initCRM() {
     if (!container) return;
 
     container.innerHTML = `
-        <div class="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
+        <style>
+            /* Phones: less margin, compact header, one clean line per client (name, then company · email) */
+            @media (max-width:600px){
+                #view-crm{margin:-14px -14px 0;width:calc(100% + 28px)}
+                #view-crm .crm-head{gap:10px;margin-bottom:12px!important;align-items:flex-start!important}
+                #view-crm .crm-head .text-h{font-size:1.2rem!important;gap:8px!important}
+                #view-crm .crm-head .text-h .material-icons{font-size:1.4rem!important}
+                #view-crm .crm-head .text-sm{font-size:.78rem}
+                #view-crm .crm-head .btn{padding:0 12px;height:40px;font-size:.8rem;white-space:nowrap}
+                #view-crm .form-group{margin-bottom:12px!important}
+                #client-list{gap:8px!important}
+                #client-list .client-item{padding:12px!important;gap:10px;border-radius:12px}
+                #client-list .ci-l{gap:10px!important;min-width:0;flex:1}
+                #client-list .ci-l .avatar{width:36px!important;height:36px!important;flex-shrink:0}
+                #client-list .ci-t{min-width:0}
+                #client-list .ci-t>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+                #client-list .ci-r{flex-direction:column;align-items:flex-end!important;gap:5px!important;flex-shrink:0}
+                #client-list .ci-r .badge{padding:2px 8px!important;font-size:10px!important}
+            }
+        </style>
+        <div class="view-header crm-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
             <div>
                 <div class="text-h text-gold" style="font-size: 1.5rem; display:flex; align-items:center; gap:10px;">
                     <span class="material-icons" style="font-size: 1.8rem;">groups</span> 
@@ -121,16 +141,16 @@ async function loadClients() {
             card.onmouseout = () => { card.style.transform = 'translateX(0)'; card.style.background = 'var(--bg-card)'; };
 
             card.innerHTML = `
-                <div style="display:flex; align-items:center; gap: 15px;">
+                <div class="ci-l" style="display:flex; align-items:center; gap: 15px;">
                     <div class="avatar" style="width:42px; height:42px; border-radius:50%; background:rgba(223, 165, 58, 0.1); color:var(--gold); display:flex; align-items:center; justify-content:center; font-weight:bold; border: 1px solid rgba(223, 165, 58, 0.2);">
                         ${(client.name || '?').charAt(0)}
                     </div>
-                    <div>
+                    <div class="ci-t">
                         <div class="text-h" style="font-size:1rem; margin:0; color:var(--text-main); font-weight:600;">${client.name}</div>
                         <div class="text-sm text-muted">${client.company} <span style="opacity:0.5; margin: 0 4px;">•</span> ${client.email || t('crm_no_email')}</div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap: 8px;">
+                <div class="ci-r" style="display:flex; align-items:center; gap: 8px;">
                     <span class="badge" style="background:rgba(223,165,58,0.12); color:var(--gold); font-size:10px; font-weight:700; padding:3px 7px; border-radius:4px; border:1px solid rgba(223,165,58,0.25);">
                         🌐 ${(client.preferredLanguage || 'fr').toUpperCase()}
                     </span>

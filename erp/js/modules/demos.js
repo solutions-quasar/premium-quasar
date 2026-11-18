@@ -432,7 +432,7 @@ export async function initDemos() {
 
 function renderDemosUI(container) {
     container.innerHTML = `
-        <div class="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
+        <div class="view-header dv-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
             <div>
                 <div class="text-h text-gold" style="font-size: 1.5rem; display:flex; align-items:center; gap:10px;">
                     <span class="material-icons" style="font-size: 1.8rem;">web</span> 
@@ -459,6 +459,24 @@ function renderDemosUI(container) {
 
         <style>
             #demos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+            /* Phones: less margin around the screen, title above the two actions (no overlap) */
+            @media(max-width:600px){
+                #view-demos{margin:-14px -14px 0;width:calc(100% + 28px)}
+                .dv-head{flex-direction:column;align-items:stretch!important;gap:12px;margin-bottom:14px!important}
+                .dv-head .text-h{font-size:1.3rem!important}
+                .dv-head>div:last-child{display:grid!important;grid-template-columns:1fr 1fr;gap:8px!important}
+                .dv-head>div:last-child .btn{justify-content:center;padding:0 10px;height:42px;font-size:.82rem;white-space:nowrap}
+                #view-demos .form-group{margin-bottom:12px!important}
+                #demos-grid{gap:12px}
+                .dc{border-radius:14px}
+                .dc-prev{padding:8px 8px 0}
+                .dc-site{height:170px}
+                .dc-hero{max-width:92%}
+                .dc-body{padding:12px 12px 12px;gap:10px}
+                .dc-actions{gap:5px;padding-top:10px}
+                .dc-actions .btn{padding:0 9px!important;height:34px;font-size:.78rem}
+                .dc-actions .icon-btn{width:32px;height:32px}
+            }
             @media(max-width:1100px){#demos-grid{grid-template-columns:1fr}}
             .dc{display:flex;flex-direction:column;padding:0!important;overflow:hidden;border-radius:18px;transition:transform .2s,border-color .2s,box-shadow .2s}
             .dc:hover{transform:translateY(-3px);border-color:rgba(223,165,58,.45);box-shadow:0 22px 50px -24px rgba(0,0,0,.8)}
@@ -740,8 +758,11 @@ const DM_CSS = `
  .dm-nav{flex-direction:row;border-right:0;border-bottom:1px solid var(--border);padding:8px 10px;overflow-x:auto;flex-shrink:0;scrollbar-width:none}
  .dm-nav::-webkit-scrollbar{display:none}
  .dm-nav a{padding:7px 11px;font-size:.84rem}
- .dm-main{padding:16px 14px 40px;flex:1}
- .dm-sec{padding:18px 16px;border-radius:12px}
+ .dm-main{padding:10px 8px 40px;flex:1}
+ .dm-inner{gap:12px}
+ .dm-sec{padding:16px 12px;border-radius:12px}
+ .dm-sh{margin-bottom:14px}
+ .dm-row{padding:12px}
  .dm-g,.dm-g3,.dm-svc-top,.dm-rev-top{grid-template-columns:1fr}
  .dm-svc-top{padding-right:30px}
  .dm-g3.dm-keep{grid-template-columns:repeat(3,1fr)}

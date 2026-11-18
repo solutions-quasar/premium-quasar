@@ -34,9 +34,9 @@ window.erpApiFetch = erpApiFetch;
 // Imports with versioning removed for stability in this step
 // Imports
 import { initDashboard } from './modules/dashboard.js?v=3';
-import { initCRM, addClient } from './modules/crm.js?v=2';
+import { initCRM, addClient } from './modules/crm.js?v=3';
 import { initCalendar } from './modules/calendar.js?v=38';
-import { initSales } from './modules/sales.js?v=10';
+import { initSales } from './modules/sales.js?v=15';
 import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
 import { initSms } from './modules/sms.js?v=97';
 import { initLeadHunter } from './modules/leadhunter.js?v=44';
@@ -44,11 +44,11 @@ import { initColdCall } from './modules/coldcall.js?v=2';
 import { initFollowup } from './modules/followup.js';
 import { initAccount } from './modules/account.js?v=3';
 import { initTeam } from './modules/team.js?v=2';
-import { initAiAgents } from './modules/ai_agents.js';
+import { initAiAgents } from './modules/ai_agents.js?v=2';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=4';
-import { initDemos } from './modules/demos.js?v=24';
+import { initDemos } from './modules/demos.js?v=31';
 import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
 import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=67';
 import { openAuditConfigModal } from './modules/audit.js?v=48';

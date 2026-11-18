@@ -47,7 +47,21 @@ const STYLES = `
 .qcat .qc-pack input{min-width:0;padding:5px 7px;font-size:12.5px}
 .qcat .qc-pack small{grid-column:1/-1;color:var(--text-muted);font-size:11.5px;margin:-2px 0 4px}
 .qcat .qc-hide{display:none}
-@media (max-width:900px){.qcat .qc-row{grid-template-columns:1fr 1fr}.qcat .qc-row.hd{display:none}.qcat .qc-pack{grid-template-columns:1fr 1fr}}`;
+@media (max-width:900px){.qcat .qc-row{grid-template-columns:1fr 1fr}.qcat .qc-row.hd{display:none}.qcat .qc-pack{grid-template-columns:1fr 1fr}}
+/* Phones: the name of a category uses the line, its "from" price goes under it; each line item stacks */
+@media (max-width:600px){
+ .qcat.card{padding:14px 12px}.qcat .qc-head h3{font-size:1.15rem}
+ .qcat .qc-tools{width:100%}.qcat .qc-search{flex:1;width:auto;min-width:0}
+ .qcat details.qc-cat>summary{flex-wrap:wrap;gap:4px 8px;padding:12px 10px}
+ .qcat details.qc-cat>summary>.material-icons{margin-right:-2px}
+ .qcat .qc-from{margin-left:32px;flex-basis:100%;font-size:12px}
+ .qcat .qc-from input{width:110px}
+ .qcat .qc-body{padding:0 10px 10px}
+ .qcat .qc-row{gap:6px;padding:10px 0}
+ .qcat .qc-row>:first-child,.qcat .qc-row .qc-texts{grid-column:1/-1}
+ .qcat .qc-packs{padding:12px 10px}
+ .qcat .qc-pack>:first-child,.qcat .qc-pack>:nth-child(2){grid-column:1/-1}
+}`;
 
 export async function mountQuoteCatalog(el) {
     if (!document.getElementById('qcat-styles')) document.head.insertAdjacentHTML('beforeend', `<style id="qcat-styles">${STYLES}</style>`);
