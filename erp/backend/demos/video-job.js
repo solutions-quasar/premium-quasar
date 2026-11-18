@@ -22,6 +22,13 @@ const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const QUEUE = 'locations/northamerica-northeast1/functions/renderDemoVideoQueue';
 // A running job writes its progress every few seconds: silent this long means its server died
 const STALE_RUNNING = 15 * 60e3, STALE_QUEUED = 3 * 3600e3;
+// The default app signs in with the Firebase Admin SDK key (serviceAccountKey.json), which has no Cloud Tasks role.
+// On Cloud Functions, tasks are created as the function's own service account (Cloud Tasks Enqueuer + Service Account User).
+function tasksApp() {
+    if (!process.env.K_SERVICE) return admin.app();
+    try { return admin.app('tasks'); } catch (_) { }
+    return admin.initializeApp({ credential: admin.credential.applicationDefault(), projectId: process.env.GCLOUD_PROJECT || admin.app().options.projectId || 'quasar-erp-b26d5' }, 'tasks');
+}
 
 async function upload(file, dest, contentType) {
     const token = crypto.randomUUID();
@@ -58,7 +65,7 @@ async function requestVideo(demoId, user, { format } = {}) {
     await job.set({ demoId: ref.id, status: 'queued', format, createdAt: at, createdBy: user?.email || null, ahead, progress: { step: 'queued', pct: 0, at } });
     await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb } } : v?.previous ? { previous: v.previous } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
     try {
-        await require('firebase-admin/functions').getFunctions().taskQueue(QUEUE).enqueue({ jobId: job.id }, { dispatchDeadlineSeconds: 1800 });
+        await require('firebase-admin/functions').getFunctions(tasksApp()).taskQueue(QUEUE).enqueue({ jobId: job.id }, { dispatchDeadlineSeconds: 1800 });
     } catch (e) {
         console.error('[Demo video] enqueue:', e.message);
         await failJob(job.id, 'File d’attente indisponible : ' + e.message);
