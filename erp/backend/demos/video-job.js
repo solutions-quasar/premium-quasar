@@ -1,8 +1,8 @@
 /**
  * Presentation video of a demo, produced on request only (never automatically: Benjamin picks the demos).
  *
- *   POST /api/demos/:id/video (staff)  → demo_videos/{jobId} { demoId, status: 'queued' }
- *   Cloud Function renderDemoVideo (Firestore trigger on demo_videos/{jobId}, 8 GiB, 9 min) → runJob(jobId):
+ *   POST /api/demos/:id/video (staff)  → demo_videos/{jobId} { demoId, status: 'queued' } + a Cloud Tasks task
+ *   Cloud Function renderDemoVideoQueue (task queue: 2 videos at a time, one per 8 GiB instance, 30 min) → runJob(jobId):
  *     presence audit (cached 30 days) → script → narration + screen recording (video-render.js) → MP4 + thumbnail in
  *     Storage (demos/video/<demoId>/…) → demo_videos/{jobId} and demos/{id}.video { status, url, thumb, seconds, title }
  *   Progress is written on the job (progress { step, pct }) so the ERP shows it live.
@@ -19,6 +19,9 @@ const { admin, db } = require('../firebase-admin');
 const BUCKET = process.env.DEMO_IMAGE_BUCKET || 'quasar-erp-b26d5.firebasestorage.app';
 const PUBLIC = process.env.DEMO_PUBLIC_SITE || 'https://solutionsquasar.ca';
 const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const QUEUE = 'locations/northamerica-northeast1/functions/renderDemoVideoQueue';
+// A running job writes its progress every few seconds: silent this long means its server died
+const STALE_RUNNING = 15 * 60e3, STALE_QUEUED = 3 * 3600e3;
 
 async function upload(file, dest, contentType) {
     const token = crypto.randomUUID();
@@ -44,21 +47,62 @@ async function requestVideo(demoId, user, { format } = {}) {
     const snap = await ref.get();
     if (!snap.exists) throw err('Démo introuvable.', 404);
     const v = snap.data().video;
-    if (v && ['queued', 'running'].includes(v.status) && Date.now() - Date.parse(v.at || 0) < 15 * 60e3) throw err('Une vidéo est déjà en préparation pour cette démo.', 409);
+    if (v && ['queued', 'running'].includes(v.status) && v.jobId) {
+        const cur = (await db.collection('demo_videos').doc(v.jobId).get()).data();
+        if (cur && ['queued', 'running'].includes(cur.status)) throw err('Une vidéo est déjà en préparation pour cette démo.', 409);
+    }
+    // Videos already waiting or being made: shown to the team ("2 videos before this one")
+    const ahead = (await db.collection('demo_videos').where('status', 'in', ['queued', 'running']).get()).size;
     const job = db.collection('demo_videos').doc();
     const at = new Date().toISOString();
-    await job.set({ demoId: ref.id, status: 'queued', format, createdAt: at, createdBy: user?.email || null, progress: { step: 'queued', pct: 0 } });
-    await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb } } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
-    return { jobId: job.id };
+    await job.set({ demoId: ref.id, status: 'queued', format, createdAt: at, createdBy: user?.email || null, ahead, progress: { step: 'queued', pct: 0, at } });
+    await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb } } : v?.previous ? { previous: v.previous } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
+    try {
+        await require('firebase-admin/functions').getFunctions().taskQueue(QUEUE).enqueue({ jobId: job.id }, { dispatchDeadlineSeconds: 1800 });
+    } catch (e) {
+        console.error('[Demo video] enqueue:', e.message);
+        await failJob(job.id, 'File d’attente indisponible : ' + e.message);
+        throw err('Impossible de mettre la vidéo en file d’attente. Réessayez dans un instant.', 503);
+    }
+    return { jobId: job.id, ahead };
 }
 
-async function runJob(jobId) {
+/** The job failed (error, crash or timeout): job marked, and the demo keeps its previous finished video if any. */
+async function failJob(jobId, message) {
     const jobRef = db.collection('demo_videos').doc(String(jobId));
     const job = (await jobRef.get()).data();
-    if (!job || job.status !== 'queued') return;
+    if (!job) return;
+    const msg = String(message || 'Erreur').slice(0, 500);
+    await jobRef.set({ status: 'error', error: msg, finishedAt: new Date().toISOString() }, { merge: true });
+    const demoRef = db.collection('demos').doc(job.demoId);
+    const cur = (await demoRef.get()).data()?.video || {};
+    if (cur.jobId && cur.jobId !== jobId) return; // a newer video was asked since
+    await demoRef.set({ video: cur.previous ? { ...cur.previous, status: 'done', error: msg.slice(0, 200), jobId } : { status: 'error', error: msg.slice(0, 200), jobId, at: new Date().toISOString() } }, { merge: true });
+}
+
+/** Cron: jobs whose server died (no progress for 15 min, or never started after 3 h) are marked failed. */
+async function sweepStale() {
+    const snap = await db.collection('demo_videos').where('status', 'in', ['queued', 'running']).get();
+    for (const d of snap.docs) {
+        const x = d.data();
+        const last = Date.parse(x.progress?.at || x.startedAt || x.createdAt || 0) || 0;
+        const limit = x.status === 'running' ? STALE_RUNNING : STALE_QUEUED;
+        if (Date.now() - last > limit) {
+            console.warn(`[Demo video] ${d.id} stuck (${x.status}, ${x.progress?.step || ''}): marked failed`);
+            await failJob(d.id, x.status === 'running' ? 'Le rendu s’est arrêté (serveur interrompu). Relancez la vidéo.' : 'La vidéo n’a jamais démarré. Relancez-la.');
+        }
+    }
+}
+
+async function runJob(jobId, { retry = false } = {}) {
+    if (!jobId) return;
+    const jobRef = db.collection('demo_videos').doc(String(jobId));
+    const job = (await jobRef.get()).data();
+    // A retry (the first attempt's server died) starts the job again from the beginning
+    if (!job || !(job.status === 'queued' || (retry && job.status === 'running'))) return;
     const demoRef = db.collection('demos').doc(job.demoId);
     const step = (s, pct, extra = {}) => jobRef.set({ status: 'running', progress: { step: s, pct, at: new Date().toISOString() }, ...extra }, { merge: true }).catch(() => { });
-    await step('audit', 3, { startedAt: new Date().toISOString() });
+    await step('audit', 3, { startedAt: new Date().toISOString(), ...(retry ? { attempt: 2 } : {}) });
     await demoRef.set({ video: { status: 'running', jobId, at: new Date().toISOString() } }, { merge: true });
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qjob-'));
     const t0 = Date.now();
@@ -93,10 +137,7 @@ async function runJob(jobId) {
         return video;
     } catch (e) {
         console.error('[Demo video] failed:', e.stack || e.message);
-        await jobRef.set({ status: 'error', error: String(e.message || e).slice(0, 500), finishedAt: new Date().toISOString() }, { merge: true });
-        const cur = (await demoRef.get()).data()?.video || {};
-        // Keep the previous finished video if there was one
-        await demoRef.set({ video: cur.previous ? { ...cur.previous, status: 'done', error: String(e.message || e).slice(0, 200), jobId } : { status: 'error', error: String(e.message || e).slice(0, 200), jobId, at: new Date().toISOString() } }, { merge: true });
+        await failJob(jobId, String(e.message || e));
         throw e;
     } finally {
         try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { }
@@ -135,4 +176,4 @@ async function captions(demoId) {
     return job.vtt;
 }
 
-module.exports = { requestVideo, runJob, countView, captions };
+module.exports = { requestVideo, runJob, sweepStale, countView, captions };

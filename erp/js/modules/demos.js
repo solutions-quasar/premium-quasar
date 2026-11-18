@@ -156,7 +156,8 @@ window.openDemoVideo = async (id) => {
             const p = job?.progress || { step: 'queued', pct: 0 };
             body.innerHTML = `<div style="text-align:center;padding:20px 10px;">
                 <span class="material-icons rotating" style="font-size:2.4rem;color:var(--gold);">autorenew</span>
-                <h3 style="margin:12px 0 4px;">${escA(VIDEO_STEPS()[p.step] || p.step)}${job?.scene ? ` · ${L('scène', 'scene')} ${escA(job.scene)}` : ''}</h3>
+                <h3 style="margin:12px 0 4px;">${escA(VIDEO_STEPS()[p.step] || p.step)}${job?.scene && p.step !== 'queued' ? ` · ${L('scène', 'scene')} ${escA(job.scene)}` : ''}</h3>
+                ${p.step === 'queued' && job?.ahead ? `<div class="text-muted" style="font-size:.86rem;">${L(`${job.ahead} vidéo${job.ahead > 1 ? 's' : ''} avant celle-ci : elle démarre dès qu’une place se libère (2 à la fois).`, `${job.ahead} video${job.ahead > 1 ? 's' : ''} ahead: it starts as soon as a slot frees up (2 at a time).`)}</div>` : ''}
                 <div style="height:10px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden;margin:16px auto;max-width:480px;"><div style="height:100%;width:${Math.max(3, p.pct || 0)}%;background:linear-gradient(90deg,#DFA53A,#F0C468);transition:width .6s;"></div></div>
                 <p class="text-muted" style="font-size:.86rem;">${L('Environ 4 à 6 minutes. Vous pouvez fermer cette fenêtre : la vidéo continue sur le serveur et la carte de la démo se met à jour.', 'About 4 to 6 minutes. You can close this window: the video keeps going on the server and the demo card updates.')}</p></div>`;
         } else if (v.status === 'done' && v.url) {

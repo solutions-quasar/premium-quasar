@@ -36,19 +36,25 @@ exports.sequenceWorker = onSchedule({
     // Appointment reminders of client projects (SMS, email or WhatsApp)
     await require("./reminders").processDue().catch(err => console.error("[Cron Reminders Error]", err.message));
     await require("./quotes").processFollowups().catch(err => console.error("[Cron Quote Follow-ups Error]", err.message));
+    // Demo videos stuck after a server crash: marked failed so the team can start them again
+    await require("./demos/video-job").sweepStale().catch(err => console.error("[Cron Demo Videos Error]", err.message));
 });
 
 // Presentation video of a demo (requested from the ERP, never automatic): headless Chromium + ffmpeg, ~3–5 min.
-// Its own function so the API stays light; 9 min is the maximum for an event-triggered function.
-exports.renderDemoVideo = require("firebase-functions/v2/firestore").onDocumentCreated({
-    document: "demo_videos/{jobId}",
-    region: "northamerica-northeast1", // same location as the Firestore database (required for its triggers)
-    timeoutSeconds: 540,
+// Cloud Tasks queue: videos asked at the same time wait their turn instead of sharing one server (and timing out).
+// One video per instance (concurrency 1), two at a time at most, 30 min each, one retry when an instance dies.
+exports.renderDemoVideoQueue = require("firebase-functions/v2/tasks").onTaskDispatched({
+    region: "northamerica-northeast1",
+    timeoutSeconds: 1800,
     memory: "8GiB",
     cpu: 4,
-    retry: false
-}, async (event) => {
-    await require("./demos/video-job").runJob(event.params.jobId).catch(err => console.error("[Demo video job]", err.message));
+    concurrency: 1,
+    maxInstances: 2,
+    rateLimits: { maxConcurrentDispatches: 2 },
+    retryConfig: { maxAttempts: 2, minBackoffSeconds: 60 }
+}, async (req) => {
+    // Errors are written on the job by runJob: only a crash or a timeout makes Cloud Tasks retry
+    await require("./demos/video-job").runJob(req.data?.jobId, { retry: req.retryCount > 0 }).catch(err => console.error("[Demo video job]", err.message));
 });
 
 // Daily check of client channels (Messenger, Instagram, WhatsApp, Gmail): tells the client and the team
