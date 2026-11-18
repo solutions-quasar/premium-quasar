@@ -597,15 +597,18 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             await run(['-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'call.txt'), '-c', 'copy', audio[ci]]);
             plan.call.timeline = timeline;
         }
-        // The live chat needs ~15 s (open, type, Harper's answer): the agent scene never runs shorter
-        for (let i = 0; i < scenes.length; i++) durs.push(Math.max(scenes[i].id === 'agent' ? 17 : 0, LEAD_IN + await durationOf(audio[i]) + TAIL));
+        // The chat scene lasts as long as its action, not a fixed time (a fixed 17 s left ~8 s of still screen):
+        // open the chat and the field (~3.6 s with the finger moves), type the question (~45 ms a character),
+        // the answer (replayed after 0.9 s), then ~3.5 s to read it
+        const chatMin = 9.6 + String(script.chatQuestion || 'Hi, how can I book an appointment?').length * 0.045;
+        for (let i = 0; i < scenes.length; i++) durs.push(Math.max(scenes[i].id === 'agent' ? chatMin : 0, LEAD_IN + await durationOf(audio[i]) + TAIL));
         if (ci >= 0 && !callTurns) { durs.splice(ci, 1); audio.splice(ci, 1); scenes.splice(ci, 1); }   // no answers: skip the call scene
 
         onProgress('recording');
         for (let i = 0; i < scenes.length; i++) {
             const sc = plan[scenes[i].id];
             const page = await (sc.html ? cardCtx : ctx).newPage();
-            if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(1300); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
+            if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(900); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
             // Never place a real call from the renderer (it would use one of the demo's 5 calls)
             await page.route('**/api/demos/*/voice/**', (route) => route.abort());
             if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
