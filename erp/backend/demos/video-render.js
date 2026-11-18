@@ -17,6 +17,15 @@ const ffmpegPath = require('ffmpeg-static');
 
 const FPS = 30;
 const W = 1920, H = 1080;
+// Formats: vertical (phone, the default: prospects open the video on their phone) or horizontal.
+// Vertical shows the pages the way a phone shows them: 390×693 CSS px at ×2.77 = 1080×1920.
+// Title cards are laid out straight at 1080×1920 (deviceScaleFactor 1).
+const FORMATS = {
+    vertical: { name: 'vertical', W: 1080, H: 1920, vw: 390, vh: 693, dsf: 1080 / 390, mobile: true },
+    horizontal: { name: 'horizontal', W, H, vw: W, vh: H, dsf: 1, mobile: false }
+};
+const formatOf = (f) => FORMATS[f === 'horizontal' ? 'horizontal' : 'vertical'];
+const MOBILE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 const VOICE = process.env.DEMO_VIDEO_VOICE || 'Telnyx.Ultra.f786b574-daa5-4673-aa0c-cbe3e8534c02';   // Katie – Friendly Fixer
 const PUBLIC_SITE = process.env.DEMO_PUBLIC_SITE || 'https://solutionsquasar.ca';
 const LEAD_IN = 0.5, TAIL = 0.8;
@@ -66,14 +75,14 @@ async function launch() {
 }
 
 // Records `seconds` of the page while `actions(t)` runs; returns when the file is written
-async function record(page, file, seconds, actions) {
+async function record(page, file, seconds, actions, F = FORMATS.horizontal) {
     const cdp = await page.context().newCDPSession(page);
-    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${F.W}:${F.H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
     let ffErr = ''; ff.stderr.on('data', d => { ffErr = (ffErr + d).slice(-4000); });
     const done = new Promise((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error('ffmpeg record: ' + ffErr.slice(-400))))));
     let last = null;
     cdp.on('Page.screencastFrame', (f) => { last = Buffer.from(f.data, 'base64'); cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => { }); });
-    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
+    await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 88, maxWidth: F.W, maxHeight: F.H, everyNthFrame: 1 });
     // A still page sends no frame: force one
     for (let i = 0; i < 40 && !last; i++) { await page.evaluate(() => { document.body.style.outline = document.body.style.outline ? '' : '0 solid transparent'; }); await sleep(50); }
     const total = Math.round(seconds * FPS);
@@ -150,9 +159,9 @@ function installVirtualClock() {
 }
 
 // Records `seconds` frame by frame; `actions(ms, clock)` runs on the virtual clock (clock.sleep, clock.now)
-async function recordFrames(page, file, seconds, actions) {
+async function recordFrames(page, file, seconds, actions, F = FORMATS.horizontal) {
     const cdp = await page.context().newCDPSession(page);
-    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${W}:${H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${F.W}:${F.H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
     let ffErr = ''; ff.stderr.on('data', d => { ffErr = (ffErr + d).slice(-4000); });
     const done = new Promise((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error('ffmpeg record: ' + ffErr.slice(-400))))));
     await page.evaluate(installVirtualClock).catch(e => console.warn('[video] virtual clock:', e.message));
@@ -198,8 +207,21 @@ const OVERLAY_CSS = `
 #qv-facts span{display:flex;flex-direction:column;gap:6px}#qv-facts small{font:500 22px/1.25 'Inter',system-ui,sans-serif;color:#b45309}
 .qv{transform:translate(-50%,-50%) scale(1.5)!important;animation:none!important}
 [class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i],.dswitch,.qa-teaser,.demo-banner,.qcta-card,.qcta-btn{display:none!important}`;
-async function prepare(page) {
-    await page.addStyleTag({ content: OVERLAY_CSS }).catch(() => { });
+// Phone (vertical) version of the overlays: a finger dot instead of the mouse, labels at the top, facts big and readable
+const PHONE_OVERLAY_CSS = `
+#qv-cursor{width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(255,255,255,.55);border:2px solid rgba(17,17,17,.55);box-shadow:0 4px 14px rgba(0,0,0,.35);filter:none}
+#qv-cursor svg{display:none}
+#qv-cursor.click::after{left:-9px;top:-9px;width:44px;height:44px;border-width:2px}
+#qv-label{left:50%;bottom:auto;top:74px;transform:translate(-50%,-6px);font-size:13px;padding:9px 15px;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#qv-label.on{transform:translate(-50%,0)}
+#qv-facts{left:12px;right:12px;bottom:auto;top:122px;gap:9px;align-items:stretch}
+#qv-facts div{font-size:16px;padding:12px 15px;border-radius:13px;gap:10px;transform:translateY(-14px)}
+#qv-facts i{width:9px;height:9px;margin-top:6px}
+#qv-facts span{gap:4px}#qv-facts small{font-size:13px}
+.qv{transform:translate(-50%,-50%)!important}`;
+async function prepare(page, F = FORMATS.horizontal) {
+    await page.addStyleTag({ content: OVERLAY_CSS + (F.mobile ? PHONE_OVERLAY_CSS : '') }).catch(() => { });
+    if (F.mobile) await page.evaluate(() => { window.__qvPhone = true; }).catch(() => { });
     await page.evaluate(() => {
         if (document.getElementById('qv-cursor')) return;
         const c = document.createElement('div'); c.id = 'qv-cursor';
@@ -208,7 +230,27 @@ async function prepare(page) {
         document.body.append(c);
     }).catch(() => { });
 }
-const label = (page, text) => page.evaluate((t) => { let l = document.getElementById('qv-label'); if (!l) { l = document.createElement('div'); l.id = 'qv-label'; document.body.append(l); } l.textContent = t; requestAnimationFrame(() => l.classList.add('on')); }, text).catch(() => { });
+
+/**
+ * Captions drawn in the picture (vertical videos: most people watch on a phone with the sound off).
+ * chunks [{ start, end, text }] in seconds from the start of the scene; fontPx in CSS px of that page.
+ * Timed with the page's own setTimeout: virtual on frame-by-frame scenes, real otherwise.
+ */
+const burnCaptions = (page, chunks, fontPx, bottom = '19%') => page.evaluate(([chunks, fontPx, bottom]) => {
+    if (!chunks.length) return;
+    const st = document.createElement('style');
+    st.textContent = `#qv-cap{position:fixed;left:50%;bottom:${bottom};transform:translateX(-50%);z-index:2147483647;width:max-content;max-width:88%;text-align:center;font:700 ${fontPx}px/1.3 'Inter','Geist',system-ui,sans-serif;color:#fff;pointer-events:none;opacity:0;transition:opacity .12s}
+        #qv-cap span{background:rgba(8,9,11,.8);padding:.18em .45em;border-radius:.35em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+        #qv-cap.on{opacity:1}`;
+    document.head.append(st);
+    const el = document.createElement('div'); el.id = 'qv-cap'; el.innerHTML = '<span></span>'; document.body.append(el);
+    const span = el.firstChild;
+    chunks.forEach(c => {
+        setTimeout(() => { span.textContent = c.text; el.classList.add('on'); }, Math.max(0, c.start * 1000));
+        setTimeout(() => { if (span.textContent === c.text) el.classList.remove('on'); }, Math.max(0, c.end * 1000));
+    });
+}, [chunks, fontPx, bottom]).catch(() => { });
+const label = (page, text) => page.evaluate((t) => { let l = document.getElementById('qv-label'); if (!l) { l = document.createElement('div'); l.id = 'qv-label'; document.body.append(l); } l.textContent = t; requestAnimationFrame(() => l.classList.add('on')); if (window.__qvPhone) setTimeout(() => l.classList.remove('on'), 3200); }, text).catch(() => { });
 const scrollTo = (page, y, ms) => page.evaluate(([y, ms]) => new Promise(res => {
     const y0 = scrollY, t0 = performance.now(), ease = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
     const step = (now) => { const t = Math.min(1, (now - t0) / ms); scrollTo(0, y0 + (y - y0) * ease(t)); t < 1 ? requestAnimationFrame(step) : res(); };
@@ -224,7 +266,7 @@ async function clickOn(page, selector) {
     await page.locator(selector).first().click({ timeout: 3000 }).catch(() => { });
     return true;
 }
-const elementY = (page, selector) => page.evaluate((s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top + scrollY - 90 : null; }, selector).catch(() => null);
+const elementY = (page, selector, offset = 90) => page.evaluate(([s, o]) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top + scrollY - o : null; }, [selector, offset]).catch(() => null);
 
 // ---------- cards (intro, compare, cta) ----------
 function brandOf(d) {
@@ -232,10 +274,29 @@ function brandOf(d) {
     return { accent: hex(d.secondaryColor && /^#[0-3]/i.test(d.secondaryColor) ? d.secondaryColor : d.primaryColor, '#1f4f5c'), deco: hex(d.primaryColor, '#c8b568'), logo: /^https?:/.test(d.logoUrl || '') ? d.logoUrl : '' };
 }
 const QUASAR = { bg: '#0B0D10', card: '#15171C', gold: '#DFA53A', goldLight: '#F0C468', text: '#F0F2F5', muted: '#A0A5B0', logo: `${PUBLIC_SITE}/logo.png` };
-function quasarCard(body) {
+// 1080×1920 layout of the title cards (same design, stacked for a phone screen)
+const VERTICAL_CARD_CSS = `
+.star{right:-300px;top:auto;bottom:-160px;margin-top:0;width:980px;height:980px}
+.brand{left:90px;top:120px;font-size:30px}.brand i{width:64px;height:64px}
+.wrap{padding:250px 90px 420px}
+.eyebrow{font-size:36px}
+h1{font-size:118px;max-width:none}
+p.sub{font-size:44px;max-width:none}
+.for{margin-bottom:56px}.for .chip{border-radius:24px;padding:18px 26px}.for .chip img{height:100px;max-width:520px}
+.foot{left:90px;right:90px;bottom:110px;font-size:28px;flex-direction:column;gap:10px}
+.btn{font-size:46px;padding:36px 58px;margin-top:64px}
+.url{font-size:34px;line-height:1.55}
+.tiles{grid-template-columns:repeat(2,1fr);gap:18px;margin-top:48px}
+.tile{padding:26px 26px;border-radius:26px;gap:8px}
+.tile .mi{width:70px;height:70px;font-size:40px;margin-bottom:4px}
+.tile b{font-size:35px}.tile small{font-size:26px}
+.wrap:has(.tiles){justify-content:flex-start;padding-top:240px}
+.logo{height:130px;max-width:620px}
+table{font-size:36px}`;
+function quasarCard(body, F = FORMATS.horizontal) {
     const q = QUASAR;
     return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <style>*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:${q.text};background:${q.bg};-webkit-font-smoothing:antialiased}
+    <style>*{box-sizing:border-box;margin:0}body{width:${F.W}px;height:${F.H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:${q.text};background:${q.bg};-webkit-font-smoothing:antialiased}
     .bg{position:absolute;inset:0;background:radial-gradient(50% 60% at 88% 8%,rgba(223,165,58,.20),transparent 62%),radial-gradient(45% 55% at 0% 100%,rgba(223,165,58,.10),transparent 60%)}
     .bg::after{content:'';position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);background-size:80px 80px;mask-image:radial-gradient(70% 70% at 50% 40%,#000,transparent)}
     .star{position:absolute;right:-140px;top:50%;width:760px;height:760px;margin-top:-380px;background:url('${q.logo}') center/contain no-repeat;mix-blend-mode:lighten;opacity:.16;animation:spin 90s linear infinite}
@@ -258,14 +319,14 @@ function quasarCard(body) {
     .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:22px;margin-top:52px}
     .tile{background:${q.card};border:1px solid rgba(255,255,255,.08);border-radius:26px;padding:34px 30px;display:flex;flex-direction:column;gap:12px}
     .tile .mi{font-family:'Material Icons Round';font-size:42px;line-height:1;color:${q.gold};width:74px;height:74px;border-radius:20px;background:rgba(223,165,58,.12);border:1px solid rgba(223,165,58,.3);display:grid;place-items:center;margin-bottom:10px}
-    .tile b{font-size:31px;letter-spacing:-.02em;line-height:1.15;color:#fff}.tile small{font-size:23px;color:${q.muted};line-height:1.35}</style></head>
+    .tile b{font-size:31px;letter-spacing:-.02em;line-height:1.15;color:#fff}.tile small{font-size:23px;color:${q.muted};line-height:1.35}${F.mobile ? VERTICAL_CARD_CSS : ''}</style></head>
     <body><div class="bg"></div><div class="star"></div><div class="brand in"><i></i>Solutions Quasar</div><div class="wrap">${body}</div></body></html>`;
 }
 
-function cardHtml(d, body) {
+function cardHtml(d, body, F = FORMATS.horizontal) {
     const b = brandOf(d);
     return `<!doctype html><html><head><meta charset="utf-8"><link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <style>*{box-sizing:border-box;margin:0}body{width:${W}px;height:${H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:#0b1114;background:#fff;-webkit-font-smoothing:antialiased}
+    <style>*{box-sizing:border-box;margin:0}body{width:${F.W}px;height:${F.H}px;overflow:hidden;font-family:'Geist',system-ui,sans-serif;color:#0b1114;background:#fff;-webkit-font-smoothing:antialiased}
     .bg{position:absolute;inset:0;background:radial-gradient(60% 70% at 85% 10%,${b.deco}33,transparent 60%),radial-gradient(60% 70% at 10% 100%,${b.accent}26,transparent 60%)}
     .wrap{position:relative;height:100%;padding:120px 160px;display:flex;flex-direction:column;justify-content:center}
     .in{opacity:0;transform:translateY(24px);animation:in .9s cubic-bezier(.2,.7,.2,1) forwards}
@@ -285,21 +346,23 @@ function cardHtml(d, body) {
     .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:56px}
     .tile{background:#fff;border:1px solid #e9ecec;border-radius:28px;padding:36px 32px;box-shadow:0 24px 50px -30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:12px}
     .tile .mi{font-family:'Material Icons Round';font-size:44px;line-height:1;color:${b.accent};width:76px;height:76px;border-radius:22px;background:${b.accent}14;display:grid;place-items:center;margin-bottom:10px}
-    .tile b{font-size:32px;letter-spacing:-.02em;line-height:1.15}.tile small{font-size:23px;color:#5b6366;line-height:1.35}</style></head><body><div class="bg"></div><div class="wrap">${body}</div></body></html>`;
+    .tile b{font-size:32px;letter-spacing:-.02em;line-height:1.15}.tile small{font-size:23px;color:#5b6366;line-height:1.35}${F.mobile ? VERTICAL_CARD_CSS : ''}</style></head><body><div class="bg"></div><div class="wrap">${body}</div></body></html>`;
 }
 
 // ---------- scenes ----------
-function scenePlan(d, script, presence) {
+function scenePlan(d, script, presence, F = FORMATS.horizontal) {
+    // On a phone the demo site opens the chat and the call from its bottom bar, the ERP has bottom tabs
+    const sel = F.mobile ? { chat: '.mbar [data-chat]', nav: '.tabs' } : { chat: '.qa-launch', nav: '.side' };
     const demoUrl = `${PUBLIC_SITE}/d/${d.slug}`;
     const b = brandOf(d);
     const intro = quasarCard(`${b.logo ? `<div class="for in" style="animation-delay:.1s"><span class="chip"><img src="${esc(b.logo)}"></span></div>` : ''}
         <div class="eyebrow in" style="animation-delay:.3s">Prepared for ${esc(d.clinicName)}</div>
         <h1 class="in" style="animation-delay:.5s">${esc(script.title || `A new online presence for ${d.clinicName}`)}</h1>
         <p class="sub in" style="animation-delay:.8s">A short walkthrough of your new website and business software</p>
-        <div class="foot in" style="animation-delay:1.1s"><span>Custom digital systems, built for you</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`);
+        <div class="foot in" style="animation-delay:1.1s"><span>Custom digital systems, built for you</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`, F);
     const compare = cardHtml(d, `<div class="eyebrow in">Today vs. with Quasar</div>
         <table><tr class="in" style="animation-delay:.2s"><th></th><th>Today</th><th>With Quasar</th></tr>
-        ${(script.compare || []).map((r, i) => `<tr class="in" style="animation-delay:${0.6 + i * 0.7}s"><td class="topic">${esc(r.topic)}</td><td class="today">${esc(r.today)}</td><td class="q">${esc(r.withQuasar)}</td></tr>`).join('')}</table>`);
+        ${(script.compare || []).map((r, i) => `<tr class="in" style="animation-delay:${0.6 + i * 0.7}s"><td class="topic">${esc(r.topic)}</td><td class="today">${esc(r.today)}</td><td class="q">${esc(r.withQuasar)}</td></tr>`).join('')}</table>`, F);
     // Benefits: only what Quasar delivers; anything else is offered as "built for you"
     const tiles = [
         ['call', 'No more missed calls', `${esc(d.erp?.agentName || 'Your AI receptionist')} answers 24/7, phone and chat`],
@@ -312,12 +375,12 @@ function scenePlan(d, script, presence) {
         ['translate', 'Bilingual', 'Answers in English and French']
     ];
     const benefits = quasarCard(`<div class="eyebrow in">What changes for you</div>
-        <div class="tiles">${tiles.map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.4 + i * 0.55}s"><span class="mi">${ic}</span><b>${t}</b><small>${s}</small></div>`).join('')}</div>`);
+        <div class="tiles">${tiles.map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.4 + i * 0.55}s"><span class="mi">${ic}</span><b>${t}</b><small>${s}</small></div>`).join('')}</div>`, F);
     const cta = quasarCard(`<div class="eyebrow in">Next step</div>
         <h1 class="in" style="animation-delay:.3s">Let's build <em>your</em> system, together.</h1>
         <div class="in" style="animation-delay:.8s"><span class="btn">Book your call, right below ↓</span></div>
         <p class="url in" style="animation-delay:1.2s">Pick your time: <b>${esc(PUBLIC_SITE.replace(/^https?:\/\//, ''))}/rdv</b> · Your demo: <b>${esc(demoUrl.replace(/^https?:\/\//, ''))}</b></p>
-        <div class="foot in" style="animation-delay:1.5s"><span>solutionsquasar.ca</span><span>100% custom · You own it</span></div>`);
+        <div class="foot in" style="animation-delay:1.5s"><span>solutionsquasar.ca</span><span>100% custom · You own it</span></div>`, F);
 
     return {
         intro: { html: intro },
@@ -339,7 +402,7 @@ function scenePlan(d, script, presence) {
                     await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
                 }
             }
-        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`) },
+        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`, F) },
         site: {
             url: `${demoUrl}?lang=en`,
             frames: true,
@@ -348,7 +411,7 @@ function scenePlan(d, script, presence) {
                 // Scroll to each section as the sentence about it starts (the scroll takes ~1.1 s)
                 for (const sec of ['services', 'about', 'reviews', 'contact']) {
                     if (!(await at(sec, 700))) continue;
-                    const y = await elementY(page, `#${sec}`);
+                    const y = await elementY(page, `#${sec}`, F.mobile ? 64 : 90);
                     if (y !== null) await scrollTo(page, y, 1100);
                 }
             }
@@ -359,7 +422,7 @@ function scenePlan(d, script, presence) {
             async act(page, ms) {
                 await label(page, `${d.erp?.agentName || 'Your AI receptionist'} · AI receptionist, 24/7`);
                 await sleep(700);
-                await clickOn(page, '.qa-launch');
+                await clickOn(page, sel.chat);
                 await sleep(900);
                 await clickOn(page, '.qa-f input');
                 await page.locator('.qa-f input').pressSequentially(script.chatQuestion || 'Hi, how can I book an appointment?', { delay: 42 }).catch(() => { });
@@ -377,10 +440,13 @@ function scenePlan(d, script, presence) {
                 const t0 = Date.now();
                 await label(page, `${d.erp?.agentName || 'Your AI receptionist'} answers the phone too · 24/7`);
                 await sleep(400);
-                await clickOn(page, '.qa-launch');
-                await sleep(500);
-                await clickOn(page, '.qa-call');
-                await sleep(600);
+                if (F.mobile) { await clickOn(page, '.mbar [data-call]'); await sleep(700); }
+                else {
+                    await clickOn(page, '.qa-launch');
+                    await sleep(500);
+                    await clickOn(page, '.qa-call');
+                    await sleep(600);
+                }
                 await page.evaluate(() => { const b = document.querySelector('.qv-go'); if (b) b.onclick = (e) => e.preventDefault(); }).catch(() => { });
                 await clickOn(page, '.qv-go');
                 await page.evaluate(() => { const c = document.getElementById('qv-cursor'); if (c) c.style.transform = `translate(${innerWidth * .82}px, ${innerHeight * .86}px)`; }).catch(() => { });
@@ -412,24 +478,29 @@ function scenePlan(d, script, presence) {
                 // Click each module as the sentence about it starts (cursor travel ~1 s, then the click)
                 for (const [cue, nav] of [['pipeline', 'crm'], ['calendar', 'calendar'], ['inbox', 'inbox']]) {
                     if (!(await at(cue, 1250))) await sleep(ms * 0.22);
-                    await clickOn(page, `.side [data-nav="${nav}"]`);
+                    await clickOn(page, `${sel.nav} [data-nav="${nav}"]`);
                 }
             }
         }
     };
 }
 
-async function renderVideo(d, script, presence, { out, onProgress = () => { } } = {}) {
+async function renderVideo(d, script, presence, { out, onProgress = () => { }, format = 'vertical' } = {}) {
+    const F = formatOf(format);
+    // Vertical: captions drawn in the picture (watched on a phone, often muted)
+    const burn = F.mobile;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qvid-'));
-    const plan = scenePlan(d, script, presence);
+    const plan = scenePlan(d, script, presence, F);
     const scenes = script.scenes.filter(s => plan[s.id]);
 
     const audio = scenes.map((_, i) => path.join(dir, `a${i}.mp3`));
     const durs = [];
     const browser = await launch();
     try {
-        const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, locale: 'en-US' });
+        // Pages as the viewer's screen shows them (a phone for vertical); title cards at the video's own size
+        const ctx = await browser.newContext({ viewport: { width: F.vw, height: F.vh }, deviceScaleFactor: F.dsf, locale: 'en-US', ...(F.mobile ? { isMobile: true, hasTouch: true, userAgent: MOBILE_UA } : {}) });
         await ctx.addInitScript(() => { try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { } });
+        const cardCtx = F.mobile ? await browser.newContext({ viewport: { width: F.W, height: F.H }, deviceScaleFactor: 1, locale: 'en-US' }) : ctx;
 
         // Off camera: ask the demo's real agent (same chat as visitors) — its answers are replayed / spoken on camera
         const askAgent = async (questions) => {
@@ -438,8 +509,8 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
             try {
                 warm.on('response', async (r) => { if (/\/api\/demos\/[^/]+\/agent$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST' && r.ok()) { try { replies.push(await r.text()); } catch (_) { } } });
                 await warm.goto(plan.agent.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
-                await warm.waitForSelector('.qa-launch', { timeout: 20000 });
-                await warm.click('.qa-launch');
+                await warm.waitForSelector(F.mobile ? '.mbar [data-chat]' : '.qa-launch', { timeout: 20000 });
+                await warm.click(F.mobile ? '.mbar [data-chat]' : '.qa-launch');
                 for (const q of questions) {
                     const n = replies.length;
                     await warm.fill('.qa-f input', q);
@@ -533,14 +604,14 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
         onProgress('recording');
         for (let i = 0; i < scenes.length; i++) {
             const sc = plan[scenes[i].id];
-            const page = await ctx.newPage();
+            const page = await (sc.html ? cardCtx : ctx).newPage();
             if (scenes[i].id === 'agent' && agentAnswer) await page.route('**/api/demos/*/agent', async (route) => { await sleep(1300); await route.fulfill({ status: 200, contentType: 'application/json', body: agentAnswer }); });
             // Never place a real call from the renderer (it would use one of the demo's 5 calls)
             await page.route('**/api/demos/*/voice/**', (route) => route.abort());
             if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
             else {
                 // Pages with a map or live data never reach "network idle": wait for the content itself, retry a failed load
-                const ready = { site: '.hero h1', agent: '.hero h1', call: '.hero h1', erp: '.side .nav-item' }[scenes[i].id] || 'body';
+                const ready = { site: '.hero h1', agent: '.hero h1', call: '.hero h1', erp: F.mobile ? '.tabs [data-nav]' : '.side .nav-item' }[scenes[i].id] || 'body';
                 for (let k = 0; k < 3; k++) {
                     await page.goto(sc.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
                     const ok = await page.waitForSelector(ready, { timeout: 20000 }).then(() => true).catch(() => false);
@@ -549,13 +620,14 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
                 }
                 await page.waitForLoadState('load', { timeout: 15000 }).catch(() => { });
                 await sleep(1800);
-                await prepare(page);
+                await prepare(page, F);
                 await page.evaluate(() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('in'))).catch(() => { });
             }
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
             const rec = sc.frames ? recordFrames : record;
             const t1 = Date.now();
             const stats = await rec(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
+                if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : '19%');
                 if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
                 // Scene clock: virtual for frame-by-frame scenes, real otherwise
                 const t0 = Date.now();
@@ -564,7 +636,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
                 const cues = scenes[i].cues || {};
                 const at = async (cue, lead = 0) => { if (cues[cue] === undefined) return false; const wait = cues[cue] - lead - clk.now(); if (wait > 0) await clk.sleep(wait); return true; };
                 await sc.act(page, ms, at, clk);
-            });
+            }, F);
             if (stats) console.log(`[video] ${scenes[i].id}: ${stats.frames} frames, ${stats.shots} captures, ${((Date.now() - t1) / 1000).toFixed(1)} s`);
             await page.close();
             onProgress(`scene ${i + 1}/${scenes.length}`);
@@ -590,7 +662,35 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { } } 
     let offset = 0;
     scenes.forEach((s, i) => { (s.lines || []).forEach(l => cues.push({ ...l, start: offset + l.start, end: Math.min(offset + l.end, offset + durs[i]) })); offset += durs[i]; });
     const vtt = toVtt(cues);
-    return { out, vtt, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1), cues: s.cues || {} })) };
+    return { out, vtt, format: F.name, burned: burn, seconds: Math.round(total), scenes: scenes.map((s, i) => ({ id: s.id, seconds: +durs[i].toFixed(1), cues: s.cues || {} })) };
+}
+
+/** Spoken lines → caption chunks of about `perCue` characters, timed by their share of the characters. */
+function cueChunks(lines, perCue = 80) {
+    const out = [];
+    for (const l of lines) {
+        const text = String(l.text || '').replace(/\s+/g, ' ').trim();
+        if (!text) continue;
+        const full = l.who ? `${l.who}: ${text}` : text;
+        const words = full.split(' ');
+        const k = Math.max(1, Math.ceil(full.length / perCue));
+        const target = full.length / k;
+        const groups = [[]];
+        let len = 0;
+        for (const w of words) {
+            if (len > 0 && len + w.length / 2 > target * groups.length && groups.length < k) groups.push([]);
+            groups[groups.length - 1].push(w); len += w.length + 1;
+        }
+        const total = groups.reduce((a, g) => a + g.join(' ').length, 0) || 1;
+        let t = l.start;
+        for (const g of groups) {
+            const txt = g.join(' ');
+            const d = (l.end - l.start) * (txt.length / total);
+            out.push({ start: t, end: t + d, text: txt });
+            t += d;
+        }
+    }
+    return out;
 }
 
 /** WebVTT: long sentences are cut into cues of 2 short lines, timed by their share of the characters. */
@@ -625,4 +725,4 @@ function toVtt(lines) {
     return out.join('\n');
 }
 
-module.exports = { renderVideo, _tts: tts, _toVtt: toVtt };
+module.exports = { renderVideo, FORMATS, _tts: tts, _toVtt: toVtt, _cueChunks: cueChunks };

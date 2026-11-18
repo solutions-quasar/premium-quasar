@@ -142,6 +142,10 @@ window.openDemoVideo = async (id) => {
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
     const body = ov.querySelector('[data-body]');
     const shareUrl = `${PUBLIC_SITE}/d/${demo.slug}/video`;
+    // Vertical (phone) by default: prospects open the video on their phone
+    const fmtPick = (cur) => `<select data-fmt class="form-input" style="width:auto;height:32px;padding:0 10px;font-size:.8rem;margin:0;" title="${L('Format de la vidéo', 'Video format')}">
+        <option value="vertical" ${cur !== 'horizontal' ? 'selected' : ''}>${L('Verticale (téléphone)', 'Vertical (phone)')}</option>
+        <option value="horizontal" ${cur === 'horizontal' ? 'selected' : ''}>${L('Horizontale (ordinateur)', 'Horizontal (computer)')}</option></select>`;
     const btn = (k, icon, label, main = false) => `<button class="btn ${main ? 'btn-primary' : 'btn-secondary'} btn-sm" data-k="${k}" style="display:inline-flex;align-items:center;gap:6px;"><span class="material-icons" style="font-size:16px;">${icon}</span>${label}</button>`;
     function paint() {
         const v = demo.video || {};
@@ -155,18 +159,19 @@ window.openDemoVideo = async (id) => {
                 <div style="height:10px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden;margin:16px auto;max-width:480px;"><div style="height:100%;width:${Math.max(3, p.pct || 0)}%;background:linear-gradient(90deg,#DFA53A,#F0C468);transition:width .6s;"></div></div>
                 <p class="text-muted" style="font-size:.86rem;">${L('Environ 4 à 6 minutes. Vous pouvez fermer cette fenêtre : la vidéo continue sur le serveur et la carte de la démo se met à jour.', 'About 4 to 6 minutes. You can close this window: the video keeps going on the server and the demo card updates.')}</p></div>`;
         } else if (v.status === 'done' && v.url) {
-            body.innerHTML = `<video controls playsinline preload="metadata" poster="${escA(v.thumb || '')}" src="${escA(v.url)}" style="width:100%;border-radius:12px;background:#000;aspect-ratio:16/9;">${v.captions ? `<track kind="captions" srclang="en" label="English" src="${API_BASE}/api/demos/${id}/video/captions.vtt?v=${escA(v.jobId || '')}" default>` : ''}</video>
+            const vert = v.format === 'vertical';
+            body.innerHTML = `<video controls playsinline preload="metadata" poster="${escA(v.thumb || '')}" src="${escA(v.url)}" style="${vert ? 'display:block;margin:0 auto;height:min(68vh,640px);max-width:100%;aspect-ratio:9/16;' : 'width:100%;aspect-ratio:16/9;'}border-radius:12px;background:#000;">${v.captions ? `<track kind="captions" srclang="en" label="English" src="${API_BASE}/api/demos/${id}/video/captions.vtt?v=${escA(v.jobId || '')}" default>` : ''}</video>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:.84rem;" class="text-muted">
                     <span>${escA(v.title || '')}</span><span>· ${Math.floor((v.seconds || 0) / 60)}:${String((v.seconds || 0) % 60).padStart(2, '0')}</span><span>· ${L('créée le', 'made on')} ${fmt(v.at)}</span>
                     <span>· ${v.views ? `👀 ${L('vue', 'viewed')} ${v.views}× (${L('dernière', 'last')} ${fmt(v.lastViewAt)})` : L('pas encore vue par le prospect', 'not viewed by the prospect yet')}</span></div>
                 ${v.error ? `<div style="color:#fca5a5;font-size:.82rem;margin-top:8px;">${L('La dernière tentative a échoué', 'The last attempt failed')} : ${escA(v.error)}</div>` : ''}
                 <div style="display:flex;gap:8px;margin-top:14px;"><input class="form-input" readonly value="${escA(shareUrl)}" style="flex:1;font-family:ui-monospace,monospace;font-size:.82rem;">${btn('copy', 'content_copy', L('Copier le lien', 'Copy link'), true)}</div>
-                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;justify-content:flex-end;">${btn('page', 'open_in_new', L('Page de partage', 'Share page'))}<a class="btn btn-secondary btn-sm" href="${escA(v.url)}" download="video-${escA(demo.slug)}.mp4" target="_blank" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;"><span class="material-icons" style="font-size:16px;">download</span>MP4</a>${v.vttUrl ? `<a class="btn btn-secondary btn-sm" href="${escA(v.vttUrl)}" download="sous-titres-${escA(demo.slug)}.vtt" target="_blank" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;" title="${L('Sous-titres (WebVTT) pour YouTube, LinkedIn…', 'Captions (WebVTT) for YouTube, LinkedIn…')}"><span class="material-icons" style="font-size:16px;">closed_caption</span>${L('Sous-titres', 'Captions')}</a>` : ''}${btn('make', 'refresh', L('Régénérer', 'Regenerate'))}</div>`;
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;justify-content:flex-end;">${btn('page', 'open_in_new', L('Page de partage', 'Share page'))}<a class="btn btn-secondary btn-sm" href="${escA(v.url)}" download="video-${escA(demo.slug)}.mp4" target="_blank" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;"><span class="material-icons" style="font-size:16px;">download</span>MP4</a>${v.vttUrl ? `<a class="btn btn-secondary btn-sm" href="${escA(v.vttUrl)}" download="sous-titres-${escA(demo.slug)}.vtt" target="_blank" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;" title="${L('Sous-titres (WebVTT) pour YouTube, LinkedIn…', 'Captions (WebVTT) for YouTube, LinkedIn…')}"><span class="material-icons" style="font-size:16px;">closed_caption</span>${L('Sous-titres', 'Captions')}</a>` : ''}${fmtPick(v.format)}${btn('make', 'refresh', L('Régénérer', 'Regenerate'))}</div>`;
         } else {
             body.innerHTML = `<p style="margin-top:0;line-height:1.6;">${L('Une vidéo d\'environ 2 minutes, en anglais, avec la voix de Katie : sa présence actuelle et ce qu\'elle lui coûte, son nouveau site, Harper en direct au clavardage et au téléphone, son logiciel, ce qui change pour lui, puis l\'invitation à réserver un appel.', 'A video of about 2 minutes, in English, with Katie\'s voice: their current presence and what it costs them, their new site, Harper live in chat and on the phone, their software, what changes for them, then the invitation to book a call.')}</p>
                 <p class="text-muted" style="font-size:.84rem;line-height:1.55;">${L('Seulement pour les prospects qui ont montré de l\'intérêt. Environ 4 à 6 minutes sur le serveur. Ne passe aucun vrai appel.', 'Only for prospects who showed interest. About 4 to 6 minutes on the server. Never places a real call.')}</p>
                 ${v.status === 'error' ? `<div style="color:#fca5a5;font-size:.84rem;margin-bottom:10px;">${L('La dernière tentative a échoué', 'The last attempt failed')} : ${escA(v.error || '')}</div>` : ''}
-                ${btn('make', 'movie', L('Générer la vidéo', 'Generate the video'), true)}`;
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">${fmtPick('vertical')}${btn('make', 'movie', L('Générer la vidéo', 'Generate the video'), true)}</div>`;
         }
         body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => act(b.dataset.k, b));
     }
@@ -177,7 +182,8 @@ window.openDemoVideo = async (id) => {
             if (demo.video?.status === 'done' && !(await (window.erpConfirm || window.confirm)(L('Refaire la vidéo ? La nouvelle remplacera l\'actuelle au même lien.', 'Make the video again? The new one replaces the current one at the same link.')))) return;
             b.disabled = true;
             try {
-                const res = await fetch(`${API_BASE}/api/demos/${id}/video`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}` } });
+                const format = body.querySelector('[data-fmt]')?.value === 'horizontal' ? 'horizontal' : 'vertical';
+                const res = await fetch(`${API_BASE}/api/demos/${id}/video`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ format }) });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
                 demo.video = { ...(demo.video || {}), status: 'queued', jobId: data.jobId };
@@ -189,7 +195,7 @@ window.openDemoVideo = async (id) => {
         unsub?.();
         unsub = onSnapshot(fdoc(db, 'demo_videos', jobId), (s) => {
             job = s.data() || null;
-            if (job?.status === 'done') demo.video = { ...(demo.video || {}), status: 'done', url: job.url, thumb: job.thumb, vttUrl: job.vttUrl, captions: !!job.vtt, jobId: s.id, seconds: job.seconds, title: job.title, at: job.finishedAt, views: 0, error: null };
+            if (job?.status === 'done') demo.video = { ...(demo.video || {}), status: 'done', url: job.url, thumb: job.thumb, vttUrl: job.vttUrl, captions: !!job.vtt && !job.burned, burned: !!job.burned, format: job.format || 'horizontal', jobId: s.id, seconds: job.seconds, title: job.title, at: job.finishedAt, views: 0, error: null };
             if (job?.status === 'error') demo.video = { ...(demo.video || {}), status: demo.video?.url ? 'done' : 'error', error: job.error };
             paint();
             if (job && ['done', 'error'].includes(job.status)) { renderDemosGrid(); if (job.status === 'done') window.showToast?.(L('Vidéo prête.', 'Video ready.'), 'success'); }

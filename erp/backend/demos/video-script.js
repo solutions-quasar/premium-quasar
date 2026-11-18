@@ -70,11 +70,18 @@ function factsOf(d, p) {
     return f;
 }
 
-async function writeScript(d, presence) {
+// Vertical video: watched on a phone, shorter, and the phone experience is the thread of the story
+const PHONE = `
+
+FORMAT: this video is VERTICAL and watched on a phone, the same way their customers find them. Keep it short: 150–175 words in total (hard limit 185), which overrides the word counts above. Per scene: intro 1 beat ≤ 12 words; today 4 beats ≤ 13; site 3 beats ≤ 10; agent 2 beats ≤ 11; call 1 beat ≤ 11; erp 4 beats ≤ 8; benefits 3 beats ≤ 12; cta 2 beats ≤ 10.
+Phone first: the screen shows every page on a phone. In "today", say once that this is what their customers see on their phone, and give the measured mobile facts (mobile speed score, seconds until the page shows on a phone, layout) with what they cost. In "site", say the new site is built for the phone first (one tap to call, to write or to book). In "erp", say they run it from their phone too. Never quote a share of mobile users or any statistic that is not in FACTS.`;
+
+async function writeScript(d, presence, { format = 'vertical' } = {}) {
     if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY manquant sur le serveur.');
+    const phone = format !== 'horizontal';
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 50000, maxRetries: 0 });
     const ask = async (input) => JSON.parse((await openai.responses.create({
-        model: MODEL, instructions: INSTRUCTIONS, reasoning: { effort: 'low' }, input,
+        model: MODEL, instructions: INSTRUCTIONS + (phone ? PHONE : ''), reasoning: { effort: 'low' }, input,
         text: { format: { type: 'json_schema', name: 'video_script', schema: SCHEMA, strict: true } }
     })).output_text || '{}');
     const facts = `FACTS (JSON):\n${JSON.stringify(factsOf(d, presence))}`;
@@ -82,8 +89,10 @@ async function writeScript(d, presence) {
     // Models tend to overshoot: one tightening pass keeps the video around 80 s
     const words = (x) => (x.scenes || []).reduce((n, sc) => n + (sc.beats || []).reduce((m, b) => m + String(b.text || '').split(/\s+/).filter(Boolean).length, 0), 0);
     // Up to 2 tightening passes with hard per-scene limits (the chat and the call already take time on screen)
-    const LIMITS = 'intro ≤ 14, today ≤ 45, site ≤ 30, agent ≤ 26, call ≤ 12, erp ≤ 34, benefits ≤ 45, cta ≤ 16 words';
-    for (let k = 0; k < 2 && words(s) > 240; k++) s = await ask(`${facts}\n\nDRAFT TO SHORTEN (${words(s)} words, far too long). Rewrite it at 200–225 words in total (${LIMITS}): shorter sentences, cut repetition and filler, keep the same facts, scenes, beat structure and cues, keep the best lines:\n${JSON.stringify(s)}`);
+    const LIMITS = phone ? 'intro ≤ 12, today ≤ 50, site ≤ 30, agent ≤ 22, call ≤ 11, erp ≤ 32, benefits ≤ 36, cta ≤ 20 words'
+        : 'intro ≤ 14, today ≤ 45, site ≤ 30, agent ≤ 26, call ≤ 12, erp ≤ 34, benefits ≤ 45, cta ≤ 16 words';
+    const [max, range] = phone ? [185, '150–170'] : [240, '200–225'];
+    for (let k = 0; k < 2 && words(s) > max; k++) s = await ask(`${facts}\n\nDRAFT TO SHORTEN (${words(s)} words, far too long). Rewrite it at ${range} words in total (${LIMITS}): shorter sentences, cut repetition and filler, keep the same facts, scenes, beat structure and cues, keep the best lines:\n${JSON.stringify(s)}`);
     const byId = Object.fromEntries((s.scenes || []).map(x => [x.id, (x.beats || []).map(b => ({ cue: CUES.includes(b.cue) ? b.cue : 'none', text: String(b.text || '').trim() })).filter(b => b.text)]));
     return {
         title: String(s.title || '').slice(0, 80),

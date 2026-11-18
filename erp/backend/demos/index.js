@@ -415,7 +415,7 @@ function mountDemos(app, { verifyToken }) {
 
     // Presentation video: staff asks for it (manual only), the renderDemoVideo function makes it — see video-job.js
     router.post('/:id/video', verifyToken, staff, async (req, res) => {
-        try { res.json({ success: true, ...(await require('./video-job').requestVideo(req.params.id, req.user)) }); }
+        try { res.json({ success: true, ...(await require('./video-job').requestVideo(req.params.id, req.user, { format: req.body?.format })) }); }
         catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
     });
     router.get('/:id/video/captions.vtt', async (req, res) => {

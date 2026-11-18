@@ -29,16 +29,17 @@ async function upload(file, dest, contentType) {
     return `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(dest)}?alt=media&token=${token}`;
 }
 
-function thumbnail(video, out) {
+function thumbnail(video, out, vertical = false) {
     return new Promise((resolve, reject) => {
-        const p = spawn(require('ffmpeg-static'), ['-y', '-ss', '2.5', '-i', video, '-frames:v', '1', '-vf', 'scale=1280:-2', '-q:v', '3', out], { stdio: ['ignore', 'ignore', 'pipe'] });
+        const p = spawn(require('ffmpeg-static'), ['-y', '-ss', '2.5', '-i', video, '-frames:v', '1', '-vf', vertical ? 'scale=720:-2' : 'scale=1280:-2', '-q:v', '3', out], { stdio: ['ignore', 'ignore', 'pipe'] });
         let e = ''; p.stderr.on('data', d => { e += d; });
         p.on('close', c => (c === 0 ? resolve() : reject(new Error('thumbnail: ' + e.slice(-300)))));
     });
 }
 
-/** Staff: queue a video for a demo (refused while one is already being made). */
-async function requestVideo(demoId, user) {
+/** Staff: queue a video for a demo (refused while one is already being made). format: 'vertical' (default, phone) | 'horizontal' */
+async function requestVideo(demoId, user, { format } = {}) {
+    format = format === 'horizontal' ? 'horizontal' : 'vertical';
     const ref = db.collection('demos').doc(String(demoId));
     const snap = await ref.get();
     if (!snap.exists) throw err('Démo introuvable.', 404);
@@ -46,7 +47,7 @@ async function requestVideo(demoId, user) {
     if (v && ['queued', 'running'].includes(v.status) && Date.now() - Date.parse(v.at || 0) < 15 * 60e3) throw err('Une vidéo est déjà en préparation pour cette démo.', 409);
     const job = db.collection('demo_videos').doc();
     const at = new Date().toISOString();
-    await job.set({ demoId: ref.id, status: 'queued', createdAt: at, createdBy: user?.email || null, progress: { step: 'queued', pct: 0 } });
+    await job.set({ demoId: ref.id, status: 'queued', format, createdAt: at, createdBy: user?.email || null, progress: { step: 'queued', pct: 0 } });
     await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb } } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
     return { jobId: job.id };
 }
@@ -65,11 +66,12 @@ async function runJob(jobId) {
         const d = { id: job.demoId, ...(await demoRef.get()).data() };
         const presence = await require('./presence').getPresence(job.demoId);
         await step('script', 12);
-        const script = await require('./video-script').writeScript(d, presence);
+        const format = job.format === 'horizontal' ? 'horizontal' : 'vertical';
+        const script = await require('./video-script').writeScript(d, presence, { format });
         await step('voice', 20, { title: script.title });
         const out = path.join(dir, 'video.mp4');
         const r = await require('./video-render').renderVideo(d, script, presence, {
-            out,
+            out, format,
             onProgress: (s) => {
                 const m = /scene (\d+)\/(\d+)/.exec(s);
                 if (m) step('recording', Math.round(25 + 65 * (+m[1] / +m[2])), { scene: `${m[1]}/${m[2]}` });
@@ -78,13 +80,14 @@ async function runJob(jobId) {
         });
         await step('upload', 95);
         const thumbFile = path.join(dir, 'thumb.jpg');
-        await thumbnail(out, thumbFile);
+        await thumbnail(out, thumbFile, r.format === 'vertical');
         const base = `demos/video/${job.demoId}/${jobId}`;
         const vttFile = path.join(dir, 'captions.vtt');
         fs.writeFileSync(vttFile, r.vtt || 'WEBVTT\n');
         const [url, thumb, vttUrl] = await Promise.all([upload(out, `${base}.mp4`, 'video/mp4'), upload(thumbFile, `${base}.jpg`, 'image/jpeg'), upload(vttFile, `${base}.vtt`, 'text/vtt')]);
-        const video = { status: 'done', jobId, url, thumb, vttUrl, captions: !!r.vtt, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
-        await jobRef.set({ status: 'done', progress: { step: 'done', pct: 100 }, url, thumb, vttUrl, vtt: r.vtt || '', seconds: r.seconds, title: script.title || '', script, renderSeconds: Math.round((Date.now() - t0) / 1000), finishedAt: new Date().toISOString() }, { merge: true });
+        // Vertical videos have their captions in the picture: no second caption track on top
+        const video = { status: 'done', jobId, url, thumb, vttUrl, captions: !!r.vtt && !r.burned, burned: !!r.burned, format: r.format, seconds: r.seconds, title: script.title || '', at: new Date().toISOString(), page: `${PUBLIC}/d/${d.slug}/video`, views: 0 };
+        await jobRef.set({ status: 'done', progress: { step: 'done', pct: 100 }, url, thumb, vttUrl, vtt: r.vtt || '', burned: !!r.burned, format: r.format, seconds: r.seconds, title: script.title || '', script, renderSeconds: Math.round((Date.now() - t0) / 1000), finishedAt: new Date().toISOString() }, { merge: true });
         await demoRef.set({ video }, { merge: true });
         console.log(`[Demo video] ${d.clinicName}: ${r.seconds}s video in ${Math.round((Date.now() - t0) / 1000)}s`);
         return video;
