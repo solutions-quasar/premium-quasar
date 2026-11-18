@@ -426,7 +426,10 @@ function setupForm(d) {
         } catch (err) {
             console.error('Demo request failed:', err);
             btn.disabled = false; btn.innerHTML = `${esc(T.send)} ${icon('send')}`;
-            alert(T.error);
+            // Shown in the form, never a browser dialog
+            let note = document.getElementById('form-err');
+            if (!note) { note = document.createElement('p'); note.id = 'form-err'; note.setAttribute('role', 'alert'); note.style.cssText = 'color:#b42318;font-weight:600;margin:10px 0 0;'; btn.insertAdjacentElement('afterend', note); }
+            note.textContent = T.error;
         }
     });
 }

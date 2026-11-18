@@ -4,6 +4,7 @@ import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
 import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=2';
+import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
 
@@ -21,7 +22,7 @@ const erpUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}/erp` : `${PUBLIC_SIT
 window.generateDemoErp = async (id, btn) => {
     const demo = demosList.find(d => d.id === id);
     if (!demo) return;
-    if (demo.erp?.contacts?.length && !(await (window.erpConfirm || window.confirm)(L('Régénérer l\'ERP de démo ? Les données fictives actuelles seront remplacées.', 'Regenerate the demo ERP? The current sample data will be replaced.')))) return;
+    if (demo.erp?.contacts?.length && !(await window.erpConfirm(L('Régénérer l\'ERP de démo ? Les données fictives actuelles seront remplacées.', 'Regenerate the demo ERP? The current sample data will be replaced.')))) return;
     const tab = window.open('about:blank', '_blank');     // opened now so the browser does not block it later
     const original = btn.innerHTML;
     btn.disabled = true;
@@ -179,7 +180,7 @@ window.openDemoVideo = async (id) => {
         if (k === 'copy') { await navigator.clipboard.writeText(shareUrl).catch(() => { }); return window.showToast?.(L('Lien copié.', 'Link copied.'), 'success'); }
         if (k === 'page') return window.open(shareUrl, '_blank');
         if (k === 'make') {
-            if (demo.video?.status === 'done' && !(await (window.erpConfirm || window.confirm)(L('Refaire la vidéo ? La nouvelle remplacera l\'actuelle au même lien.', 'Make the video again? The new one replaces the current one at the same link.')))) return;
+            if (demo.video?.status === 'done' && !(await window.erpConfirm(L('Refaire la vidéo ? La nouvelle remplacera l\'actuelle au même lien.', 'Make the video again? The new one replaces the current one at the same link.')))) return;
             b.disabled = true;
             try {
                 const format = body.querySelector('[data-fmt]')?.value === 'horizontal' ? 'horizontal' : 'vertical';

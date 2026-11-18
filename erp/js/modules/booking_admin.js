@@ -9,6 +9,7 @@
  */
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, doc, updateDoc, addDoc, deleteDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !['5002', '5003'].includes(location.port) ? 'http://localhost:5000' : '';
 const SITE = 'https://solutionsquasar.ca';
@@ -179,7 +180,7 @@ export async function openBookingAdmin(tab = 'team') {
                         location.href = r.url; return;
                     }
                     case 'disconnect':
-                        if (!confirm(L('Déconnecter ce Google Agenda ? Ce membre ne sera plus réservable.', 'Disconnect this Google Calendar? This member will no longer be bookable.'))) return;
+                        if (!(await window.erpConfirm(L('Déconnecter ce Google Agenda ? Ce membre ne sera plus réservable.', 'Disconnect this Google Calendar? This member will no longer be bookable.')))) return;
                         await api(`/members/${card.dataset.m}/disconnect`, { method: 'POST' }); await load(); return show('team');
                     case 'saveMember': {
                         const weekly = {};
@@ -204,7 +205,7 @@ export async function openBookingAdmin(tab = 'team') {
                         return toast(L('Lien copié.', 'Link copied.'));
                     }
                     case 'delType':
-                        if (!confirm(L('Supprimer ce type de rendez-vous ? Les liens vers sa page ne fonctionneront plus.', 'Delete this appointment type? Links to its page will stop working.'))) return;
+                        if (!(await window.erpConfirm(L('Supprimer ce type de rendez-vous ? Les liens vers sa page ne fonctionneront plus.', 'Delete this appointment type? Links to its page will stop working.')))) return;
                         await deleteDoc(doc(db, 'booking_types', card.dataset.t)); await load(); return show('types');
                     case 'addType':
                         await addDoc(collection(db, 'booking_types'), { slug: `rdv-${Date.now().toString(36).slice(-4)}`, active: false, order: types.length + 1, name_fr: 'Nouveau rendez-vous', name_en: 'New meeting', desc_fr: '', desc_en: '', duration: 30, step: 30, bufferBefore: 0, bufferAfter: 10, minNoticeHours: 4, maxDaysAhead: 21, maxPerDay: 6, location: 'meet', assignment: 'round_robin', memberIds: [], createdAt: new Date().toISOString() });

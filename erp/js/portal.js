@@ -521,7 +521,7 @@ const mountAgenda = async () => {
     if (!el || !currentProjectId) return;
     if (agenda) return agenda.refresh(); // fresh events each time the screen opens
     try {
-        const { renderAgenda } = await import('./modules/agenda_ui.js?v=20261113');
+        const { renderAgenda } = await import('./modules/agenda_ui.js?v=20261118');
         const { renderReminders } = await import('./modules/reminders_ui.js?v=20261112');
         agenda = renderAgenda(el, {
             projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),

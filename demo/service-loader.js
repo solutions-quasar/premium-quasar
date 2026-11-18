@@ -32,7 +32,7 @@ async function loadDynamicTemplate() {
 
     } catch (error) {
         console.error("Error fetching demo data:", error);
-        alert("Failed to load demo data.");
+        document.body.insertAdjacentHTML('afterbegin', '<p role="alert" style="margin:0;padding:14px 18px;background:#fef3f2;color:#b42318;font:600 15px/1.4 system-ui,sans-serif;text-align:center;">This page could not be loaded. Please refresh. / Impossible de charger cette page, veuillez actualiser.</p>');
     }
 }
 

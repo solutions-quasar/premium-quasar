@@ -35,7 +35,7 @@ window.erpApiFetch = erpApiFetch;
 // Imports
 import { initDashboard } from './modules/dashboard.js?v=3';
 import { initCRM, addClient } from './modules/crm.js?v=3';
-import { initCalendar } from './modules/calendar.js?v=38';
+import { initCalendar } from './modules/calendar.js?v=39';
 import { initSales } from './modules/sales.js?v=16';
 import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
 import { initSms } from './modules/sms.js?v=97';
@@ -47,8 +47,8 @@ import { initTeam } from './modules/team.js?v=2';
 import { initAiAgents } from './modules/ai_agents.js?v=2';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
-import { initAutomations } from './modules/automations.js?v=4';
-import { initDemos } from './modules/demos.js?v=32';
+import { initAutomations } from './modules/automations.js?v=5';
+import { initDemos } from './modules/demos.js?v=33';
 import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
 import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=67';
 import { openAuditConfigModal } from './modules/audit.js?v=48';
@@ -200,7 +200,7 @@ async function startApp() {
 // --- ROUTING ---
 
 // Personal booking link (/rdv) from any record: client, lead, demo… (booking_admin.js, loaded on first use)
-window.bookCallFor = (ctx) => import('./modules/booking_admin.js?v=1').then(m => m.openBookingLink(typeof ctx === 'string' ? JSON.parse(ctx) : (ctx || {})));
+window.bookCallFor = (ctx) => import('./modules/booking_admin.js?v=2').then(m => m.openBookingLink(typeof ctx === 'string' ? JSON.parse(ctx) : (ctx || {})));
 
 const routes = {
     '': initDashboard,

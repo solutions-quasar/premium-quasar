@@ -7,6 +7,7 @@
  * API: /api/voice/projects/:id/calendar (GET events, POST connect, POST disconnect), PUT /api/voice/projects/:id/settings
  */
 import { STYLES } from './billing_ui.js?v=20261111';
+import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 const isEn = () => { if (window.MP_LANG) return window.MP_LANG !== 'fr'; try { return (localStorage.getItem('erp_lang') || 'en') !== 'fr'; } catch (_) { return true; } };
 const L = (fr, en) => (isEn() ? en : fr);
@@ -179,7 +180,7 @@ export function renderAgenda(container, opts) {
             catch (err) { notice('err', esc(err.message)); e.currentTarget.disabled = false; }
         });
         el.querySelector('#ag-disc')?.addEventListener('click', async (e) => {
-            if (!confirm(L('Déconnecter Google Agenda ? Vos assistants ne pourront plus réserver de rendez-vous : ils prendront un message à la place.', 'Disconnect Google Calendar? Your assistants will no longer book appointments: they will take a message instead.'))) return;
+            if (!(await window.erpConfirm(L('Déconnecter Google Agenda ? Vos assistants ne pourront plus réserver de rendez-vous : ils prendront un message à la place.', 'Disconnect Google Calendar? Your assistants will no longer book appointments: they will take a message instead.')))) return;
             e.currentTarget.disabled = true;
             try { await call('/calendar/disconnect', { method: 'POST', body: {} }); notice('ok', L('Google Agenda déconnecté.', 'Google Calendar disconnected.')); await load(); }
             catch (err) { notice('err', esc(err.message)); e.currentTarget.disabled = false; }

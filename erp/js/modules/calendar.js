@@ -3,6 +3,7 @@
 // week grid with event cards colored by kind, detail drawer on click.
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, query } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 // Google Calendar routes require the signed-in staff token
 const gFetch = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${(await auth.currentUser?.getIdToken()) || localStorage.getItem('authToken')}` } });
@@ -199,7 +200,7 @@ export async function initCalendar() {
 
     // Online booking screens (booking_admin.js), loaded on first use
     window.bookingUi = async (what, arg) => {
-        const m = await import('./booking_admin.js?v=1');
+        const m = await import('./booking_admin.js?v=2');
         return what === 'admin' ? m.openBookingAdmin() : what === 'event' ? m.showTeamEvent(arg) : m.openBookingLink(arg || {});
     };
 
@@ -824,7 +825,7 @@ window.connectGoogleCalendar = async () => {
 };
 
 window.disconnectGoogleCalendar = async () => {
-    if (!window.confirm('Déconnecter Google Agenda ? La page de réservation en ligne n\'aura plus de créneaux.')) return;
+    if (!(await window.erpConfirm('Déconnecter Google Agenda ? La page de réservation en ligne n\'aura plus de créneaux.'))) return;
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
         const resp = await gFetch(`${API_BASE}/api/integrations/google/disconnect`, {

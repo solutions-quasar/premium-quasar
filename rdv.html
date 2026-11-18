@@ -290,6 +290,17 @@
                     : `<p class="empty">${L('Ce rendez-vous ne peut plus être modifié en ligne. Écrivez-nous : <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a>', 'This meeting can no longer be changed online. Write to us: <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a>')}</p>`}`;
         }
 
+        // Cancelling: asked on the page (never a browser dialog), with an optional reason
+        function cancelHtml() {
+            const m = P.manage;
+            return `<h2>${L('Annuler ce rendez-vous ?', 'Cancel this meeting?')}</h2>
+                <div class="chosen" style="margin:14px 0 18px;"><span>${esc(dfmt(m.start))} · ${esc(tfmt(m.start))}</span></div>
+                <label class="sub" for="cancel-reason" style="display:block;margin-bottom:8px;">${L('Une raison ? (facultatif)', 'A reason? (optional)')}</label>
+                <textarea id="cancel-reason" maxlength="500" placeholder="${L('Ex. : un imprévu, je vous réécris', 'E.g. something came up, I will write back')}"></textarea>
+                ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+                <div class="acts" style="justify-content:flex-start;margin-top:16px;"><button class="btn danger" id="cancel-yes">${L('Oui, annuler le rendez-vous', 'Yes, cancel the meeting')}</button><button class="btn" id="cancel-no">${L('Garder le rendez-vous', 'Keep the meeting')}</button></div>`;
+        }
+
         function render() {
             document.documentElement.lang = lang;
             document.title = `${L('Réserver un appel', 'Book a call')} | Solutions Quasar`;
@@ -298,6 +309,7 @@
             if (step === 'loading') pane = '<div class="spin"></div>';
             else if (step === 'done') pane = doneHtml();
             else if (step === 'manage') pane = manageHtml();
+            else if (step === 'cancel') pane = cancelHtml();
             else if (step === 'form') pane = formHtml();
             else pane = pickHtml(step === 'move' ? L('Choisissez un nouveau moment', 'Pick a new time') : L('Quand êtes-vous disponible ?', 'When are you available?'));
             app.innerHTML = side() + `<section class="pane">${pane}</section>`;
@@ -327,7 +339,9 @@
             app.querySelector('#change')?.addEventListener('click', () => { keep(); step = 'pick'; render(); });
             app.querySelector('#f')?.addEventListener('submit', submit);
             app.querySelector('#move')?.addEventListener('click', async () => { error = ''; step = 'loading'; render(); await loadSlots(); step = 'move'; render(); });
-            app.querySelector('#cancel')?.addEventListener('click', cancel);
+            app.querySelector('#cancel')?.addEventListener('click', () => { error = ''; step = 'cancel'; render(); });
+            app.querySelector('#cancel-no')?.addEventListener('click', () => { error = ''; step = 'manage'; render(); });
+            app.querySelector('#cancel-yes')?.addEventListener('click', cancel);
         }
         const keep = () => { const f = app.querySelector('#f'); if (f) form = Object.fromEntries(new FormData(f)); };
 
@@ -352,9 +366,8 @@
             render();
         }
         async function cancel() {
-            if (!confirm(L('Annuler ce rendez-vous ?', 'Cancel this meeting?'))) return;
-            const reason = prompt(L('Une raison ? (facultatif)', 'A reason? (optional)')) || '';
-            try { await api(`/manage/${encodeURIComponent(Q.m)}/cancel`, { reason }); P.manage.status = 'cancelled'; }
+            const reason = (app.querySelector('#cancel-reason')?.value || '').trim();
+            try { await api(`/manage/${encodeURIComponent(Q.m)}/cancel`, { reason }); P.manage.status = 'cancelled'; step = 'manage'; error = ''; }
             catch (err) { error = errText(err); }
             render();
         }
