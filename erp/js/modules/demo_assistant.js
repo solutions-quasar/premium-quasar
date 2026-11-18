@@ -1,0 +1,239 @@
+/**
+ * Demo assistant: a chat panel in the demo editor (ERP › Démos Web). The team asks for changes in plain words,
+ * with screenshots or photos (pasted, dropped or picked), and the AI edits the form (backend demos/assistant.js).
+ * Nothing is saved by the AI: changes go into the form, the team reviews, can undo, then saves.
+ *
+ * The editor re-renders itself after each change, so the conversation lives here (one per demo) and the panel
+ * is attached again by demos.js (attachDemoAssistant).
+ */
+const isEn = () => localStorage.getItem('erp_lang') === 'en';
+const L = (fr, en) => (isEn() ? en : fr);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const CSS = `
+.da{position:fixed;right:0;bottom:0;width:min(440px,100vw);z-index:10001;display:flex;flex-direction:column;background:var(--bg-card,#121418);border-left:1px solid var(--border,#2d3139);box-shadow:-20px 0 50px rgba(0,0,0,.35)}
+.da-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border,#2d3139)}
+.da-head .material-icons{color:var(--gold,#dfa53a)}
+.da-head strong{flex:1;font-size:.95rem}
+.da-head small{display:block;font-weight:400;color:var(--text-muted,#94a3b8);font-size:.72rem}
+.da-x{background:none;border:0;color:var(--text-muted,#94a3b8);cursor:pointer;padding:6px;border-radius:8px;display:grid;place-items:center}
+.da-x:hover{background:rgba(255,255,255,.06);color:var(--text-main,#fff)}
+.da-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.da-msg{max-width:92%;padding:9px 12px;border-radius:14px;font-size:.86rem;line-height:1.5;word-wrap:break-word;white-space:pre-wrap}
+.da-msg.user{align-self:flex-end;background:rgba(223,165,58,.14);border:1px solid rgba(223,165,58,.35);border-bottom-right-radius:4px}
+.da-msg.assistant{align-self:flex-start;background:rgba(255,255,255,.04);border:1px solid var(--border,#2d3139);border-bottom-left-radius:4px}
+.da-msg.error{align-self:stretch;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.4);color:#fca5a5}
+.da-imgs{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;justify-content:flex-end}
+.da-imgs img{width:58px;height:44px;object-fit:cover;border-radius:6px;border:1px solid rgba(255,255,255,.15)}
+.da-chg{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px;align-items:center;white-space:normal}
+.da-chg span{font-size:.7rem;padding:2px 8px;border-radius:999px;background:rgba(223,165,58,.15);color:var(--gold,#dfa53a)}
+.da-undo{font-size:.72rem;border:1px solid var(--border,#2d3139);background:none;color:var(--text-muted,#94a3b8);border-radius:999px;padding:2px 9px;cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+.da-undo:hover{color:var(--text-main,#fff);border-color:var(--text-muted,#94a3b8)}
+.da-undo .material-icons{font-size:13px}
+.da-empty{color:var(--text-muted,#94a3b8);font-size:.84rem;line-height:1.55}
+.da-empty b{color:var(--text-main,#fff)}
+.da-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.da-sugg button{border:1px solid var(--border,#2d3139);background:rgba(255,255,255,.03);color:var(--text-main,#fff);border-radius:999px;padding:5px 11px;font-size:.76rem;cursor:pointer;text-align:left}
+.da-sugg button:hover{border-color:var(--gold,#dfa53a)}
+.da-think{align-self:flex-start;display:flex;align-items:center;gap:8px;color:var(--text-muted,#94a3b8);font-size:.8rem}
+.da-dots span{display:inline-block;width:6px;height:6px;margin:0 1px;border-radius:50%;background:var(--gold,#dfa53a);animation:da-b 1.2s infinite ease-in-out}
+.da-dots span:nth-child(2){animation-delay:.15s}.da-dots span:nth-child(3){animation-delay:.3s}
+@keyframes da-b{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+.da-foot{border-top:1px solid var(--border,#2d3139);padding:10px 12px 12px}
+.da-foot.over{background:rgba(223,165,58,.06);outline:1.5px dashed var(--gold,#dfa53a);outline-offset:-6px}
+.da-refs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.da-refs:empty{display:none}
+.da-ref{position:relative;width:96px;border-radius:9px;overflow:hidden;border:1px solid var(--border,#2d3139);background:rgba(255,255,255,.04)}
+.da-ref img{display:block;width:100%;height:60px;object-fit:cover}
+.da-ref select{width:100%;border:0;border-top:1px solid var(--border,#2d3139);background:transparent;color:inherit;font-size:.66rem;padding:3px 2px}
+.da-ref select option{color:#111}
+.da-ref button{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;display:grid;place-items:center;cursor:pointer;padding:0}
+.da-ref button .material-icons{font-size:13px}
+.da-row{display:flex;gap:8px;align-items:flex-end}
+.da-in{flex:1;resize:none;min-height:44px;max-height:180px;background:var(--bg-dark,#0d0f12);color:var(--text-main,#fff);border:1px solid var(--border,#2d3139);border-radius:12px;padding:10px 12px;font:inherit;font-size:.86rem}
+.da-in:focus{outline:none;border-color:var(--gold,#dfa53a)}
+.da-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--border,#2d3139);background:none;color:var(--text-muted,#94a3b8);cursor:pointer;display:grid;place-items:center;flex-shrink:0}
+.da-btn:hover{color:var(--gold,#dfa53a);border-color:var(--gold,#dfa53a)}
+.da-send{background:var(--gold,#dfa53a);border-color:var(--gold,#dfa53a);color:#000}
+.da-send:hover{color:#000;filter:brightness(1.08)}
+.da-btn:disabled{opacity:.4;cursor:default}
+.da-hint{font-size:.7rem;color:var(--text-muted,#94a3b8);margin-top:6px}
+@media (max-width:900px){.da{width:100vw}}
+`;
+
+const KINDS = [['photo', L('Photo à utiliser', 'Photo to use')], ['brand', L('Marque du client', 'Client brand')], ['inspiration', 'Inspiration']];
+const SUGGESTIONS = () => [
+    L('Ajoute les vrais avis Google', 'Add the real Google reviews'),
+    L('Rends le titre principal plus percutant', 'Make the headline punchier'),
+    L('Reprends les couleurs du logo', 'Use the logo colors'),
+    L('Ajoute les services qu\'on voit sur la capture', 'Add the services shown in the screenshot')
+];
+
+// One conversation per demo, kept while the ERP page is open
+const chats = new Map();
+let ui = null; // { el, key, ctx }
+
+/** Resize in the browser (WebP): screenshots keep more pixels so text stays readable. */
+export function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const im = new Image();
+        im.onload = () => {
+            const max = file.type === 'image/png' ? 2000 : 1600;
+            const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            URL.revokeObjectURL(url);
+            let data = c.toDataURL('image/webp', 0.82);
+            if (!data.startsWith('data:image/webp')) data = c.toDataURL('image/jpeg', 0.85);
+            resolve(data);
+        };
+        im.onerror = () => { URL.revokeObjectURL(url); reject(new Error(L('Image illisible.', 'Unreadable image.'))); };
+        im.src = url;
+    });
+}
+
+const chatOf = (key) => {
+    if (!chats.has(key)) chats.set(key, { open: false, messages: [], refs: [], draft: '', busy: false, undo: null });
+    return chats.get(key);
+};
+
+export const isDemoAssistantOpen = (key) => !!chats.get(key)?.open;
+
+export function closeDemoAssistant() {
+    if (ui) { chatOf(ui.key).open = false; ui.el.remove(); ui = null; }
+}
+
+/**
+ * Opens (or re-attaches after the editor re-rendered) the panel.
+ * ctx: { key, host, top, apiBase, getToken, getDemo: () => demo, applyDemo: (demo) => void }
+ *   applyDemo re-renders the editor with the given demo (and calls attachDemoAssistant again).
+ */
+export function openDemoAssistant(ctx) {
+    if (!document.getElementById('da-css')) document.head.insertAdjacentHTML('beforeend', `<style id="da-css">${CSS}</style>`);
+    if (ui) ui.el.remove();
+    const chat = chatOf(ctx.key);
+    chat.open = true;
+    const el = document.createElement('aside');
+    el.className = 'da';
+    el.style.top = `${ctx.top || 0}px`;
+    el.style.bottom = `${ctx.bottom || 0}px`;   // the editor's footer (Save) stays visible
+    el.innerHTML = `
+        <div class="da-head"><span class="material-icons">auto_awesome</span>
+            <strong>${L('Assistant de la démo', 'Demo assistant')}<small>${L('Les changements vont dans le formulaire : relisez, puis enregistrez.', 'Changes go into the form: review, then save.')}</small></strong>
+            <button type="button" class="da-x" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button></div>
+        <div class="da-body"></div>
+        <div class="da-foot">
+            <div class="da-refs"></div>
+            <div class="da-row">
+                <button type="button" class="da-btn da-attach" title="${L('Ajouter des images (ou collez une capture : Ctrl+V)', 'Add images (or paste a screenshot: Ctrl+V)')}"><span class="material-icons">add_photo_alternate</span></button>
+                <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+                <textarea class="da-in" rows="1" placeholder="${L('Ex. : mets la photo du camion en image d\'accueil', 'E.g. use the truck photo as hero image')}"></textarea>
+                <button type="button" class="da-btn da-send" title="${L('Envoyer', 'Send')}"><span class="material-icons">arrow_upward</span></button>
+            </div>
+            <div class="da-hint">${L('Entrée pour envoyer · Maj+Entrée : nouvelle ligne · Collez ou glissez des captures', 'Enter to send · Shift+Enter: new line · Paste or drop screenshots')}</div>
+        </div>`;
+    (ctx.host || document.body).appendChild(el);
+    ui = { el, key: ctx.key, ctx };
+
+    const body = el.querySelector('.da-body');
+    const input = el.querySelector('.da-in');
+    const send = el.querySelector('.da-send');
+    const refsBox = el.querySelector('.da-refs');
+    const fileIn = el.querySelector('input[type=file]');
+    const foot = el.querySelector('.da-foot');
+
+    const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(180, input.scrollHeight)}px`; };
+    const renderRefs = () => {
+        refsBox.innerHTML = chat.refs.map((r, i) => `<div class="da-ref"><img src="${r.data}" alt=""><button type="button" data-rm="${i}" title="${L('Retirer', 'Remove')}"><span class="material-icons">close</span></button>
+            <select data-kind="${i}">${KINDS.map(([k, l]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('');
+    };
+    const render = () => {
+        const last = chat.messages.length - 1;
+        body.innerHTML = chat.messages.length ? chat.messages.map((m, i) => {
+            if (m.role === 'user') return `<div class="da-msg user">${esc(m.text)}${m.images?.length ? `<div class="da-imgs">${m.images.map(s => `<img src="${s}" alt="">`).join('')}</div>` : ''}</div>`;
+            if (m.role === 'error') return `<div class="da-msg error">${esc(m.text)}</div>`;
+            const undo = i === last && chat.undo && m.changes?.length;
+            return `<div class="da-msg assistant">${esc(m.text)}${m.changes?.length ? `<div class="da-chg">${m.changes.map(c => `<span>${esc(c)}</span>`).join('')}${undo ? `<button type="button" class="da-undo"><span class="material-icons">undo</span>${L('Annuler', 'Undo')}</button>` : ''}</div>` : ''}</div>`;
+        }).join('') : `<div class="da-empty">${L('Dites-moi quoi changer sur cette démo, en mots simples. Vous pouvez <b>coller des captures d\'écran</b> (ancien site, Facebook, dépliant, un site qui vous inspire) ou des <b>photos de l\'entreprise</b>.', 'Tell me what to change on this demo, in plain words. You can <b>paste screenshots</b> (current site, Facebook, flyer, a site you like) or <b>photos of the business</b>.')}
+            <div class="da-sugg">${SUGGESTIONS().map(s => `<button type="button">${esc(s)}</button>`).join('')}</div></div>`;
+        if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
+        body.scrollTop = body.scrollHeight;
+        send.disabled = chat.busy;
+    };
+
+    const addFiles = async (files) => {
+        for (const f of [...files].filter(f => /^image\/(png|jpeg|webp)$/.test(f.type))) {
+            if (chat.refs.length >= 6) { window.showToast?.(L('6 images au maximum par message.', 'Up to 6 images per message.'), 'error'); break; }
+            try {
+                const data = await shrinkImage(f);
+                if (data.length > 3_900_000) { window.showToast?.(L('Image trop lourde, ignorée.', 'Image too large, skipped.'), 'error'); continue; }
+                chat.refs.push({ data, kind: f.type === 'image/png' ? 'brand' : 'photo' });
+            } catch (e) { window.showToast?.(e.message, 'error'); }
+        }
+        renderRefs();
+    };
+
+    const submit = async (text) => {
+        text = String(text ?? input.value).trim();
+        if (chat.busy || (!text && !chat.refs.length)) return;
+        const refs = chat.refs.splice(0);
+        const history = chat.messages.filter(m => m.role !== 'error').map(m => ({ role: m.role, text: m.text }));
+        chat.messages.push({ role: 'user', text: text || L('(images)', '(images)'), images: refs.map(r => r.data) });
+        input.value = ''; chat.draft = ''; grow(); renderRefs();
+        chat.busy = true; render();
+        const before = ctx.getDemo();
+        try {
+            const res = await fetch(`${ctx.apiBase}/api/demos/assistant`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await ctx.getToken()}` },
+                body: JSON.stringify({ demo: before, messages: history, message: text, images: refs.map(r => ({ data: r.data, kind: r.kind })) })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) throw new Error(data.error || (res.status === 504 ? L('Délai dépassé, réessayez.', 'Timed out, try again.') : `HTTP ${res.status}`));
+            chat.busy = false;
+            chat.messages.push({ role: 'assistant', text: data.reply, changes: (data.changes || []).map(c => c.label) });
+            const patch = data.patch || {};
+            // Editor closed meanwhile: keep the answer, change nothing
+            if (!ui || ui.el !== el || !document.body.contains(el)) { chat.undo = null; return; }
+            if (Object.keys(patch).length) {
+                const now = ctx.getDemo();   // includes edits made by hand while the AI was working
+                chat.undo = now;
+                ctx.applyDemo({ ...now, ...patch });   // re-renders the editor, which attaches this panel again
+            } else { chat.undo = null; render(); }
+        } catch (e) {
+            chat.busy = false;
+            chat.messages.push({ role: 'error', text: e.message });
+            chat.refs.unshift(...refs); renderRefs();
+            render();
+        }
+    };
+
+    el.querySelector('.da-x').onclick = () => { closeDemoAssistant(); ctx.onClose?.(); };
+    send.onclick = () => submit();
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); } });
+    input.addEventListener('input', () => { chat.draft = input.value; grow(); });
+    el.querySelector('.da-attach').onclick = () => fileIn.click();
+    fileIn.addEventListener('change', () => { addFiles(fileIn.files); fileIn.value = ''; });
+    refsBox.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b) { chat.refs.splice(+b.dataset.rm, 1); renderRefs(); } });
+    refsBox.addEventListener('change', (e) => { const s = e.target.closest('[data-kind]'); if (s) chat.refs[+s.dataset.kind].kind = s.value; });
+    el.addEventListener('paste', (e) => {
+        const files = [...(e.clipboardData?.items || [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter(Boolean);
+        if (files.length) { e.preventDefault(); addFiles(files); }
+    });
+    ['dragenter', 'dragover'].forEach(t => el.addEventListener(t, (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); foot.classList.add('over'); } }));
+    ['dragleave', 'drop'].forEach(t => el.addEventListener(t, (e) => { if (t === 'drop' || !el.contains(e.relatedTarget)) foot.classList.remove('over'); }));
+    el.addEventListener('drop', (e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
+    body.addEventListener('click', (e) => {
+        const s = e.target.closest('.da-sugg button');
+        if (s) return submit(s.textContent);
+        if (e.target.closest('.da-undo') && chat.undo) {
+            const prev = chat.undo; chat.undo = null;
+            chat.messages.push({ role: 'assistant', text: L('Modification annulée.', 'Change undone.') });
+            ctx.applyDemo(prev);
+        }
+    });
+
+    input.value = chat.draft; grow(); renderRefs(); render();
+    if (!chat.busy) setTimeout(() => input.focus({ preventScroll: true }), 30);
+}

@@ -3,6 +3,7 @@ import { storage } from '../firebase-config.js';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
+import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=1';
 
 let demosList = [];
 
@@ -90,7 +91,7 @@ window.quoteFromDemo = async (id, forceNew = false) => {
     if (!demo) return;
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261117j');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261118c');
     const ctx = { host, onClose: async () => { host.innerHTML = ''; await loadDemoQuotes(); renderDemosGrid(); } };
     const existing = (demoQuotes[id] || [])[0];
     if (existing && !forceNew) return openQuoteEditor(existing, ctx);
@@ -415,6 +416,12 @@ export async function initDemos() {
 
     renderDemosUI(container);
     await loadDemos();
+    // After a page refresh, reopen the quote that was open in the editor
+    try {
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118c');
+        const last = lastOpenQuote();
+        if (last?.demoId && last.view === '#demos' && !document.querySelector('.qe')) await window.quoteFromDemo(last.demoId);
+    } catch (e) { console.warn('[Demos] Reopen quote failed:', e.message); }
 }
 
 function renderDemosUI(container) {
@@ -605,6 +612,9 @@ async function loadDemos() {
 
 // AI-made fields the form does not show (section titles, 2nd design…): kept as-is on save
 let demoExtras = {};
+// The demo open in the editor (with the fields the form does not show: ERP, video…), for the AI assistant
+let currentDemo = {};
+const assistantKey = () => currentDemo.id || '_new';
 
 const DM_CSS = `
 .dm-ov{position:fixed;inset:0;z-index:9999;background:var(--bg-dark);display:flex;flex-direction:column;color:var(--text-main)}
@@ -709,10 +719,14 @@ const DM_CSS = `
 .dm-sw{display:flex;gap:6px;align-items:center;font-size:.75rem;color:var(--text-muted)}
 .dm-links{display:flex;flex-direction:column;gap:8px}
 .dm-links a{display:flex;align-items:center;gap:8px;justify-content:center;text-decoration:none}
+.dm-ov.dm-ai .dm-body{grid-template-columns:210px minmax(0,1fr) 440px}
+.dm-ov.dm-ai .dm-aside{visibility:hidden}
+.dm-ai-btn.on{border-color:var(--gold)!important;color:var(--gold)!important}
 .dm-foot{display:flex;align-items:center;gap:12px;padding:12px 24px;border-top:1px solid var(--border);background:var(--bg-card);flex-shrink:0}
 .dm-foot .dm-hint{flex:1;font-size:.8rem;color:var(--text-muted);display:flex;align-items:center;gap:6px}
 .dm-foot .btn{display:flex;align-items:center;gap:6px;justify-content:center}
-@media (max-width:1280px){.dm-body{grid-template-columns:200px minmax(0,1fr)}.dm-aside{display:none}}
+@media (max-width:1280px){.dm-body,.dm-ov.dm-ai .dm-body{grid-template-columns:200px minmax(0,1fr)}.dm-aside{display:none}.dm-ov.dm-ai .dm-main{padding-right:470px}}
+@media (max-width:900px){.dm-ov.dm-ai .dm-main{padding-right:14px}}
 @media (max-width:900px){
  .dm-head{padding:10px 14px;gap:10px}.dm-logo{width:38px;height:38px}
  .dm-hact .dm-tx{display:none}.dm-hact .btn{padding:8px}
@@ -780,10 +794,62 @@ const galleryRowHtml = (url = '') => `
         <div class="dm-gi"><input type="url" class="form-input gallery-img-input" placeholder="https://…" value="${escA(url)}"><button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:16px;">upload</span></button></div>
     </div>`;
 
-const closeDemoModal = () => { document.getElementById('modal-container').innerHTML = ''; document.body.style.overflow = ''; };
+const closeDemoModal = () => { closeDemoAssistant(); document.getElementById('modal-container').innerHTML = ''; document.body.style.overflow = ''; };
+
+/** Everything the editor holds right now (form + fields it does not show), as a demo object. */
+function readDemoForm() {
+    const v = (id) => document.getElementById(id)?.value ?? '';
+    const rows = (sel) => [...document.querySelectorAll(sel)];
+    const q = (row, c) => row.querySelector(c)?.value ?? '';
+    return {
+        ...currentDemo, ...demoExtras,
+        clinicName: v('demo-name').trim(), slug: v('demo-slug').trim(), websiteUrl: v('demo-website'), industry: v('demo-industry'),
+        theme: v('demo-theme'), style: v('demo-theme') === 'full' ? 'immersive' : 'editorial',
+        primaryColor: v('demo-color-primary'), secondaryColor: v('demo-color-secondary'), bgColor: v('demo-color-bg'),
+        btnRadius: parseInt(v('demo-radius-btn')) || 0, cardRadius: parseInt(v('demo-radius-card')) || 0, imgRadius: parseInt(v('demo-radius-img')) || 0,
+        email: v('demo-email'), phone: v('demo-phone'), address: v('demo-address'), logoUrl: v('demo-logo'),
+        heroHeadline: v('demo-hero-headline'), heroHeadline_fr: v('demo-hero-headline-fr'), heroSubhead: v('demo-hero-subhead'), heroSubhead_fr: v('demo-hero-subhead-fr'),
+        heroCta: v('demo-hero-cta'), heroCta_fr: v('demo-hero-cta-fr'), heroImage: v('demo-hero-image'), aboutImage: v('demo-about-image'),
+        aboutText: v('demo-about-text'), aboutText_fr: v('demo-about-text-fr'),
+        services: rows('.service-row').map(r => ({ title: q(r, '.service-title-input'), title_fr: q(r, '.service-title-fr-input'), price: q(r, '.service-price-input'), description: q(r, '.service-desc-input'), description_fr: q(r, '.service-desc-fr-input'), image: q(r, '.service-img-input') })).filter(s => s.title.trim() || s.title_fr.trim()),
+        reviews: rows('.review-row').map(r => ({ quote: q(r, '.review-quote-input'), quote_fr: q(r, '.review-quote-fr-input'), author: q(r, '.review-author-input'), role: q(r, '.review-role-input'), role_fr: q(r, '.review-role-fr-input'), rating: parseInt(q(r, '.review-rating-input')) || 5 })).filter(r => (r.quote.trim() || r.quote_fr.trim()) && r.author.trim()),
+        gallery: rows('.gallery-img-input').map(i => i.value.trim()).filter(Boolean)
+    };
+}
+
+/** Opens the AI assistant panel next to the editor (attached again after each re-render). */
+function attachAssistant() {
+    const ov = document.getElementById('demo-modal-body');
+    if (!ov) return;
+    ov.classList.add('dm-ai');
+    document.getElementById('dm-ai-btn')?.classList.add('on');
+    openDemoAssistant({
+        key: assistantKey(), host: ov, top: ov.querySelector('.dm-head')?.offsetHeight || 0, bottom: ov.querySelector('.dm-foot')?.offsetHeight || 0,
+        apiBase: API_BASE, getToken: token, getDemo: readDemoForm,
+        applyDemo: (demo) => {
+            // Re-render the editor with the new values, where it was scrolled
+            const y = document.getElementById('dm-main')?.scrollTop || 0;
+            window.openDemoModal(demo);
+            const main = document.getElementById('dm-main');
+            if (main) { main.style.scrollBehavior = 'auto'; main.scrollTop = y; main.style.scrollBehavior = ''; }
+        },
+        onClose: () => { ov.classList.remove('dm-ai'); document.getElementById('dm-ai-btn')?.classList.remove('on'); }
+    });
+}
+window.toggleDemoAssistant = () => {
+    if (isDemoAssistantOpen(assistantKey())) {
+        closeDemoAssistant();
+        document.getElementById('demo-modal-body')?.classList.remove('dm-ai');
+        document.getElementById('dm-ai-btn')?.classList.remove('on');
+    } else attachAssistant();
+};
 window.closeDemoModal = closeDemoModal;
 
 window.openDemoModal = (existingDemo = null) => {
+    // A different demo: its own assistant conversation
+    const nextKey = existingDemo?.id || '_new';
+    if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
+    currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
     ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
@@ -824,6 +890,7 @@ window.openDemoModal = (existingDemo = null) => {
                 ${saved ? `<a href="${demoUrl(d)}" target="_blank" rel="noopener">solutionsquasar.ca/d/${escA(d.slug)} ↗</a>` : `<span>${existingDemo?._generated ? L('Générée par l\'IA, pas encore enregistrée', 'AI generated, not saved yet') : L('Pas encore enregistrée', 'Not saved yet')}</span>`}
             </div>
             <div class="dm-hact">
+                <button type="button" class="btn btn-secondary btn-sm dm-ai-btn" id="dm-ai-btn" onclick="toggleDemoAssistant()" title="${L('Modifier la démo en discutant avec l’IA (captures, photos, avis Google…)', 'Edit the demo by talking to the AI (screenshots, photos, Google reviews…)')}"><span class="material-icons">auto_awesome</span><span class="dm-tx">${L('Assistant IA', 'AI assistant')}</span></button>
                 ${saved ? `<a class="btn btn-secondary btn-sm" href="${demoUrl(d)}" target="_blank" rel="noopener" title="${L('Voir le site', 'View site')}"><span class="material-icons">visibility</span><span class="dm-tx">${L('Site', 'Site')}</span></a>` : ''}
                 ${saved && d.erp?.contacts?.length ? `<a class="btn btn-secondary btn-sm" href="${erpUrl(d)}" target="_blank" rel="noopener" title="ERP"><span class="material-icons">dashboard</span><span class="dm-tx">ERP</span></a>` : ''}
                 <button type="button" class="icon-btn" onclick="closeDemoModal()" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button>
@@ -1057,7 +1124,8 @@ window.openDemoModal = (existingDemo = null) => {
         if (!links.find(a => a.dataset.k === cur)?.classList.contains('on')) activate(cur);
     }, { passive: true });
 
-    if (!existingDemo?.id) setTimeout(() => nameIn.focus(), 50);
+    if (isDemoAssistantOpen(assistantKey())) attachAssistant();
+    else if (!existingDemo?.id) setTimeout(() => nameIn.focus(), 50);
 };
 
 const addRow = (containerId, html) => {
