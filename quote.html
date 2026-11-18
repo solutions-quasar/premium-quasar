@@ -118,7 +118,7 @@
         .d-grid.c2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
         .d-grid.c4 { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
         .d-chal { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: 16px; background: var(--card); border: 1px solid var(--border); line-height: 1.5; }
-        .d-chal .material-icons { color: #f59e0b; font-size: 1.3rem; margin-top: 1px; }
+        .d-chal i { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(223,165,58,.45); color: var(--gold); font-style: normal; font-size: .78rem; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: -1px; }
         .d-facts { margin-top: 26px; padding: 18px; border-radius: 16px; border: 1px dashed rgba(255,255,255,.14); }
         .d-facts small { color: var(--dim); font-size: .78rem; display: block; margin-bottom: 10px; }
         .d-facts div { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -432,7 +432,7 @@
                     <div class="d-eye">${num()}${L('Où vous en êtes', 'Where you are today')}</div>
                     <h2>${L('Ce que vous nous avez dit', 'What you told us')}</h2>
                     ${d.situation ? `<div class="d-lead">${esc(d.situation)}</div>` : ''}
-                    ${d.challenges.length ? `<div class="d-grid c2">${d.challenges.map(c => `<div class="d-chal">${icon('error_outline')}<span>${esc(c)}</span></div>`).join('')}</div>` : ''}
+                    ${d.challenges.length ? `<div class="d-grid c2">${d.challenges.map((c, k) => `<div class="d-chal"><i>${k + 1}</i><span>${esc(c)}</span></div>`).join('')}</div>` : ''}
                     ${factsHtml(d.demo?.presence)}
                 </div></section>` : ''}
 
