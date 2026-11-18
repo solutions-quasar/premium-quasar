@@ -63,7 +63,7 @@ async function requestVideo(demoId, user, { format } = {}) {
     const job = db.collection('demo_videos').doc();
     const at = new Date().toISOString();
     await job.set({ demoId: ref.id, status: 'queued', format, createdAt: at, createdBy: user?.email || null, ahead, progress: { step: 'queued', pct: 0, at } });
-    await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb } } : v?.previous ? { previous: v.previous } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
+    await ref.set({ video: { ...(v?.status === 'done' ? { previous: { url: v.url, thumb: v.thumb, jobId: v.jobId || null, at: v.at || null } } : v?.previous ? { previous: v.previous } : {}), status: 'queued', jobId: job.id, at } }, { merge: true });
     try {
         await require('firebase-admin/functions').getFunctions(tasksApp()).taskQueue(QUEUE).enqueue({ jobId: job.id }, { dispatchDeadlineSeconds: 1800 });
     } catch (e) {
@@ -84,7 +84,16 @@ async function failJob(jobId, message) {
     const demoRef = db.collection('demos').doc(job.demoId);
     const cur = (await demoRef.get()).data()?.video || {};
     if (cur.jobId && cur.jobId !== jobId) return; // a newer video was asked since
-    await demoRef.set({ video: cur.previous ? { ...cur.previous, status: 'done', error: msg.slice(0, 200), jobId } : { status: 'error', error: msg.slice(0, 200), jobId, at: new Date().toISOString() } }, { merge: true });
+    if (!cur.previous) return demoRef.set({ video: { status: 'error', error: msg.slice(0, 200), jobId, at: new Date().toISOString() } }, { merge: true });
+    // Back to the previous finished video, with its own job (captions, share page) — older records lack its jobId
+    const prevJob = cur.previous.jobId || await lastDoneJob(job.demoId);
+    await demoRef.set({ video: { ...cur.previous, status: 'done', error: msg.slice(0, 200), jobId: prevJob || null } }, { merge: true });
+}
+
+async function lastDoneJob(demoId) {
+    const snap = await db.collection('demo_videos').where('demoId', '==', String(demoId)).get();
+    const done = snap.docs.filter(d => d.get('status') === 'done').sort((x, y) => String(y.get('finishedAt')).localeCompare(String(x.get('finishedAt'))));
+    return done[0]?.id || null;
 }
 
 /** Cron: jobs whose server died (no progress for 15 min, or never started after 3 h) are marked failed. */

@@ -176,6 +176,9 @@ window.openDemoVideo = async (id) => {
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">${fmtPick('vertical')}${btn('make', 'movie', L('Générer la vidéo', 'Generate the video'), true)}</div>`;
         }
         body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => act(b.dataset.k, b));
+        // Quiet by default in the ERP (the share page for prospects keeps the normal volume)
+        const vid = body.querySelector('video');
+        if (vid) vid.volume = 0.1;
     }
     async function act(k, b) {
         if (k === 'copy') { await navigator.clipboard.writeText(shareUrl).catch(() => { }); return window.showToast?.(L('Lien copié.', 'Link copied.'), 'success'); }
