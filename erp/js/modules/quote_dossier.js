@@ -44,7 +44,17 @@ export const DOSSIER_STYLES = `
 .qe-benefit .material-icons { font-size:16px; color:var(--gold, #dfa53a); }
 .qe-benefit input { flex:1; font-size:.84rem; color:#e9d5a7; padding:4px 6px; }
 .qe-benefit select { background:var(--bg-dark, #0d0f12); color:var(--text-muted, #94a3b8); border:1px solid var(--border, #2d3139); border-radius:8px; font-size:.72rem; padding:3px 6px; max-width:170px; }
-@media (max-width: 640px) { .qd-phase, .qd-cover { grid-template-columns:1fr; } .qd-cover .qd-img, .qd-img { width:100%; } }
+@media (max-width: 640px) { .qd-phase, .qd-cover { grid-template-columns:1fr; } .qd-cover .qd-img, .qd-img { width:100%; }
+  /* Phones: step title on its own line, duration under it; the remove button in the corner */
+  .qd-phase { position:relative; padding:10px 8px; gap:8px; }
+  .qd-phase > .qe-x { position:absolute; top:6px; right:6px; background:rgba(0,0,0,.55); }
+  .qd-pt { flex-direction:column; }
+  .qd-phase .qd-img { aspect-ratio:21/9; }
+  .qd-cover .qd-img { aspect-ratio:16/9; }
+  .qd-pt input { max-width:none !important; width:100%; }
+  .qd-row { flex-wrap:wrap; }
+  .qd-demo { flex-wrap:wrap; }
+}
 `;
 
 /** Demo → the snapshot kept on the quote (the client page never reads the demos collection). */
@@ -127,7 +137,7 @@ export function mountDossier(el, q, ctx) {
                 ${(x.phases || []).map((p, i) => `<div class="qd-phase" data-p="${i}">
                     ${img(`phase${i}`, L(`Image étape ${i + 1}`, `Step ${i + 1} image`))}
                     <div style="display:flex; flex-direction:column; gap:4px; min-width:0;">
-                        <div style="display:flex; gap:6px;"><input class="qe-in qe-field" data-pk="title" value="${esc(p.title)}" placeholder="${L(`Étape ${i + 1}`, `Step ${i + 1}`)}" style="font-weight:700;"><input class="qe-in qe-field" data-pk="duration" value="${esc(p.duration)}" placeholder="${L('Semaines 1 à 3', 'Weeks 1–3')}" style="max-width:150px;"></div>
+                        <div class="qd-pt" style="display:flex; gap:6px;"><input class="qe-in qe-field" data-pk="title" value="${esc(p.title)}" placeholder="${L(`Étape ${i + 1}`, `Step ${i + 1}`)}" style="font-weight:700;"><input class="qe-in qe-field" data-pk="duration" value="${esc(p.duration)}" placeholder="${L('Semaines 1 à 3', 'Weeks 1–3')}" style="max-width:150px;"></div>
                         <textarea class="qe-ta" data-pk="outcome" rows="1" placeholder="${L('Ce que cette étape change pour le client', 'What this step changes for the client')}">${esc(p.outcome)}</textarea>
                         <div class="qd-small">${q.items.filter(it => Number(it.phase) === i).map(it => esc(String(it.desc || '').split('\n')[0])).join(' · ') || L('Aucune ligne dans cette étape (choisissez l\'étape sur chaque ligne).', 'No line in this step (pick the step on each line).')}</div>
                     </div>

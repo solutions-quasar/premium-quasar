@@ -91,7 +91,7 @@ window.quoteFromDemo = async (id, forceNew = false) => {
     if (!demo) return;
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261118c');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261118d');
     const ctx = { host, onClose: async () => { host.innerHTML = ''; await loadDemoQuotes(); renderDemosGrid(); } };
     const existing = (demoQuotes[id] || [])[0];
     if (existing && !forceNew) return openQuoteEditor(existing, ctx);
@@ -424,7 +424,7 @@ export async function initDemos() {
     await loadDemos();
     // After a page refresh, reopen the quote that was open in the editor
     try {
-        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118c');
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118d');
         const last = lastOpenQuote();
         if (last?.demoId && last.view === '#demos' && !document.querySelector('.qe')) await window.quoteFromDemo(last.demoId);
     } catch (e) { console.warn('[Demos] Reopen quote failed:', e.message); }

@@ -13,18 +13,45 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
-import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=3';
+import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=4';
 
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
 const r2 = (n) => Math.round(n * 100) / 100;
-const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD' }).format(num(n));
+// Currency of the open quote (one editor at a time). Old quotes without a currency are in CAD.
+let CUR = 'CAD';
+const curOf = (q) => (q?.currency === 'USD' ? 'USD' : 'CAD');
+const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: CUR }).format(num(n));
+const cad = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(num(n));
+// Staff only: USD → CAD at the Bank of Canada daily rate (shown in the editor, never on the client page)
+let FX = null; // { rate, date }
+async function loadFx() {
+    if (FX) return FX;
+    try { const c = JSON.parse(sessionStorage.getItem('qe_fx_usdcad') || 'null'); if (c && Date.now() - c.at < 6 * 3600e3) return (FX = c); } catch (_) { }
+    try {
+        const r = await fetch('https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1');
+        const o = (await r.json()).observations?.[0];
+        const rate = Number(o?.FXUSDCAD?.v);
+        if (!(rate > 0)) return null;
+        FX = { rate, date: o.d, at: Date.now() };
+        try { sessionStorage.setItem('qe_fx_usdcad', JSON.stringify(FX)); } catch (_) { }
+        return FX;
+    } catch (_) { return null; }
+}
 const day = (iso) => iso ? new Date(String(iso).length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString(isEn() ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'short' }) : '';
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
 const token = async () => (auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken'));
 const EXEMPT = 'EXEMPT';
+// The open quote survives a page refresh: Sales and Demos reopen it on load (same browser tab only)
+const OPEN_KEY = 'qe_open_quote';
+export function lastOpenQuote() { try { return JSON.parse(sessionStorage.getItem(OPEN_KEY) || 'null'); } catch (_) { return null; } }
+function rememberOpen(q) {
+    if (!q.id) return;
+    try { sessionStorage.setItem(OPEN_KEY, JSON.stringify({ id: q.id, view: location.hash.split('?')[0] || '#sales', demoId: q.demoId || null })); } catch (_) { }
+}
+function forgetOpen() { try { sessionStorage.removeItem(OPEN_KEY); } catch (_) { } }
 // Fields written by the server or the client page: never overwritten by the editor's auto-save
 const SERVER_FIELDS = ['publicToken', 'sentAt', 'validUntil', 'views', 'acceptance', 'acceptedAt', 'declined', 'depositPaidAt', 'depositAmount', 'depositSessionId', 'followup', 'followupsSent', 'lastEmailedAt', 'sentBy', 'convertedTo'];
 
@@ -34,6 +61,9 @@ const STYLES = `
 .qe-id { min-width:0; }
 .qe-id .n { font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold, #dfa53a); font-weight:700; }
 .qe-id .c { font-size:1.05rem; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:280px; }
+.qe-toptot { display:flex; flex-direction:column; align-items:flex-end; line-height:1.15; padding:4px 12px; border:1px solid var(--border, #2d3139); border-radius:10px; background:rgba(223,165,58,.08); white-space:nowrap; }
+.qe-toptot b { font-size:1.05rem; color:var(--gold, #dfa53a); }
+.qe-toptot small { font-size:.72rem; color:var(--text-muted, #94a3b8); font-weight:600; }
 .qe-steps { display:flex; align-items:center; gap:4px; flex:1; justify-content:center; min-width:0; }
 .qe-step { display:flex; align-items:center; gap:6px; font-size:.75rem; color:var(--text-muted, #94a3b8); white-space:nowrap; }
 .qe-step i { width:20px; height:20px; border-radius:50%; border:2px solid var(--border, #2d3139); display:flex; align-items:center; justify-content:center; font-style:normal; font-size:.7rem; }
@@ -135,6 +165,30 @@ const STYLES = `
 @media (max-width: 1180px) { .qe-steps small { display:none; } }
 @media (max-width: 980px) { .qe-steps { display:none; } .qe-main .qa { position:fixed; right:0; top:0; z-index:10005; box-shadow:-20px 0 40px rgba(0,0,0,.5); } }
 @media (max-width: 640px) { .qe-line { flex-direction:column; } .qe-line .nums { width:auto; flex-direction:row; align-items:center; justify-content:space-between; } .qe-id .c { max-width:160px; } .qe-btn .lbl { display:none; } }
+/* Phones: the top bar on two rows (back + client, then total + actions), thin margins, nothing wider than the screen */
+@media (max-width: 640px) {
+  .qe-top { padding:8px 10px; gap:8px; }
+  .qe-id { flex:1 1 calc(100% - 52px); }
+  .qe-id .c { max-width:none; font-size:1rem; }
+  .qe-acts { flex:1 1 100%; justify-content:flex-end; gap:6px; min-width:0; }
+  .qe-toptot { margin-right:auto; padding:3px 9px; }
+  .qe-toptot b { font-size:.95rem; }
+  .qe-save { min-width:0; font-size:.68rem; }
+  .qe-line .nums { flex-wrap:wrap; gap:6px 10px; }
+  .qe-lp { flex-wrap:wrap; }
+  .qe-btn { height:36px; padding:0 10px; }
+  .qe-btn.icon { width:36px; }
+  .qe-doc { padding:10px 8px 80px; overflow-x:hidden; }
+  .qe-paper { gap:10px; }
+  .qe-card, .qd-card { padding:14px 12px; border-radius:14px; }
+  .qe-grid { grid-template-columns:1fr; }
+  .qe-client { gap:10px; }
+  .qe-tot { width:100%; }
+  .qe-benefit { margin-left:0; flex-wrap:wrap; }
+  .qe-benefit select { max-width:100%; }
+  .qe-main .qa { width:100vw; }
+}
+@media (max-width: 480px) { .qe-save { display:none; } }
 `;
 
 let open = null; // the editor currently on screen
@@ -143,9 +197,33 @@ let open = null; // the editor currently on screen
  * @param {object|null} item  the quote (with id) or null for a new one
  * @param {{ host: HTMLElement, onClose: () => void, onOpenInvoice?: (invoice) => void }} ctx
  */
+/** A new quote starts with the currency question: US clients are quoted in USD, Canadian ones in CAD. */
+function askCurrency(ctx, done) {
+    const ov = document.createElement('div');
+    ov.className = 'qe-modal';
+    const where = [ctx.prefill?.clientCompany, ctx.prefill?.clientAddress].filter(Boolean).join(' · ');
+    ov.innerHTML = `<div class="qe-dlg" style="max-width:420px;">
+        <h3>${L('Devise de la soumission', 'Quote currency')}</h3>
+        ${where ? `<div style="color:var(--text-muted, #94a3b8); font-size:.85rem; margin-bottom:10px;">${esc(where)}</div>` : ''}
+        <p style="font-size:.88rem; line-height:1.5; margin:0 0 16px;">${L('Client aux États-Unis : USD. Client au Canada : CAD. Tous les prix, la page du client, les courriels et l’acompte Stripe seront dans cette devise.', 'Client in the United States: USD. Client in Canada: CAD. Every price, the client page, the emails and the Stripe deposit use this currency.')}</p>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <button class="qe-btn main" data-cur="CAD" style="justify-content:center; padding:14px;">🇨🇦 CAD</button>
+            <button class="qe-btn main" data-cur="USD" style="justify-content:center; padding:14px;">🇺🇸 USD</button>
+        </div>
+        <div style="display:flex; justify-content:flex-end; margin-top:14px;"><button class="qe-btn" data-x>${L('Annuler', 'Cancel')}</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('[data-x]').addEventListener('click', () => { ov.remove(); ctx.onClose?.(); });
+    ov.querySelectorAll('[data-cur]').forEach(b => b.addEventListener('click', () => { ov.remove(); done(b.dataset.cur); }));
+}
+
 export function openQuoteEditor(item, ctx) {
     if (!document.getElementById('qe-styles')) {
         const s = document.createElement('style'); s.id = 'qe-styles'; s.textContent = STYLES + DOSSIER_STYLES; document.head.appendChild(s);
+    }
+    if (!item && !ctx.prefill?.currency) {
+        // USD = client outside Canada: no Canadian taxes
+        return askCurrency(ctx, (cur) => openQuoteEditor(null, { ...ctx, prefill: { ...(ctx.prefill || {}), currency: cur, ...(cur === 'USD' ? { taxProvince: EXEMPT, taxes: [] } : {}) } }));
     }
     open?.dispose?.();
     const rules = window.salesSettings?.taxRules || [];
@@ -157,6 +235,8 @@ export function openQuoteEditor(item, ctx) {
         aiChat: [], analysis: null, ai: {},
         ...(ctx.prefill || {})
     };
+    q.currency = curOf(q); CUR = q.currency;
+    const fxIfUsd = () => { if (curOf(q) === 'USD' && !FX) loadFx().then(r => { if (r && root.isConnected) paintTotals(); }); };
     q.items = (q.items || []).filter(i => String(i.desc || '').trim() !== 'Service / Product' || num(i.price) > 0); // old default line
     q.scope = q.scope || { included: '', excluded: '', assumptions: '' };
     q.aiChat = q.aiChat || []; q.ai = q.ai || {};
@@ -204,7 +284,7 @@ export function openQuoteEditor(item, ctx) {
         const out = {
             clientName: q.clientName || '', clientCompany: q.clientCompany || '', clientEmail: (q.clientEmail || '').trim(), clientPhone: q.clientPhone || '',
             clientAddress: q.clientAddress || '', clientCity: q.clientCity || '', clientLanguage: q.clientLanguage === 'en' ? 'en' : 'fr',
-            number: q.number, status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
+            number: q.number, currency: curOf(q), status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
             items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) })),
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
@@ -231,7 +311,7 @@ export function openQuoteEditor(item, ctx) {
             try {
                 const data = payload();
                 if (q.id) await updateDoc(doc(db, 'quotes', q.id), data);
-                else { data.createdAt = new Date().toISOString(); q.createdAt = data.createdAt; const ref = await addDoc(collection(db, 'quotes'), data); q.id = ref.id; listen(); }
+                else { data.createdAt = new Date().toISOString(); q.createdAt = data.createdAt; const ref = await addDoc(collection(db, 'quotes'), data); q.id = ref.id; rememberOpen(q); listen(); }
                 saveState = 'saved';
             } catch (e) { console.error('[Quote editor] save', e); saveState = 'error'; }
             paintSave();
@@ -286,9 +366,10 @@ export function openQuoteEditor(item, ctx) {
         const top = root.querySelector('.qe-top');
         top.innerHTML = `
             <button class="qe-btn icon" data-act="close" title="${L('Fermer', 'Close')} (Échap)"><span class="material-icons">arrow_back</span></button>
-            <div class="qe-id"><div class="n">${L('Soumission', 'Quote')} ${esc(q.number)}</div><div class="c">${esc(q.clientCompany || q.clientName || L('Nouveau client', 'New client'))}</div></div>
+            <div class="qe-id"><div class="n">${L('Soumission', 'Quote')} ${esc(q.number)} · <span style="color:var(--gold, #dfa53a);">${curOf(q)}</span></div><div class="c">${esc(q.clientCompany || q.clientName || L('Nouveau client', 'New client'))}</div></div>
             <div class="qe-steps">${stepsHtml()}</div>
             <div class="qe-acts">
+                <div class="qe-toptot" id="qe-toptot" title="${L('Total du projet, taxes incluses (options non cochées exclues)', 'Project total, taxes included (unselected options excluded)')}">${topTotalHtml()}</div>
                 <span class="qe-save" data-act="retry"></span>
                 <button class="qe-btn ai ${aiOpen ? 'on' : ''}" data-act="ai" title="${L('Assistant IA', 'AI assistant')}"><span class="material-icons">auto_awesome</span><span class="lbl">${L('Assistant IA', 'AI assistant')}</span></button>
                 <button class="qe-btn icon" data-act="clientView" title="${L('Voir comme le client', 'View as the client')}"><span class="material-icons">visibility</span></button>
@@ -344,7 +425,7 @@ export function openQuoteEditor(item, ctx) {
                 </div>
             </div>
             <div class="nums">
-                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>$${it.monthly ? L(' / mois', ' / mo') : ''}</span></div>
+                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>${curOf(q)}${it.monthly ? L(' / mois', ' / mo') : ''}</span></div>
                 <div class="qe-lp" title="${L('Forfait : valeur à la carte d\u2019une unité. Le client voit ce prix barré et son économie.', 'Pack: à la carte value of one unit. The client sees it struck through with the savings.')}"><span>${L('Valeur à la carte', 'À la carte value')}</span><input class="qe-in" data-f="listPrice" type="number" step="0.01" min="0" value="${it.listPrice || ''}" placeholder="—"></div>
                 <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total><span>${money(total)}</span>${it.monthly ? `<small style="color:var(--text-muted, #94a3b8); font-weight:600;">${L(' / mois', ' / month')}</small>` : ''}</div>
             </div>
@@ -372,10 +453,11 @@ export function openQuoteEditor(item, ctx) {
         return `<div class="qe-tot">
             <div class="qe-tl"><span>${t.monthly.subtotal ? L('Projet (paiement unique)', 'Project (one-time)') : L('Sous-total', 'Subtotal')}</span><b>${money(t.subtotal)}</b></div>
             ${t.taxes.map(x => `<div class="qe-tl dim"><span>${esc(x.name)} (${String(num(x.rate)).replace('.', isEn() ? '.' : ',')} %)</span><span>${money(x.amount)}</span></div>`).join('')}
-            <div class="qe-tl dim"><span>${L('Taxes', 'Taxes')} : ${esc(prov)}</span><button class="qe-link" data-act="settings">${L('modifier', 'change')}</button></div>
+            <div class="qe-tl dim"><span>${L('Devise', 'Currency')} : <b style="color:var(--gold, #dfa53a);">${curOf(q)}</b> · ${L('Taxes', 'Taxes')} : ${esc(prov)}</span><button class="qe-link" data-act="settings">${L('modifier', 'change')}</button></div>
             <div class="qe-tl big"><span>${L('Total', 'Total')}</span><b>${money(t.total)}</b></div>
             ${t.deposit > 0 ? `<div class="qe-dep"><span>${L(`Acompte ${num(q.depositPercent)} % à l'acceptation`, `${num(q.depositPercent)}% deposit on acceptance`)}</span><b>${money(t.deposit)}</b></div>` : ''}
             ${t.monthly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services mensuels', 'Monthly services')}${num(q.commitmentMonths) ? `<br><small style="color:var(--text-muted, #94a3b8);">${L(`engagement ${num(q.commitmentMonths)} mois`, `${num(q.commitmentMonths)}-month commitment`)}</small>` : ''}</span><span style="text-align:right;"><b>${money(t.monthly.subtotal)}${L(' / mois', ' / month')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.monthly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
+            ${fxHtml(t)}
             ${t.optional + t.optionalMonthly > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>${[t.optional ? `+ ${money(t.optional)}` : '', t.optionalMonthly ? `+ ${money(t.optionalMonthly)}${L(' / mois', ' / mo')}` : ''].filter(Boolean).join(' · ')}</span></div>` : ''}
         </div>`;
     }
@@ -413,14 +495,34 @@ export function openQuoteEditor(item, ctx) {
         paper.querySelector('#qe-dossier-slot').replaceWith(dossierEl);
         root.querySelector('.qe-doc').scrollTop = scroll;
         paper.querySelectorAll('.qe-ta').forEach(autosize);
+        paintTopTotal();
     }
     const autosize = (ta) => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
-    const paintTotals = () => { const el = root.querySelector('#qe-totals'); if (el) el.innerHTML = totalsHtml(); };
+    // Always-visible total in the top bar: project total (taxes incl.) + monthly services
+    function topTotalHtml() {
+        const t = totals();
+        // USD already reads "US$" / "$ US"; CAD gets its code so it is never mistaken for USD
+        return `<b>${money(t.total)}${curOf(q) === 'CAD' ? ' <span style="font-size:.7rem; font-weight:700;">CAD</span>' : ''}</b>${t.monthly.subtotal ? `<small>+ ${money(t.monthly.total)}${L(' / mois', ' / mo')}</small>` : `<small>${L('Total', 'Total')}${(q.taxes || []).length ? L(', taxes incl.', ', tax incl.') : ''}</small>`}${curOf(q) === 'USD' && FX ? `<small title="${L('Taux Banque du Canada', 'Bank of Canada rate')} ${FX.date}">≈ ${cad(t.total * FX.rate)} CAD</small>` : ''}`;
+    }
+    // CAD equivalent of a USD quote (for Benjamin only)
+    function fxHtml(t) {
+        if (curOf(q) !== 'USD') return '';
+        if (!FX) return `<div class="qe-tl dim" style="font-size:.78rem; margin-top:10px;"><span>${L('Équivalent en CAD : taux en chargement…', 'CAD equivalent: loading rate…')}</span></div>`;
+        const rate = String(FX.rate).replace('.', isEn() ? '.' : ',');
+        return `<div style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px dashed var(--border, #2d3139); font-size:.82rem;">
+            <div class="qe-tl" style="margin:0 0 4px;"><span><span class="material-icons" style="font-size:.95rem; vertical-align:-3px; color:var(--text-muted, #94a3b8);">lock</span> ${L('Pour vous : équivalent en CAD', 'For you: CAD equivalent')}</span><b>${cad(t.total * FX.rate)}</b></div>
+            ${t.deposit > 0 ? `<div class="qe-tl dim" style="margin:0;"><span>${L('Acompte', 'Deposit')}</span><span>${cad(t.deposit * FX.rate)}</span></div>` : ''}
+            ${t.monthly.subtotal ? `<div class="qe-tl dim" style="margin:0;"><span>${L('Mensuel', 'Monthly')}</span><span>${cad(t.monthly.total * FX.rate)}${L(' / mois', ' / mo')}</span></div>` : ''}
+            <div style="color:var(--text-muted, #94a3b8); font-size:.72rem; margin-top:4px;">${L(`Taux Banque du Canada du ${FX.date} : 1 USD = ${rate} CAD. Non affiché au client.`, `Bank of Canada rate of ${FX.date}: 1 USD = ${rate} CAD. Not shown to the client.`)}</div>
+        </div>`;
+    }
+    function paintTopTotal() { const el = root.querySelector('#qe-toptot'); if (el) el.innerHTML = topTotalHtml(); }
+    const paintTotals = () => { const el = root.querySelector('#qe-totals'); if (el) el.innerHTML = totalsHtml(); paintTopTotal(); };
 
     // ---------- AI panel ----------
     async function paintAi() {
         root.querySelector('.qa')?.remove();
-        const { openQuoteAssistant, closeQuoteAssistant } = await import('./quote_assistant.js?v=20261117b');
+        const { openQuoteAssistant, closeQuoteAssistant } = await import('./quote_assistant.js?v=20261118a');
         closeQuoteAssistant();
         if (!aiOpen) return;
         openQuoteAssistant({
@@ -508,6 +610,7 @@ export function openQuoteEditor(item, ctx) {
             <div class="qe-grid" style="grid-template-columns:1fr 1fr;">
                 <label><span class="qe-lbl">${L('Numéro', 'Number')}</span><input class="qe-in" name="number" value="${esc(q.number)}"></label>
                 <label><span class="qe-lbl">${L('Langue du document', 'Document language')}</span><select class="qe-in" name="lang">${sel(q.clientLanguage, [['fr', 'Français'], ['en', 'English']])}</select></label>
+                <label style="grid-column:1/-1;"><span class="qe-lbl">${L('Devise (client aux États-Unis = USD)', 'Currency (client in the US = USD)')}</span><select class="qe-in" name="cur" ${q.acceptance || q.depositPaidAt ? 'disabled' : ''}>${sel(curOf(q), [['CAD', L('CAD, dollar canadien', 'CAD, Canadian dollar')], ['USD', L('USD, dollar américain', 'USD, US dollar')]])}</select></label>
                 <label style="grid-column:1/-1;"><span class="qe-lbl">${L('Taxes (province du client)', 'Taxes (client province)')}</span><select class="qe-in" name="prov">${sel(q.taxProvince, [['', L('— Choisir —', '— Pick —')], ...rules.map(r => [r.province, `${r.province} · ${r.taxes.map(t => `${t.name} ${t.rate} %`).join(' + ')}`]), [EXEMPT, L('Aucune taxe (client hors Canada)', 'No tax (client outside Canada)')]])}</select></label>
                 <label><span class="qe-lbl">${L('Acompte (%)', 'Deposit (%)')}</span><input class="qe-in" name="dep" type="number" min="0" max="100" step="5" value="${num(q.depositPercent)}"></label>
                 <label><span class="qe-lbl">${L('Validité (jours)', 'Valid for (days)')}</span><input class="qe-in" name="valid" type="number" min="1" max="180" value="${num(q.validDays) || 30}"></label>
@@ -525,6 +628,11 @@ export function openQuoteEditor(item, ctx) {
                 }
                 q.number = v('number').value.trim() || q.number;
                 q.clientLanguage = v('lang').value;
+                if (!v('cur').disabled && v('cur').value !== curOf(q)) {
+                    // Only the label changes: the prices are not converted
+                    q.currency = v('cur').value; CUR = q.currency; fxIfUsd();
+                    window.showToast?.(L(`Devise : ${q.currency}. Les prix ne sont pas convertis : vérifiez-les.`, `Currency: ${q.currency}. Prices are not converted: check them.`), 'info');
+                }
                 if (v('prov').value !== q.taxProvince) setProvince(v('prov').value);
                 q.depositPercent = Math.min(100, Math.max(0, num(v('dep').value)));
                 q.validDays = Math.min(180, Math.max(1, Math.round(num(v('valid').value)) || 30));
@@ -572,7 +680,7 @@ export function openQuoteEditor(item, ctx) {
         if (!q.taxProvince) { window.showToast?.(L('Choisissez la province pour les taxes.', 'Pick the province for taxes.'), 'error'); return settings(() => send()); }
         const t = totals();
         const again = !!q.sentAt;
-        if (!await erpConfirm(L(`${again ? 'Renvoyer' : 'Envoyer'} la soumission à ${q.clientEmail} ?\n\nLe client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne${t.deposit > 0 ? ` et payer l'acompte de ${money(t.deposit)}` : ''}.\nTotal : ${money(t.total)}.`, `${again ? 'Send again' : 'Send'} the quote to ${q.clientEmail}?\n\nThe client gets an email with a link to view it, pick options, accept it online${t.deposit > 0 ? ` and pay the ${money(t.deposit)} deposit` : ''}.\nTotal: ${money(t.total)}.`))) return;
+        if (!await erpConfirm(L(`${again ? 'Renvoyer' : 'Envoyer'} la soumission à ${q.clientEmail} ?\n\nLe client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne${t.deposit > 0 ? ` et payer l'acompte de ${money(t.deposit)}` : ''}.\nTotal : ${money(t.total)}.\n\nDevise : ${curOf(q)}. Vérifiez : client aux États-Unis = USD, au Canada = CAD.`, `${again ? 'Send again' : 'Send'} the quote to ${q.clientEmail}?\n\nThe client gets an email with a link to view it, pick options, accept it online${t.deposit > 0 ? ` and pay the ${money(t.deposit)} deposit` : ''}.\nTotal: ${money(t.total)}.\n\nCurrency: ${curOf(q)}. Check: client in the US = USD, in Canada = CAD.`))) return;
         const btn = root.querySelector('[data-act=send]');
         if (btn) { btn.disabled = true; btn.innerHTML = `<span class="material-icons rotating">refresh</span><span class="lbl">${L('Envoi…', 'Sending…')}</span>`; }
         try {
@@ -678,12 +786,13 @@ export function openQuoteEditor(item, ctx) {
         if (!fromHistory && history.state?.quoteEditor === editorKey) history.back();
     }
     function dispose() {
+        forgetOpen();
         clearTimeout(saveTimer);
         unsub?.(); unsub = null;
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('popstate', onPop);
         document.querySelector('.qe-menu')?.remove();
-        import('./quote_assistant.js?v=20261117b').then(m => m.closeQuoteAssistant()).catch(() => { });
+        import('./quote_assistant.js?v=20261118a').then(m => m.closeQuoteAssistant()).catch(() => { });
         root.remove();
         if (open?.root === root) open = null;
     }
@@ -774,11 +883,13 @@ export function openQuoteEditor(item, ctx) {
     window.addEventListener('beforeunload', () => { if (saveState === 'pending') flush(); }, { once: true });
 
     root.innerHTML = `<div class="qe-top"></div><div class="qe-main"><div class="qe-doc"><div class="qe-paper"></div></div></div>`;
-    paintTop(); paintDoc(); paintAi(); listen();
+    paintTop(); paintDoc(); paintAi(); listen(); fxIfUsd(); rememberOpen(q);
     open = { root, dispose };
     // Browser Back closes the editor (and saves) instead of leaving it on screen over another page
     const editorKey = `qe-${Date.now()}`;
-    history.pushState({ ...(history.state || {}), quoteEditor: editorKey }, '', location.href);
+    // After a refresh the entry of the previous editor is still there: take it over instead of adding one
+    if (history.state?.quoteEditor) history.replaceState({ ...history.state, quoteEditor: editorKey }, '', location.href);
+    else history.pushState({ ...(history.state || {}), quoteEditor: editorKey }, '', location.href);
     function onPop() { if (history.state?.quoteEditor !== editorKey) close(true); }
     window.addEventListener('popstate', onPop);
     return { close };

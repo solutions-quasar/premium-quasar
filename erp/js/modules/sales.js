@@ -158,7 +158,7 @@ export async function initSales() {
 /** After a page refresh, reopen the quote that was open in the editor (sessionStorage, set by quote_editor.js). */
 async function reopenLastQuote() {
     try {
-        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118c');
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118d');
         const last = lastOpenQuote();
         if (!last?.id || last.view !== '#sales' || document.querySelector('.qe')) return;
         const snap = await getDoc(doc(db, 'quotes', last.id));
@@ -673,7 +673,7 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
-        import('./quote_editor.js?v=20261118c').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+        import('./quote_editor.js?v=20261118d').then(({ openQuoteEditor }) => openQuoteEditor(item, {
             host,
             onClose: () => { host.innerHTML = ''; loadSalesList(); },
             onOpenInvoice: async (inv) => {
