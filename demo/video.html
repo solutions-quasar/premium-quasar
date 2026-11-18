@@ -72,6 +72,7 @@
         // Absolute path: this page is served at /d/<slug>/video, where "../erp/…" would point to /d/erp/… (an HTML page)
         import { db } from '/erp/js/firebase-config.js';
         import { collection, query, where, limit, getDocs, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { startVisit, trackVideo, sendRef } from '/demo/track.js?v=1';
         const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port === '8765' ? 'http://localhost:5000' : '';
         const qs = new URLSearchParams(location.search);
         const slug = (location.pathname.match(/^\/d\/([^/]+)\/video/) || [])[1] || '';
@@ -81,7 +82,7 @@
         const L = (en, fr) => (lang === 'fr' ? fr : en);
         const CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>';
         const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-        let d = null, counted = false;
+        let d = null, visit = null;
 
         async function find() {
             if (qs.get('id')) { const s = await getDoc(doc(db, 'demos', qs.get('id'))); return s.exists() ? { id: s.id, ...s.data() } : null; }
@@ -97,7 +98,8 @@
             }
             const name = d.clinicName || '';
             const book = `/rdv/demo?demo=${encodeURIComponent(d.id)}&lang=${lang}`;
-            const site = `/d/${encodeURIComponent(d.slug)}?lang=${lang}`;
+            const r = sendRef(d.id);
+            const site = `/d/${encodeURIComponent(d.slug)}?lang=${lang}${r ? `&r=${encodeURIComponent(r)}` : ''}`;
             document.title = `${L('Your demo video', 'Votre vidéo de démo')} · ${name} | Solutions Quasar`;
             const playing = app.querySelector('video');
             const t = playing ? playing.currentTime : 0;
@@ -122,11 +124,10 @@
             const stickyFit = () => { if (!sticky || !card) return; const r = card.getBoundingClientRect(); const shown = r.top < innerHeight - 90 && r.bottom > 0; sticky.style.opacity = shown ? '0' : '1'; sticky.style.pointerEvents = shown ? 'none' : ''; };
             if (!window.__stickyOn) { window.__stickyOn = true; addEventListener('scroll', () => window.__stickyFit?.(), { passive: true }); addEventListener('resize', () => window.__stickyFit?.()); }
             window.__stickyFit = stickyFit; stickyFit();
-            vid.addEventListener('play', () => {
-                if (counted || navigator.webdriver) return;
-                counted = true;
-                fetch(`${API}/api/demos/${encodeURIComponent(d.id)}/video/view`, { method: 'POST' }).catch(() => { });
-            });
+            // What the prospect watches and clicks (not the team) — see /demo/track.js
+            if (!visit) visit = startVisit(d.id, 'video', API);
+            trackVideo(visit, vid);
+            app.querySelectorAll(`a[href^="/rdv/"]`).forEach(a => a.addEventListener('click', () => visit.beacon('cta')));
         }
         document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => { lang = b.dataset.lang; render(); }));
         try { d = await find(); } catch (_) { d = null; }

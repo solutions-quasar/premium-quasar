@@ -15,7 +15,11 @@ const escText = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', 
  * and Outlook, light or dark mode. `title` and detail values may contain simple HTML (already
  * escaped by callers); `snippet` is plain text (escaped here, line breaks kept).
  */
-function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl, ctaText }) {
+function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl, ctaText, image = null }) {
+    // Optional picture above the text (e.g. a video thumbnail), linked
+    const imageHtml = image?.src && /^https:\/\//.test(image.src)
+        ? `<a href="${escText(image.href || ctaUrl || '')}" target="_blank" style="display:block; margin:0 0 20px; text-align:center;"><img src="${escText(image.src)}" alt="${escText(image.alt || '')}" width="240" style="display:inline-block; width:240px; max-width:100%; height:auto; border-radius:12px; border:1px solid #e7e7ea;"></a>`
+        : '';
     const text = String(snippet || '').trim().replace(/^[ \t]+/gm, '');
     const preheader = escText(text.replace(/\s+/g, ' ').slice(0, 110));
     const snippetHtml = text
@@ -54,6 +58,7 @@ function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DF
                 <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${badgeColor}; margin-right:6px; vertical-align:middle;"></span>${escText(badgeText)}
             </div>
             <h1 style="margin:0 0 14px; font-size:22px; line-height:1.3; font-weight:700; color:#18181b;">${title}</h1>
+            ${imageHtml}
             ${snippetHtml}
             ${detailsHtml}
             ${button}
@@ -70,14 +75,14 @@ function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DF
 /**
  * Sends a notification email (team alerts and client notifications share this layout).
  */
-async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://quasar-erp-b26d5.web.app/#sms', ctaText = "Ouvrir l'ERP" }) {
+async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://quasar-erp-b26d5.web.app/#sms', ctaText = "Ouvrir l'ERP", image = null }) {
     if (!resend) {
         console.warn("[EmailAlertService] RESEND_API_KEY is missing. Cannot send alert email.");
         return { success: false, error: 'Email service not configured.' };
     }
 
     const recipient = to || 'benjamin@solutionsquasar.ca';
-    const htmlBody = renderAlertHtml({ title, badgeText, badgeColor, details, snippet, ctaUrl, ctaText });
+    const htmlBody = renderAlertHtml({ title, badgeText, badgeColor, details, snippet, ctaUrl, ctaText, image });
 
     try {
         const result = await resend.emails.send({

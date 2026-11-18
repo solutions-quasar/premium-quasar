@@ -426,6 +426,22 @@ function mountDemos(app, { verifyToken }) {
         try { res.set('Cache-Control', 'public, max-age=300').type('text/vtt').send(await require('./video-job').captions(req.params.id)); }
         catch (e) { res.status(e.status || 400).type('text/plain').send(''); }
     });
+    // Sending the video to the prospect, and what they do with it — see tracking.js
+    router.get('/history', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./tracking').history({ demoId: req.query.demo || '', limit: req.query.limit })) }); }
+        catch (e) { console.error('[Demo history]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+    router.post('/:id/send', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./tracking').sendVideo(req.params.id, req.user, req.body || {})) }); }
+        catch (e) { console.error('[Demo send]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+    // Pings from the video page and the demo site (sendBeacon posts text/plain)
+    router.post('/:id/track', express.text({ type: 'text/plain', limit: '4kb' }), async (req, res) => {
+        try {
+            const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+            res.json({ success: true, ...(await require('./tracking').track(req.params.id, body, { ua: String(req.headers['user-agent'] || '') })) });
+        } catch (e) { res.status(e.status || 400).json({ success: false, error: e.status ? e.message : 'bad_request' }); }
+    });
     router.post('/:id/video/view', async (req, res) => {
         try { res.json({ success: true, ...(await require('./video-job').countView(req.params.id, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim())) }); }
         catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }

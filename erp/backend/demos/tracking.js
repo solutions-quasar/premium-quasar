@@ -1,0 +1,185 @@
+/**
+ * Sending a demo's video to the prospect, and what the prospect does with it.
+ *
+ *   POST /api/demos/:id/send (staff)  → email and/or SMS with a personal link …/d/<slug>/video?r=<sendId>
+ *       demo_sends/{sendId} { demoId, channel, to, subject, message, lang, at, by, ok, error }
+ *   POST /api/demos/:id/track (public) → one doc per visit of the video page or the demo site
+ *       demo_sessions/{s} { demoId, kind: video|site, sendId, device, startedAt, lastAt,
+ *                           played, watched (s), maxPos (s), duration (s), ended, cta, seconds (site) }
+ *   GET  /api/demos/history (staff)   → sends + visits of every demo (or one), newest first
+ *
+ * Summary on the demo for the cards: demos/{id}.tracking { sends, lastSentAt, videoOpens, videoLastAt,
+ * bestPct, watchedMax, siteVisits, siteLastAt, cta }. The team is emailed on the first open, when the
+ * prospect watches most of the video and when they click "Book a call" (once each per demo).
+ * Staff visits are not tracked (the pages skip them: flag set by the ERP, ?staff=1, automated browsers).
+ */
+const { admin, db } = require('../firebase-admin');
+
+const PUBLIC = process.env.DEMO_PUBLIC_SITE || 'https://solutionsquasar.ca';
+const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
+const nowIso = () => new Date().toISOString();
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const mmss = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round(s || 0) % 60).padStart(2, '0')}`;
+
+// ---------- Sending ----------
+
+async function sendVideo(demoId, user, { email, phone, subject, message, sms, lang } = {}) {
+    const ref = db.collection('demos').doc(String(demoId));
+    const snap = await ref.get();
+    if (!snap.exists) throw err('Démo introuvable.', 404);
+    const d = snap.data();
+    if (d.video?.status !== 'done' || !d.video.url) throw err('La vidéo de cette démo n’est pas encore prête.');
+    lang = lang === 'fr' ? 'fr' : 'en';
+    email = String(email || '').trim();
+    phone = String(phone || '').trim();
+    if (!email && !phone) throw err('Indiquez un courriel ou un numéro de téléphone.');
+    if (email && !EMAIL.test(email)) throw err('Courriel invalide.');
+    const name = String(d.clinicName || '').trim();
+    const results = [];
+    const link = (sendId) => `${PUBLIC}/d/${d.slug}/video?r=${sendId}${lang === 'fr' ? '&lang=fr' : ''}`;
+
+    if (email) {
+        const doc = db.collection('demo_sends').doc();
+        const url = link(doc.id);
+        const subj = String(subject || '').trim().slice(0, 160) || (lang === 'fr' ? `Une courte vidéo préparée pour ${name}` : `A short video made for ${name}`);
+        const text = String(message || '').trim().slice(0, 3000);
+        const r = await require('../email-alert-service').sendAdminAlertEmail({
+            to: email, subject: subj,
+            title: esc(lang === 'fr' ? `Votre démo vidéo, ${name}` : `Your demo video, ${name}`),
+            badgeText: lang === 'fr' ? 'Préparé pour vous' : 'Made for you', badgeColor: '#DFA53A',
+            image: d.video.thumb ? { src: d.video.thumb, href: url, alt: lang === 'fr' ? 'Regarder la vidéo' : 'Watch the video' } : null,
+            snippet: text, ctaUrl: url,
+            ctaText: lang === 'fr' ? `Regarder la vidéo (${mmss(d.video.seconds)})` : `Watch the video (${mmss(d.video.seconds)})`
+        });
+        await doc.set({ demoId: ref.id, channel: 'email', to: email, subject: subj, message: text, lang, url, at: nowIso(), by: user?.email || null, ok: !!r.success, error: r.success ? null : String(r.error || 'erreur').slice(0, 300) });
+        results.push({ channel: 'email', ok: !!r.success, error: r.success ? null : r.error || 'erreur' });
+    }
+    if (phone) {
+        const doc = db.collection('demo_sends').doc();
+        const url = link(doc.id);
+        // {link} marks where the personal link goes; added at the end otherwise
+        let text = String(sms || '').trim().slice(0, 600) || (lang === 'fr' ? `Bonjour ! Nous avons préparé une courte vidéo pour ${name} : {link}` : `Hi! We made a short video for ${name}: {link}`);
+        text = text.includes('{link}') ? text.replace(/\{link\}/g, url) : `${text} ${url}`;
+        let ok = true, error = null;
+        try { await require('../twilio-service').sendSms({ to: phone, message: text }); }
+        catch (e) { ok = false; error = String(e.message || e).slice(0, 300); }
+        await doc.set({ demoId: ref.id, channel: 'sms', to: phone, message: text, lang, url, at: nowIso(), by: user?.email || null, ok, error });
+        results.push({ channel: 'sms', ok, error });
+    }
+    const sent = results.filter(r => r.ok).length;
+    if (sent) await ref.set({ tracking: { sends: admin.firestore.FieldValue.increment(sent), lastSentAt: nowIso() } }, { merge: true });
+    if (!sent) throw err(results.map(r => `${r.channel === 'sms' ? 'SMS' : 'Courriel'} : ${r.error}`).join(' · '));
+    return { results };
+}
+
+// ---------- Tracking (public) ----------
+
+const lastHit = new Map();
+const deviceOf = (ua) => /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop';
+
+async function track(demoId, body, { ua = '' } = {}) {
+    const s = String(body?.s || '');
+    if (!/^[a-z0-9]{12,40}$/i.test(s)) throw err('bad_session');
+    const kind = body.kind === 'site' ? 'site' : 'video';
+    const type = String(body.type || '');
+    if (!['open', 'play', 'progress', 'ended', 'cta'].includes(type)) throw err('bad_type');
+    // Progress pings at most every 4 s per visit
+    if (type === 'progress' && Date.now() - (lastHit.get(s) || 0) < 4000) return { ok: true };
+    lastHit.set(s, Date.now()); if (lastHit.size > 20000) lastHit.clear();
+
+    const demoRef = db.collection('demos').doc(String(demoId));
+    const ref = db.collection('demo_sessions').doc(s);
+    const [demoSnap, snap] = await Promise.all([demoRef.get(), ref.get()]);
+    if (!demoSnap.exists) throw err('not_found', 404);
+    const demo = demoSnap.data();
+    const cur = snap.exists ? snap.data() : null;
+    if (cur && cur.demoId !== demoRef.id) throw err('bad_session');
+    const now = nowIso();
+    const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0));
+    const duration = num(body.dur, 3600) || cur?.duration || 0;
+    const sendId = /^[A-Za-z0-9]{15,30}$/.test(String(body.r || '')) ? String(body.r) : null;
+
+    const next = {
+        demoId: demoRef.id, kind, lastAt: now,
+        ...(cur ? {} : { startedAt: now, sendId, device: deviceOf(ua), played: false, watched: 0, maxPos: 0, ended: false, cta: false, seconds: 0 }),
+        ...(duration ? { duration } : {})
+    };
+    if (cur && !cur.sendId && sendId) next.sendId = sendId;
+    // Only ever grows: a replayed or late ping never lowers what was seen
+    if (type === 'play') next.played = true;
+    if (body.watched != null) next.watched = Math.max(cur?.watched || 0, Math.min(num(body.watched, 7200), duration ? duration * 3 : 7200));
+    if (body.pos != null) next.maxPos = Math.max(cur?.maxPos || 0, Math.min(num(body.pos, 3600), duration || 3600));
+    if (body.seconds != null) next.seconds = Math.max(cur?.seconds || 0, num(body.seconds, 86400));
+    if (type === 'ended') { next.ended = true; next.played = true; next.maxPos = duration || next.maxPos || cur?.maxPos || 0; }
+    if (type === 'cta') next.cta = true;
+    await ref.set(next, { merge: true });
+
+    // Summary on the demo for the cards + alerts to the team (once each per demo)
+    const t = demo.tracking || {};
+    const sum = {};
+    const alerts = [];
+    const pct = duration ? Math.round(100 * Math.max(next.maxPos ?? cur?.maxPos ?? 0) / duration) : 0;
+    if (!cur) {
+        if (kind === 'video') { sum.videoOpens = admin.firestore.FieldValue.increment(1); sum.videoLastAt = now; }
+        else { sum.siteVisits = admin.firestore.FieldValue.increment(1); sum.siteLastAt = now; }
+        if (kind === 'video' && !t.alertOpen) { sum.alertOpen = now; alerts.push('open'); }
+    }
+    if (kind === 'video' && pct > (t.bestPct || 0)) sum.bestPct = Math.min(100, pct);
+    if (kind === 'video' && (next.watched || 0) > (t.watchedMax || 0)) sum.watchedMax = Math.round(next.watched);
+    if (kind === 'video' && pct >= 75 && !t.alertWatched) { sum.alertWatched = now; alerts.push('watched'); }
+    if (type === 'cta') { sum.cta = admin.firestore.FieldValue.increment(1); if (!t.alertCta) { sum.alertCta = now; alerts.push('cta'); } }
+    // Older counter shown in the video window: plays of the video page
+    if (kind === 'video' && type === 'play' && !cur?.played) {
+        await demoRef.update({ 'video.views': admin.firestore.FieldValue.increment(1), 'video.lastViewAt': now, ...(demo.video?.views ? {} : { 'video.firstViewAt': now }) }).catch(() => { });
+    }
+    if (Object.keys(sum).length) await demoRef.set({ tracking: sum }, { merge: true });
+    for (const a of alerts) alert(demo, demoRef.id, a, { ...cur, ...next, pct }).catch(() => { });
+    return { ok: true };
+}
+
+async function alert(demo, demoId, what, sess) {
+    const name = String(demo.clinicName || 'Le prospect').replace(/[<>&]/g, '');
+    let via = '';
+    if (sess.sendId) {
+        const s = (await db.collection('demo_sends').doc(sess.sendId).get()).data();
+        if (s) via = `${s.channel === 'sms' ? 'SMS' : 'courriel'} du ${new Date(s.at).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', timeZone: 'America/Toronto' })}`;
+    }
+    const title = { open: `${name} a ouvert sa vidéo de présentation`, watched: `${name} a regardé sa vidéo presque en entier`, cta: `${name} a cliqué sur « Réserver un appel »` }[what];
+    const subject = { open: `🎬 Vidéo ouverte : ${name}`, watched: `👀 Vidéo regardée à ${sess.pct} % : ${name}`, cta: `📅 Clic « Réserver » : ${name}` }[what];
+    await require('../email-alert-service').sendAdminAlertEmail({
+        subject, title, badgeText: 'Démo', badgeColor: '#DFA53A',
+        details: [
+            { label: 'Démo', value: name },
+            via && { label: 'Lien reçu par', value: esc(via) },
+            { label: 'Appareil', value: { mobile: 'Téléphone', tablet: 'Tablette', desktop: 'Ordinateur' }[sess.device] || '—' },
+            sess.kind === 'video' && sess.watched ? { label: 'Regardé', value: `${mmss(sess.watched)}${sess.duration ? ` sur ${mmss(sess.duration)} (${sess.pct} %)` : ''}` } : null
+        ].filter(Boolean),
+        ctaUrl: `${PUBLIC}/erp/#demos`, ctaText: 'Voir l’historique'
+    });
+}
+
+// ---------- History (staff) ----------
+
+async function history({ demoId = '', limit = 200 } = {}) {
+    limit = Math.max(20, Math.min(500, Number(limit) || 200));
+    const q = (col, field) => demoId
+        ? db.collection(col).where('demoId', '==', String(demoId)).get()
+        : db.collection(col).orderBy(field, 'desc').limit(limit).get();
+    const [sends, sessions, demos] = await Promise.all([q('demo_sends', 'at'), q('demo_sessions', 'startedAt'), db.collection('demos').select('clinicName', 'slug', 'logoUrl').get()]);
+    const names = Object.fromEntries(demos.docs.map(d => [d.id, { name: d.get('clinicName') || '', slug: d.get('slug') || '', logo: d.get('logoUrl') || '' }]));
+    const sendMap = Object.fromEntries(sends.docs.map(d => [d.id, d.data()]));
+    const items = [
+        ...sends.docs.map(d => { const x = d.data(); return { type: 'send', id: d.id, at: x.at, demoId: x.demoId, channel: x.channel, to: x.to, ok: x.ok, error: x.error || null, by: x.by || null }; }),
+        ...sessions.docs.map(d => {
+            const x = d.data();
+            const pct = x.duration ? Math.min(100, Math.round(100 * (x.maxPos || 0) / x.duration)) : 0;
+            const s = x.sendId ? sendMap[x.sendId] : null;
+            return { type: 'visit', id: d.id, at: x.startedAt, lastAt: x.lastAt, demoId: x.demoId, kind: x.kind, device: x.device, sendId: x.sendId || null, via: s ? s.channel : x.sendId ? 'link' : null, played: !!x.played, watched: Math.round(x.watched || 0), duration: Math.round(x.duration || 0), pct, ended: !!x.ended, cta: !!x.cta, seconds: Math.round(x.seconds || 0) };
+        })
+    ].filter(i => i.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit)
+        .map(i => ({ ...i, demo: names[i.demoId] || { name: '(démo supprimée)' } }));
+    return { items };
+}
+
+module.exports = { sendVideo, track, history };

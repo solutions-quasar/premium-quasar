@@ -48,7 +48,7 @@ import { initAiAgents } from './modules/ai_agents.js?v=2';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=5';
-import { initDemos } from './modules/demos.js?v=36';
+import { initDemos } from './modules/demos.js?v=37';
 import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
 import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=67';
 import { openAuditConfigModal } from './modules/audit.js?v=48';
@@ -163,6 +163,8 @@ async function startApp() {
             }
             const token = idt.token;
             localStorage.setItem('authToken', token);
+            // This browser is the team's: its visits of demo sites and video pages are not counted (demo/track.js)
+            try { localStorage.setItem('qStaff', '1'); } catch (_) { }
 
             // Populate sidebar user profile dynamically
             const dispName = user.displayName || localStorage.getItem('erp_user_display_name') || (user.email ? user.email.split('@')[0] : 'Admin');

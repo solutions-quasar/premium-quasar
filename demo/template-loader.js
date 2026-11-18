@@ -503,7 +503,7 @@ async function load() {
     }
 }
 
-let RAW = null;
+let RAW = null, VISIT = null;
 function switchDesign(i) {
     if (!RAW) return;
     const u = new URL(location.href);
@@ -555,7 +555,9 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
         VOICE = mountVoice({ demo: raw, lang: LANG, fab: false, audience: 'customer' });
         AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, audience: 'customer', onCall: () => VOICE.open() });
     }
-    document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => CTA.open()));
+    document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA.open(); VISIT?.beacon('cta'); }));
+    // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
+    if (!VISIT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     wire(d);
     hideLoader();
 }
