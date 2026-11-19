@@ -41,7 +41,7 @@ const CSS = `
 .dd-cat{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:14px}
 .dd-card{position:relative;border:1px solid var(--border);border-radius:12px;padding:12px 12px 12px;cursor:pointer;background:rgba(255,255,255,.02)}
 .dd-card:hover{border-color:rgba(223,165,58,.4)}
-.dd-card.view{outline:2px solid rgba(223,165,58,.6)}
+.dd-card.dd-sel{outline:2px solid rgba(223,165,58,.6);border-color:rgba(223,165,58,.6)}
 .dd-card b{display:block;font-size:.9rem;padding-right:28px}
 .dd-card small{display:block;color:var(--text-muted);font-size:.76rem;line-height:1.4;margin-top:4px}
 .dd-heart{position:absolute;top:8px;right:8px;border:0;background:none;font-size:1.15rem;cursor:pointer;filter:grayscale(1) opacity(.4);padding:2px}
@@ -110,7 +110,7 @@ export async function mountDesigns(root, { state, demo }) {
                         <div style="grid-column:1/-1;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-secondary btn-sm" data-defaults="${i}">${L('Réglages par défaut', 'Default settings')}</button></div></div>` : ''}
                 </div>`;
             }).join('') : `<div class="dd-empty">${L('Aucun design choisi : le prospect voit les deux designs classiques (immersif et éditorial). Cochez ❤️ ci-dessous pour composer sa sélection.', 'No design chosen: the prospect sees the two classic designs (immersive and editorial). Tick ❤️ below to build the selection.')}</div>`}</div>
-            <div class="dd-cat">${C.HEROES.map(H => `<div class="dd-card ${view === H.id ? 'view' : ''}" data-view="${H.id}"><button type="button" class="dd-heart ${chosen.has(H.id) ? 'on' : ''}" data-heart="${H.id}" title="${chosen.has(H.id) ? L('Retirer de la démo', 'Remove from the demo') : L('Proposer au prospect', 'Offer to the prospect')}">❤️</button><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small></div>`).join('')}</div>
+            <div class="dd-cat">${C.HEROES.map(H => `<div class="dd-card ${view === H.id ? 'dd-sel' : ''}" data-view="${H.id}"><button type="button" class="dd-heart ${chosen.has(H.id) ? 'on' : ''}" data-heart="${H.id}" title="${chosen.has(H.id) ? L('Retirer de la démo', 'Remove from the demo') : L('Proposer au prospect', 'Offer to the prospect')}">❤️</button><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small></div>`).join('')}</div>
         </div>
         <div class="dd-pv">
             ${d.slug ? `<div class="dd-phone"><iframe id="dd-frame" title="Aperçu" src="${esc(previewUrl())}"></iframe></div>

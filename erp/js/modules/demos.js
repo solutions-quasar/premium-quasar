@@ -3,8 +3,8 @@ import { storage } from '../firebase-config.js';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
-import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=3';
-import { designsSection, mountDesigns } from './demo_designs.js?v=1';
+import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=4';
+import { designsSection, mountDesigns } from './demo_designs.js?v=2';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -370,7 +370,7 @@ window.openExportSite = async (id) => {
     const { body, close } = overlay('rocket_launch', `${L('Exporter le site', 'Export the site')} · ${escA(demo.clinicName || '')}`, 600);
     let names = [];
     try {
-        const C = await import('./demo_designs.js?v=1').then(m => m.catalog());
+        const C = await import('./demo_designs.js?v=2').then(m => m.catalog());
         const ed = demo.style === 'editorial' || demo.theme === 'split';
         names = (Array.isArray(demo.designs) && demo.designs.length ? demo.designs.map(x => x.hero) : [`classic-${ed ? 'editorial' : 'immersive'}`, `classic-${ed ? 'immersive' : 'editorial'}`])
             .map(h => { const H = C.heroOf(h); return H ? L(H.fr, H.en) : h; });
