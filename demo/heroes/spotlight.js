@@ -12,7 +12,7 @@ export async function mount(el, h0, opts = {}) {
     el.innerHTML = `
     <style>
       .hs{position:relative;height:100svh;min-height:560px;overflow:hidden;background:#030304;color:#fff;font-family:${body};cursor:none;touch-action:pan-y}
-      .hs-dim,.hs-lit{position:absolute;inset:0;background:url('${cssUrl(h.image)}') center/cover}
+      .hs-dim,.hs-lit{position:absolute;inset:0;background:url('${cssUrl(h.image)}') ${h.pos}/cover}
       .hs-dim{filter:grayscale(1) brightness(${(1 - S.dark / 100).toFixed(2)}) contrast(1.1)}${S.halo ? '' : '.hs-halo{display:none}'}${S.grain ? '' : '.hs-grain{display:none}'}
       .hs-lit{-webkit-mask-image:radial-gradient(circle var(--r,230px) at var(--x,50%) var(--y,45%),#000 0%,#000 35%,transparent 100%);mask-image:radial-gradient(circle var(--r,230px) at var(--x,50%) var(--y,45%),#000 0%,#000 35%,transparent 100%);filter:saturate(1.15)}
       .hs-halo{position:absolute;inset:0;background:radial-gradient(circle calc(var(--r,230px) * 1.6) at var(--x,50%) var(--y,45%),${h.accent}2e,transparent 70%);mix-blend-mode:screen;pointer-events:none}

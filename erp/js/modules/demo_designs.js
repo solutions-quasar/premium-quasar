@@ -56,6 +56,14 @@ const CSS = `
 .dd-phone iframe{position:absolute;left:0;top:0;width:390px;height:829px;border:0;transform:scale(.6205);transform-origin:0 0}
 .dd-pv small{color:var(--text-muted);font-size:.76rem;text-align:center}
 .dd-pv .row{display:flex;gap:6px}
+.dd-focus{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.dd-fimg{position:relative;width:220px;max-width:100%;cursor:crosshair;border-radius:8px;overflow:hidden;background:#111;line-height:0}
+.dd-fimg img{width:100%;height:auto;display:block;pointer-events:none}
+.dd-fimg i{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #fff;background:rgba(223,165,58,.85);box-shadow:0 0 0 3px rgba(0,0,0,.35);pointer-events:none}
+.dd-fgrid{display:grid;grid-template-columns:repeat(3,30px);gap:4px}
+.dd-fgrid button{width:30px;height:30px;border-radius:6px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text-muted);cursor:pointer;font-size:.8rem;padding:0}
+.dd-fgrid button.on{background:var(--gold);color:#111;border-color:var(--gold)}
+.dd-fhint{font-size:.74rem;color:var(--text-muted);max-width:180px;line-height:1.4}
 .dd-empty{padding:14px;border:1px dashed var(--border);border-radius:12px;color:var(--text-muted);font-size:.86rem}
 @media(max-width:1100px){.dd-wrap{grid-template-columns:1fr}.dd-pv{position:static}}
 `;
@@ -108,6 +116,17 @@ export async function mountDesigns(root, { state, demo, persist }) {
         if (p.type === 'select') return `<div class="dd-f">${lab}<select class="form-input" id="${id}" data-i="${i}" data-k="${p.key}">${p.options.map(o => `<option value="${esc(o[0])}" ${o[0] === val ? 'selected' : ''}>${esc(L(o[1], o[2]))}</option>`).join('')}</select></div>`;
         if (p.type === 'bool') return `<div class="dd-f"><label style="text-transform:none;letter-spacing:0;font-size:.86rem;color:var(--text-main);justify-content:flex-start;gap:8px;cursor:pointer;"><input type="checkbox" data-i="${i}" data-k="${p.key}" ${val ? 'checked' : ''}> ${esc(L(p.fr, p.en))}</label></div>`;
         if (p.type === 'color') return `<div class="dd-f">${lab}<div style="display:flex;gap:6px;align-items:center;"><input type="color" data-i="${i}" data-k="${p.key}" value="${val || '#DFA53A'}" style="width:44px;height:32px;border:0;background:none;padding:0;"><button type="button" class="btn btn-secondary btn-sm" data-reset="${i}:${p.key}">${L('Couleur de la marque', 'Brand colour')}</button>${val ? '' : `<span class="text-muted" style="font-size:.75rem;">${L('(marque)', '(brand)')}</span>`}</div></div>`;
+        if (p.type === 'focus') {
+            // Click on the photo (or a preset): that point stays visible when the photo is cropped (phones)
+            const x = state.get()[i], photo = x?.params?.image || demo().heroImage || '';
+            const v = val || { x: 50, y: 50 };
+            const pre = [[0, 0, '↖'], [50, 0, '↑'], [100, 0, '↗'], [0, 50, '←'], [50, 50, '•'], [100, 50, '→'], [0, 100, '↙'], [50, 100, '↓'], [100, 100, '↘']];
+            return `<div class="dd-f" style="grid-column:1/-1">${lab}<div class="dd-focus">
+                ${photo ? `<div class="dd-fimg" data-focus="${i}" title="${L('Cliquez sur ce qui doit rester visible', 'Click what must stay visible')}"><img src="${esc(photo)}" alt=""><i style="left:${v.x}%;top:${v.y}%"></i></div>` : ''}
+                <div class="dd-fgrid">${pre.map(([px, py, ic]) => `<button type="button" data-fpre="${i}:${px},${py}" class="${v.x === px && v.y === py ? 'on' : ''}" title="${px}% ${py}%">${ic}</button>`).join('')}</div>
+                <div class="dd-fhint">${L(`Point gardé : ${v.x} % depuis la gauche, ${v.y} % depuis le haut. Cliquez sur la photo pour le placer.`, `Kept point: ${v.x}% from the left, ${v.y}% from the top. Click the photo to place it.`)}</div>
+            </div></div>`;
+        }
         if (p.type === 'image') return `<div class="dd-f" style="grid-column:1/-1">${lab}<div class="dd-imgs"><button type="button" class="${val ? '' : 'on'}" data-img="${i}" data-u=""><span class="def">${L('Accueil', 'Hero')}</span></button>${imagesOf().slice(0, 18).map(u => `<button type="button" class="${val === u ? 'on' : ''}" data-img="${i}" data-u="${esc(u)}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
         return '';
     }
@@ -162,7 +181,7 @@ export async function mountDesigns(root, { state, demo, persist }) {
     };
 
     root.addEventListener('click', (e) => {
-        const t = e.target.closest('[data-heart],[data-up],[data-down],[data-del],[data-defaults],[data-img],[data-reset],[data-view],[data-open],#dd-replay');
+        const t = e.target.closest('[data-heart],[data-up],[data-down],[data-del],[data-defaults],[data-img],[data-reset],[data-view],[data-open],[data-focus],[data-fpre],#dd-replay');
         if (!t || !root.contains(t)) return;
         const list = state.get().map(x => ({ ...x }));
         if (t.id === 'dd-replay') return reload();
@@ -182,6 +201,13 @@ export async function mountDesigns(root, { state, demo, persist }) {
         }
         if (t.dataset.del) { e.stopPropagation(); list.splice(Number(t.dataset.del), 1); open = -1; state.set(list); save(); viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
         if (t.dataset.defaults) { const i = Number(t.dataset.defaults); list[i] = { ...list[i], params: {} }; state.set(list); save(); paint(); push(i); return; }
+        if (t.dataset.focus !== undefined) {
+            const r = t.getBoundingClientRect();
+            const fx = Math.round(Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100)));
+            const fy = Math.round(Math.min(100, Math.max(0, (e.clientY - r.top) / r.height * 100)));
+            setParam(Number(t.dataset.focus), 'focus', { x: fx, y: fy }); return paint();
+        }
+        if (t.dataset.fpre) { const [i, xy] = t.dataset.fpre.split(':'); const [fx, fy] = xy.split(',').map(Number); setParam(Number(i), 'focus', { x: fx, y: fy }); return paint(); }
         if (t.dataset.img) return setParam(Number(t.dataset.img), 'image', t.dataset.u), paint();
         if (t.dataset.reset) { const [i, k] = t.dataset.reset.split(':'); setParam(Number(i), k, ''); return paint(); }
         if (t.dataset.view) { view = t.dataset.view; viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }

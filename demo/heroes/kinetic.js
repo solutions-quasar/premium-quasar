@@ -70,6 +70,7 @@ export async function mount(el, h0, opts = {}) {
         const k = Math.max(W / iw, H / ih) * (1 + 0.18 * Math.max(0.3, S.parallax / 100));
         root.style.setProperty('--bw', `${iw * k}px`); root.style.setProperty('--bh', `${ih * k}px`);
         root.dataset.mx = (iw * k - W) / 2; root.dataset.my = (ih * k - H) / 2;
+        root.dataset.bx = -(iw * k - W) * h.fx; root.dataset.by = -(ih * k - H) * h.fy;
         title.classList.add('measure');
         const rb = root.getBoundingClientRect();
         title.querySelectorAll('.c').forEach(c => { const r = c.getBoundingClientRect(); c.style.setProperty('--ox', `${r.left - rb.left}px`); c.style.setProperty('--oy', `${r.top - rb.top}px`); });
@@ -78,14 +79,15 @@ export async function mount(el, h0, opts = {}) {
     fit(); place();
     const onResize = () => { fit(); place(); };
     addEventListener('resize', onResize);
-    { const mx = +root.dataset.mx, my = +root.dataset.my; root.style.setProperty('--px', `${-mx}px`); root.style.setProperty('--py', `${-my}px`); }
+    root.style.setProperty('--px', `${+root.dataset.bx}px`); root.style.setProperty('--py', `${+root.dataset.by}px`);
     requestAnimationFrame(() => root.classList.add('go'));
     // The photo inside the letters follows the finger / mouse / tilt
     const p = pointer(root, { drift: reduced() ? 0 : 0.7 });
     let raf = 0;
     const amp = Math.min(1, 0.9 * S.parallax / 100);
     if (amp > 0) {
-        const loop = () => { const mx = +root.dataset.mx, my = +root.dataset.my; root.style.setProperty('--px', `${-mx + p.x * mx * amp}px`); root.style.setProperty('--py', `${-my + p.y * my * amp}px`); raf = requestAnimationFrame(loop); };
+        const cl = (v, m) => Math.min(0, Math.max(-2 * m, v));
+        const loop = () => { const mx = +root.dataset.mx, my = +root.dataset.my; root.style.setProperty('--px', `${cl(+root.dataset.bx + p.x * mx * amp, mx)}px`); root.style.setProperty('--py', `${cl(+root.dataset.by + p.y * my * amp, my)}px`); raf = requestAnimationFrame(loop); };
         loop();
     }
     return { destroy() { cancelAnimationFrame(raf); p.stop(); removeEventListener('resize', onResize); } };

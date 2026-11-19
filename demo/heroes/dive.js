@@ -23,7 +23,7 @@ export async function mount(el, h0, opts = {}) {
       .hd-h{position:absolute;z-index:3;left:0;right:0;top:15svh;text-align:center;margin:0;font-family:${head};font-weight:700;font-size:calc(clamp(2.3rem,7.4vw,7rem) * ${h.ts});line-height:.98;letter-spacing:-.045em;padding:0 16px}
       .hd-h div{will-change:transform}
       .hd-win{position:absolute;z-index:2;inset:0;clip-path:inset(var(--t,52%) var(--s,30%) var(--b,9%) var(--s,30%) round var(--r,28px));will-change:clip-path}
-      .hd-win img{width:100%;height:100%;object-fit:cover;transform:scale(var(--z,1.25))}
+      .hd-win img{width:100%;height:100%;object-fit:cover;object-position:${h.pos};transform:scale(var(--z,1.25))}
       .hd-win:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#000c,#0003 60%);opacity:var(--dark,0)}
       .hd-svcs{position:absolute;z-index:3;left:0;right:0;bottom:12svh;padding:0 clamp(18px,6vw,80px);color:#fff}
       .hd-svc{position:absolute;left:clamp(18px,6vw,80px);right:clamp(18px,6vw,80px);bottom:0;opacity:0;transform:translateY(40px)}

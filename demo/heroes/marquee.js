@@ -31,7 +31,7 @@ export async function mount(el, h0, opts = {}) {
       .hm-mid{position:relative;flex:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:clamp(16px,3vw,48px);padding:0 clamp(16px,4vw,48px);margin:-4vw 0;z-index:2}
       .hm-arch{width:calc(clamp(220px,28vw,420px) * ${S.photoSize / 100});aspect-ratio:${S.shape === 'circle' ? '1/1' : '3/4'};border-radius:${R};overflow:hidden;clip-path:inset(100% 0 0 0 round ${R});transition:clip-path 1.4s cubic-bezier(.7,0,.2,1) .2s;box-shadow:0 40px 80px -40px #0008}
       .hm.go .hm-arch{clip-path:inset(0 0 0 0 round ${R})}
-      .hm-arch img{width:100%;height:100%;object-fit:cover;transform:scale(1.3);transition:transform 2.2s cubic-bezier(.2,.8,.2,1) .2s}
+      .hm-arch img{width:100%;height:100%;object-fit:cover;object-position:${h.pos};transform:scale(1.3);transition:transform 2.2s cubic-bezier(.2,.8,.2,1) .2s}
       .hm.go .hm-arch img{transform:scale(1)}
       .hm-sub{margin:0;max-width:340px;line-height:1.6;font-size:clamp(.95rem,1.3vw,1.08rem);color:${DARK ? '#ffffffcc' : '#333'};justify-self:start;text-align:left;opacity:0;transition:opacity 1s 1s}
       .hm.go .hm-sub{opacity:1}

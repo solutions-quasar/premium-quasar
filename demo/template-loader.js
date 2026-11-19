@@ -108,7 +108,7 @@ function designsOf(raw) {
     return chosen.map((x, i) => {
         const H = CATALOG.heroOf(x.hero);
         const name = LANG === 'fr' ? H.fr : H.en;
-        if (H.classic) return { ...(classic.find(c => c.style === H.classic) || { ...classic[0], style: H.classic }), hero: x.hero, name, ...(i ? { why: '', why_fr: '' } : {}) };
+        if (H.classic) return { ...(classic.find(c => c.style === H.classic) || { ...classic[0], style: H.classic }), hero: x.hero, params: x.params, name, ...(i ? { why: '', why_fr: '' } : {}) };
         return { ...classic[0], ...(i ? { why: '', why_fr: '' } : {}), style: CATALOG.darkOf(x) ? 'immersive' : 'editorial', hero: x.hero, params: x.params, module: true, name };
     });
 }
@@ -600,6 +600,9 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
     if (!VISIT && !EXPORT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     wire(d);
+    // Classic hero: its photo keeps the chosen focal point in view when cropped (phones)
+    const f = D.params?.focus;
+    if (!D.module && f) document.querySelectorAll('.hero .bg img, .hero-photo img').forEach(i => { i.style.objectPosition = `${f.x}% ${f.y}%`; });
     if (D.module) mountHero(raw, D); else hideLoader();
 }
 

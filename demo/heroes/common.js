@@ -165,6 +165,8 @@ export async function prepare(id, h, opts = {}) {
     if (p.showRating === false) x.rating = null;
     if (p.showSub === false) x.sub = '';
     x.ts = (p.titleScale || 100) / 100;
+    // Focal point of the photo (kept in view when cropped): 0..1 and as a CSS position
+    x.fx = (p.focus?.x ?? 50) / 100; x.fy = (p.focus?.y ?? 50) / 100; x.pos = `${p.focus?.x ?? 50}% ${p.focus?.y ?? 50}%`;
     x.sp = (p.speed || 100) / 100;
     x.embedded = !!opts.embedded;
     return { p, h: x };

@@ -7,8 +7,8 @@ import { cssUrl, esc, font, prepare, preload, reduced, topBar, ui } from './comm
 
 const VS = `attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
 const FS = `precision highp float;
-varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t,amp,prism,shade,amb;uniform vec3 trail[16];
-vec2 cover(vec2 uv){float ra=res.x/res.y,ri=ir.x/ir.y;vec2 s=ra>ri?vec2(1.,ri/ra):vec2(ra/ri,1.);return (uv-.5)*s+.5;}
+varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t,amp,prism,shade,amb;uniform vec2 foc;uniform vec3 trail[16];
+vec2 cover(vec2 uv){float ra=res.x/res.y,ri=ir.x/ir.y;vec2 s=ra>ri?vec2(1.,ri/ra):vec2(ra/ri,1.);return (uv-.5)*s+.5+(foc-.5)*(1.-s);}
 void main(){
   vec2 uv=v;uv.y=1.-uv.y;
   vec2 asp=vec2(res.x/res.y,1.);
@@ -41,7 +41,7 @@ export async function mount(el, h0, opts = {}) {
     <style>
       .hl{position:relative;height:100svh;min-height:560px;overflow:hidden;background:#000;color:#fff;font-family:${body}}
       .hl canvas,.hl .hl-fb{position:absolute;inset:0;width:100%;height:100%}
-      .hl .hl-fb{background:url('${cssUrl(h.image)}') center/cover;animation:hl-zoom 20s ease-out both}
+      .hl .hl-fb{background:url('${cssUrl(h.image)}') ${h.pos}/cover;animation:hl-zoom 20s ease-out both}
       @keyframes hl-zoom{from{transform:scale(1.15)}to{transform:scale(1)}}
       .hl-shade{position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,transparent 30%,transparent 45%,rgba(0,0,0,${(0.3 + S.shade / 100 * 0.6).toFixed(2)}) 100%);pointer-events:none}
       .hl-in{position:absolute;left:0;right:0;bottom:0;padding:0 clamp(18px,5vw,64px) clamp(28px,7vh,72px);pointer-events:none}
@@ -95,7 +95,7 @@ export async function mount(el, h0, opts = {}) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
     const U = (n) => gl.getUniformLocation(pr, n);
     gl.uniform2f(U('ir'), im.naturalWidth, im.naturalHeight);
-    gl.uniform1f(U('amb'), calm ? 0 : 1); gl.uniform1f(U('amp'), S.strength / 100); gl.uniform1f(U('prism'), S.prism / 100); gl.uniform1f(U('shade'), 0.2 + S.shade / 100 * 0.6);
+    gl.uniform2f(U('foc'), h.fx, h.fy); gl.uniform1f(U('amb'), calm ? 0 : 1); gl.uniform1f(U('amp'), S.strength / 100); gl.uniform1f(U('prism'), S.prism / 100); gl.uniform1f(U('shade'), 0.2 + S.shade / 100 * 0.6);
     const trail = new Float32Array(48); let ti = 0, lastDrop = 0;
     const t0 = performance.now(), now = () => (performance.now() - t0) / 1000 * h.sp;
     const drop = (x, y) => { const t = now(); if (t - lastDrop < 0.05) return; lastDrop = t; trail.set([x, y, t], (ti++ % 16) * 3); };

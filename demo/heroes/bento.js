@@ -25,12 +25,12 @@ export async function mount(el, h0, opts = {}) {
       .hb-g{flex:1;display:grid;gap:${GAP};grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(140px,1fr));grid-template-areas:'h h p p' 'h h p p' 'r l s c'}
       .t{position:relative;border-radius:22px;overflow:hidden;padding:clamp(16px,2vw,26px);background:#fff;opacity:0;transform:translateY(30px) scale(.97);transition:opacity .8s cubic-bezier(.2,.8,.2,1),transform .8s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--i) * 90ms);transform-style:preserve-3d}
       .hb.go .t{opacity:1;transform:none}
-      .t-h{grid-area:h;background:${S.head === 'dark' ? dark : S.head === 'photo' ? `linear-gradient(0deg,#000c,#0004),url('${cssUrl(h.image)}') center/cover` : h.primary};color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+      .t-h{grid-area:h;background:${S.head === 'dark' ? dark : S.head === 'photo' ? `linear-gradient(0deg,#000c,#0004),url('${cssUrl(h.image)}') ${h.pos}/cover` : h.primary};color:#fff;display:flex;flex-direction:column;justify-content:space-between}
       .t-h small{font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;opacity:.8}
       .t-h h1{margin:0;font-family:${head};font-weight:${head.includes('Instrument') ? 400 : 800};font-size:calc(clamp(2.2rem,4.6vw,4.8rem) * ${h.ts});line-height:.95;letter-spacing:-.045em}
       .t-h p{margin:0;max-width:440px;line-height:1.5;opacity:.88;font-size:clamp(.95rem,1.2vw,1.08rem)}
       .t-p{grid-area:p;padding:0}
-      .t-p img{width:100%;height:100%;object-fit:cover;animation:hb-z 18s ease-in-out infinite alternate}
+      .t-p img{width:100%;height:100%;object-fit:cover;object-position:${h.pos};animation:hb-z 18s ease-in-out infinite alternate}
       @keyframes hb-z{to{transform:scale(1.12)}}
       .t-p span{position:absolute;left:14px;bottom:14px;background:#fffe;border-radius:999px;padding:7px 12px;font-size:.8rem;font-weight:600;display:flex;gap:6px;align-items:center}
       .t-r{grid-area:r;background:${dark};color:#fff;display:flex;flex-direction:column;justify-content:space-between}

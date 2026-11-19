@@ -51,7 +51,7 @@ changes: one entry per field you change; value = the NEW value of the whole fiel
 - reviews → the FULL new array: [{"quote","quote_fr","author","role","role_fr","rating"}].
 - gallery → the FULL new array of image URLs.
 - copy → an object with only the section titles you change, among: ${copyKeys.map(k => `${k}, ${k}_fr`).join(', ')}, highlights, highlights_fr (arrays of 4 short selling points).
-- designs → the FULL new array of the designs the prospect can switch between on the demo site, in order (the first one is recommended): [{"hero":"<id>","params":{...}}]. Heroes and their settings are in HERO CATALOGUE (only those ids and keys; ranges within min–max; selects among their options; colours "#RRGGBB" or "" for the brand colour; image = one of ALLOWED IMAGES or "" for the hero photo). Keep the designs and settings you don't touch. "Design 2" = the 2nd item. Bigger / smaller → change the matching range by a clear step (e.g. titleScale 100 → 130). An empty array = the two classic designs.${heroes ? '' : ' (No catalogue was sent: do not change designs.)'}
+- designs → the FULL new array of the designs the prospect can switch between on the demo site, in order (the first one is recommended): [{"hero":"<id>","params":{...}}]. Heroes and their settings are in HERO CATALOGUE (only those ids and keys; ranges within min–max; selects among their options; colours "#RRGGBB" or "" for the brand colour; image = one of ALLOWED IMAGES or "" for the hero photo; focus = {"x":0–100,"y":0–100}, the point of the photo kept visible when it is cropped on a phone: x 0 = left edge, 100 = right edge, y 0 = top, 100 = bottom; e.g. "keep the woman on the right visible" → {"x":80,"y":40}). Keep the designs and settings you don't touch. "Design 2" = the 2nd item. Bigger / smaller → change the matching range by a clear step (e.g. titleScale 100 → 130). An empty array = the two classic designs.${heroes ? '' : ' (No catalogue was sent: do not change designs.)'}
 - Only list fields that really change. Never send a field unchanged.
 
 Rules:
@@ -111,6 +111,7 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroe
                     else if (p.type === 'bool') { if (typeof val === 'boolean') params[p.key] = val; }
                     else if (p.type === 'color') { if (val === '' || HEX.test(String(val))) params[p.key] = String(val).toUpperCase(); }
                     else if (p.type === 'image') { if (val === '' || allowed.has(String(val))) params[p.key] = String(val); }
+                    else if (p.type === 'focus') { const n = (k) => Math.min(100, Math.max(0, Math.round(Number(val?.[k])))); if (val && Number.isFinite(Number(val.x)) && Number.isFinite(Number(val.y))) params[p.key] = { x: n('x'), y: n('y') }; }
                 }
                 return { hero: H.id, params };
             }).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.hero === x.hero) === i);
