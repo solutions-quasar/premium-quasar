@@ -33,7 +33,8 @@ void main(){
 export async function mount(el, h) {
     const head = await font(h.font === 'geist' ? 'syne' : h.font);
     const body = await font('inter');
-    const im = await preload(h.image);
+    // Its own URL for the texture: a copy cached without CORS (plain <img> or CSS) would block WebGL
+    const im = await preload(h.image && `${h.image}${h.image.includes('?') ? '&' : '?'}gl=1`);
     el.innerHTML = `
     <style>
       .hl{position:relative;height:100svh;min-height:560px;overflow:hidden;background:#000;color:#fff;font-family:${body}}
