@@ -598,6 +598,9 @@ function renderDemosUI(container) {
                 <div class="text-sm text-muted" data-i18n="demos_subtitle">${t('demos_subtitle')}</div>
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+                <a class="btn btn-secondary" href="${PUBLIC_SITE}/demo/lab/" target="_blank" rel="noopener" title="${L('Les 8 sections d’accueil expérimentales, sur les vraies démos', 'The 8 experimental hero sections, on the real demos')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0; text-decoration:none;">
+                    <span class="material-icons">science</span> Hero Lab
+                </a>
                 <button class="btn btn-secondary" onclick="window.openDemoHistory()" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     <span class="material-icons">history</span> ${L('Historique', 'History')}
                 </button>
