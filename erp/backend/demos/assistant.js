@@ -111,7 +111,7 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroe
                     else if (p.type === 'bool') { if (typeof val === 'boolean') params[p.key] = val; }
                     else if (p.type === 'color') { if (val === '' || HEX.test(String(val))) params[p.key] = String(val).toUpperCase(); }
                     else if (p.type === 'image') { if (val === '' || allowed.has(String(val))) params[p.key] = String(val); }
-                    else if (p.type === 'focus') { const n = (k) => Math.min(100, Math.max(0, Math.round(Number(val?.[k])))); if (val && Number.isFinite(Number(val.x)) && Number.isFinite(Number(val.y))) params[p.key] = { x: n('x'), y: n('y') }; }
+                    else if (p.type === 'focus') { const n = (k) => Math.min(100, Math.max(0, Math.round(Number(val?.[k]) * 10) / 10)); if (val && Number.isFinite(Number(val.x)) && Number.isFinite(Number(val.y))) params[p.key] = { x: n('x'), y: n('y') }; }
                 }
                 return { hero: H.id, params };
             }).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.hero === x.hero) === i);

@@ -57,12 +57,17 @@ const CSS = `
 .dd-pv small{color:var(--text-muted);font-size:.76rem;text-align:center}
 .dd-pv .row{display:flex;gap:6px}
 .dd-focus{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
-.dd-fimg{position:relative;width:220px;max-width:100%;cursor:crosshair;border-radius:8px;overflow:hidden;background:#111;line-height:0}
+.dd-fimg{position:relative;width:300px;max-width:100%;cursor:crosshair;touch-action:none;border-radius:8px;overflow:hidden;background:#111;line-height:0}
 .dd-fimg img{width:100%;height:auto;display:block;pointer-events:none}
 .dd-fimg i{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:2px solid #fff;background:rgba(223,165,58,.85);box-shadow:0 0 0 3px rgba(0,0,0,.35);pointer-events:none}
 .dd-fgrid{display:grid;grid-template-columns:repeat(3,30px);gap:4px}
 .dd-fgrid button{width:30px;height:30px;border-radius:6px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text-muted);cursor:pointer;font-size:.8rem;padding:0}
 .dd-fgrid button.on{background:var(--gold);color:#111;border-color:var(--gold)}
+.dd-fxy{display:grid;grid-template-columns:auto 1fr 74px auto;gap:6px 8px;align-items:center;width:100%;max-width:520px;margin-top:6px;font-size:.78rem;color:var(--text-muted)}
+.dd-fxy input[type=range]{width:100%;accent-color:var(--gold)}
+.dd-fxy input[type=number]{width:74px;height:30px;padding:0 6px;margin:0}
+.dd-fxy .nud{display:flex;gap:3px}
+.dd-fxy .nud button{width:26px;height:26px;border-radius:6px;border:1px solid var(--border);background:rgba(255,255,255,.04);color:var(--text-main);cursor:pointer;padding:0;font-size:.75rem}
 .dd-fhint{font-size:.74rem;color:var(--text-muted);max-width:180px;line-height:1.4}
 .dd-empty{padding:14px;border:1px dashed var(--border);border-radius:12px;color:var(--text-muted);font-size:.86rem}
 @media(max-width:1100px){.dd-wrap{grid-template-columns:1fr}.dd-pv{position:static}}
@@ -124,7 +129,13 @@ export async function mountDesigns(root, { state, demo, persist }) {
             return `<div class="dd-f" style="grid-column:1/-1">${lab}<div class="dd-focus">
                 ${photo ? `<div class="dd-fimg" data-focus="${i}" title="${L('Cliquez sur ce qui doit rester visible', 'Click what must stay visible')}"><img src="${esc(photo)}" alt=""><i style="left:${v.x}%;top:${v.y}%"></i></div>` : ''}
                 <div class="dd-fgrid">${pre.map(([px, py, ic]) => `<button type="button" data-fpre="${i}:${px},${py}" class="${v.x === px && v.y === py ? 'on' : ''}" title="${px}% ${py}%">${ic}</button>`).join('')}</div>
-                <div class="dd-fhint">${L(`Point gardé : ${v.x} % depuis la gauche, ${v.y} % depuis le haut. Cliquez sur la photo pour le placer.`, `Kept point: ${v.x}% from the left, ${v.y}% from the top. Click the photo to place it.`)}</div>
+                <div class="dd-fhint">${L('Cliquez ou glissez le point sur la photo, puis ajustez finement ci-dessous (au dixième de %). L’aperçu suit en direct.', 'Click or drag the point on the photo, then fine-tune below (to a tenth of a %). The preview follows live.')}</div>
+                <div class="dd-fxy">${[['x', L('Horizontal', 'Horizontal')], ['y', L('Vertical', 'Vertical')]].map(([ax, lb]) => `
+                    <span>${lb}</span>
+                    <input type="range" min="0" max="100" step="0.1" value="${v[ax]}" data-fax="${i}:${ax}">
+                    <input type="number" class="form-input" min="0" max="100" step="0.1" value="${v[ax]}" data-fax="${i}:${ax}">
+                    <span class="nud"><button type="button" data-fnud="${i}:${ax}:-1">−1</button><button type="button" data-fnud="${i}:${ax}:-0.1">−.1</button><button type="button" data-fnud="${i}:${ax}:0.1">+.1</button><button type="button" data-fnud="${i}:${ax}:1">+1</button></span>`).join('')}
+                </div>
             </div></div>`;
         }
         if (p.type === 'image') return `<div class="dd-f" style="grid-column:1/-1">${lab}<div class="dd-imgs"><button type="button" class="${val ? '' : 'on'}" data-img="${i}" data-u=""><span class="def">${L('Accueil', 'Hero')}</span></button>${imagesOf().slice(0, 18).map(u => `<button type="button" class="${val === u ? 'on' : ''}" data-img="${i}" data-u="${esc(u)}"><img src="${esc(u)}" alt="" loading="lazy"></button>`).join('')}</div></div>`;
@@ -180,8 +191,25 @@ export async function mountDesigns(root, { state, demo, persist }) {
         refreshSite();
     };
 
+    const focusOf = (i) => C.settings(state.get()[i].hero, state.get()[i].params).focus || { x: 50, y: 50 };
+    const r1 = (n) => Math.round(Math.min(100, Math.max(0, n)) * 10) / 10;
+    function setFocus(i, f) {
+        f = { x: r1(f.x), y: r1(f.y) };
+        setParam(i, 'focus', f);
+        const box = root.querySelector(`.dd-fimg[data-focus="${i}"] i`);
+        if (box) { box.style.left = `${f.x}%`; box.style.top = `${f.y}%`; }
+        root.querySelectorAll(`[data-fax^="${i}:"]`).forEach(inp => { const ax = inp.dataset.fax.split(':')[1]; if (document.activeElement !== inp) inp.value = f[ax]; });
+        root.querySelectorAll(`[data-fpre^="${i}:"]`).forEach(bt => { const [bx, by] = bt.dataset.fpre.split(':')[1].split(',').map(Number); bt.classList.toggle('on', bx === f.x && by === f.y); });
+    }
+    // Drag the point on the photo
+    let drag = null;
+    const at = (el, e) => { const r = el.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * 100, y: (e.clientY - r.top) / r.height * 100 }; };
+    root.addEventListener('pointerdown', (e) => { const el = e.target.closest('.dd-fimg'); if (!el) return; drag = { el, i: Number(el.dataset.focus) }; el.setPointerCapture(e.pointerId); setFocus(drag.i, at(el, e)); e.preventDefault(); });
+    root.addEventListener('pointermove', (e) => { if (drag) setFocus(drag.i, at(drag.el, e)); });
+    const endDrag = () => { drag = null; };
+    root.addEventListener('pointerup', endDrag); root.addEventListener('pointercancel', endDrag);
     root.addEventListener('click', (e) => {
-        const t = e.target.closest('[data-heart],[data-up],[data-down],[data-del],[data-defaults],[data-img],[data-reset],[data-view],[data-open],[data-focus],[data-fpre],#dd-replay');
+        const t = e.target.closest('[data-heart],[data-up],[data-down],[data-del],[data-defaults],[data-img],[data-reset],[data-view],[data-open],[data-focus],[data-fpre],[data-fnud],#dd-replay');
         if (!t || !root.contains(t)) return;
         const list = state.get().map(x => ({ ...x }));
         if (t.id === 'dd-replay') return reload();
@@ -201,13 +229,9 @@ export async function mountDesigns(root, { state, demo, persist }) {
         }
         if (t.dataset.del) { e.stopPropagation(); list.splice(Number(t.dataset.del), 1); open = -1; state.set(list); save(); viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
         if (t.dataset.defaults) { const i = Number(t.dataset.defaults); list[i] = { ...list[i], params: {} }; state.set(list); save(); paint(); push(i); return; }
-        if (t.dataset.focus !== undefined) {
-            const r = t.getBoundingClientRect();
-            const fx = Math.round(Math.min(100, Math.max(0, (e.clientX - r.left) / r.width * 100)));
-            const fy = Math.round(Math.min(100, Math.max(0, (e.clientY - r.top) / r.height * 100)));
-            setParam(Number(t.dataset.focus), 'focus', { x: fx, y: fy }); return paint();
-        }
-        if (t.dataset.fpre) { const [i, xy] = t.dataset.fpre.split(':'); const [fx, fy] = xy.split(',').map(Number); setParam(Number(i), 'focus', { x: fx, y: fy }); return paint(); }
+        if (t.dataset.focus !== undefined) return;            // set by the drag (pointerdown)
+        if (t.dataset.fpre) { const [i, xy] = t.dataset.fpre.split(':'); const [fx, fy] = xy.split(',').map(Number); return setFocus(Number(i), { x: fx, y: fy }); }
+        if (t.dataset.fnud) { const [i, ax, d] = t.dataset.fnud.split(':'); const f = { ...focusOf(Number(i)) }; f[ax] += Number(d); return setFocus(Number(i), f); }
         if (t.dataset.img) return setParam(Number(t.dataset.img), 'image', t.dataset.u), paint();
         if (t.dataset.reset) { const [i, k] = t.dataset.reset.split(':'); setParam(Number(i), k, ''); return paint(); }
         if (t.dataset.view) { view = t.dataset.view; viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
@@ -215,6 +239,7 @@ export async function mountDesigns(root, { state, demo, persist }) {
     });
     root.addEventListener('input', (e) => {
         const t = e.target;
+        if (t.dataset.fax) { const [i, ax] = t.dataset.fax.split(':'); const n = Number(t.value); if (!Number.isFinite(n)) return; const f = { ...focusOf(Number(i)) }; f[ax] = n; return setFocus(Number(i), f); }
         if (!t.dataset.k) return;
         const i = Number(t.dataset.i);
         const v = t.type === 'range' ? Number(t.value) : t.type === 'checkbox' ? t.checked : t.value;
