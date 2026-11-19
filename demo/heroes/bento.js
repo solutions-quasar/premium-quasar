@@ -4,9 +4,11 @@
  * scrolling, the AI assistant answering 24/7, the phone, the call to action. Tiles land one after the other and
  * tilt under the finger or the mouse.
  */
-import { esc, font, preload, reduced, ui } from './common.js';
+import { cssUrl, esc, font, prepare, preload, reduced, topBar, ui } from './common.js';
 
-export async function mount(el, h) {
+export async function mount(el, h0, opts = {}) {
+    const { p: S, h } = await prepare('bento', h0, opts);
+    const DARK = S.theme === 'dark', GAP = `calc(clamp(8px,1vw,14px) * ${S.gap / 100})`;
     const head = await font(h.font === 'instrument' || h.font === 'newsreader' ? 'instrument' : h.font === 'spacegrotesk' ? 'spacegrotesk' : 'bricolage');
     const body = await font('inter');
     await preload(h.image);
@@ -14,16 +16,18 @@ export async function mount(el, h) {
     const r = h.rating;
     el.innerHTML = `
     <style>
-      .hb{min-height:100svh;background:#ecebe7;color:#111;font-family:${body};padding:clamp(12px,2vw,22px);box-sizing:border-box;display:flex;flex-direction:column;gap:clamp(8px,1vw,14px)}
+      .hb{min-height:100svh;background:${DARK ? '#08090b' : '#ecebe7'};color:${DARK ? '#fff' : '#111'};font-family:${body};padding:clamp(12px,2vw,22px);${h.embedded ? 'padding-top:84px;' : ''}box-sizing:border-box;display:flex;flex-direction:column;gap:${GAP}}
+      .hb .t:not(.t-h):not(.t-r):not(.t-s):not(.t-c){${DARK ? 'background:#15171c;color:#fff' : ''}}
+      ${DARK ? '.t-l{background:radial-gradient(#fff2 1px,transparent 1.5px) 0 0/14px 14px,#15171c!important}.t-l small{color:#aaa!important}' : ''}
       .hb-nav{display:flex;justify-content:space-between;align-items:center;padding:4px 6px}
       .hb-nav img{height:30px;max-width:140px;object-fit:contain}
       .hb-nav a{font-size:.85rem;color:#111;text-decoration:none;font-weight:600;border:1px solid #1112;padding:8px 14px;border-radius:999px}
-      .hb-g{flex:1;display:grid;gap:clamp(8px,1vw,14px);grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(140px,1fr));grid-template-areas:'h h p p' 'h h p p' 'r l s c'}
+      .hb-g{flex:1;display:grid;gap:${GAP};grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(140px,1fr));grid-template-areas:'h h p p' 'h h p p' 'r l s c'}
       .t{position:relative;border-radius:22px;overflow:hidden;padding:clamp(16px,2vw,26px);background:#fff;opacity:0;transform:translateY(30px) scale(.97);transition:opacity .8s cubic-bezier(.2,.8,.2,1),transform .8s cubic-bezier(.2,.8,.2,1);transition-delay:calc(var(--i) * 90ms);transform-style:preserve-3d}
       .hb.go .t{opacity:1;transform:none}
-      .t-h{grid-area:h;background:${h.primary};color:#fff;display:flex;flex-direction:column;justify-content:space-between}
+      .t-h{grid-area:h;background:${S.head === 'dark' ? dark : S.head === 'photo' ? `linear-gradient(0deg,#000c,#0004),url('${cssUrl(h.image)}') center/cover` : h.primary};color:#fff;display:flex;flex-direction:column;justify-content:space-between}
       .t-h small{font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;opacity:.8}
-      .t-h h1{margin:0;font-family:${head};font-weight:${head.includes('Instrument') ? 400 : 800};font-size:clamp(2.2rem,4.6vw,4.8rem);line-height:.95;letter-spacing:-.045em}
+      .t-h h1{margin:0;font-family:${head};font-weight:${head.includes('Instrument') ? 400 : 800};font-size:calc(clamp(2.2rem,4.6vw,4.8rem) * ${h.ts});line-height:.95;letter-spacing:-.045em}
       .t-h p{margin:0;max-width:440px;line-height:1.5;opacity:.88;font-size:clamp(.95rem,1.2vw,1.08rem)}
       .t-p{grid-area:p;padding:0}
       .t-p img{width:100%;height:100%;object-fit:cover;animation:hb-z 18s ease-in-out infinite alternate}
@@ -57,11 +61,13 @@ export async function mount(el, h) {
       @media (prefers-reduced-motion:reduce){html:not(.force-motion) .t-p img,html:not(.force-motion) .t-s .lst{animation:none}}
     </style>
     <section class="hb">
-      <div class="hb-nav">${h.logo ? `<img src="${esc(h.logo)}" alt="">` : `<b>${esc(h.name)}</b>`}${h.phone ? `<a href="tel:${esc(h.phone)}">${esc(h.phone)}</a>` : ''}</div>
+      ${topBar(h, `<div class="hb-nav">${h.logo ? `<img src="${esc(h.logo)}" alt="">` : `<b>${esc(h.name)}</b>`}${h.phone ? `<a href="tel:${esc(h.phone)}">${esc(h.phone)}</a>` : ''}</div>`)}
       <div class="hb-g">
-        <div class="t t-h" style="--i:0"><small>${esc(h.place || h.name)}</small><div class="t-a"><i></i>${h.t('Assistant online 24/7', 'Assistant en ligne 24/7')}</div><h1>${esc(h.headline)}</h1><p>${esc(h.sub)}</p></div>
+        <div class="t t-h" style="--i:0"><small>${esc(h.place || h.name)}</small><div class="t-a"><i></i>${h.t('Assistant online 24/7', 'Assistant en ligne 24/7')}</div><h1>${esc(h.headline)}</h1>${h.sub ? `<p>${esc(h.sub)}</p>` : '<p></p>'}</div>
         <div class="t t-p" style="--i:1"><img src="${esc(h.image)}" alt=""><span>${ui.pin} ${esc(h.place || h.name)}</span></div>
-        <div class="t t-r" style="--i:2"><span class="st">★★★★★</span><b data-count="${r ? r.value.toFixed(1) : '5.0'}">0.0</b><small>${r ? `${r.count} ${h.t('reviews', 'avis')}${r.source ? ` ${r.source}` : ''}` : h.t('Client reviews', 'Avis clients')}</small></div>
+        ${r ? `<div class="t t-r" style="--i:2"><span class="st">★★★★★</span><b data-count="${r.value.toFixed(1)}">0.0</b><small>${r.count} ${h.t('reviews', 'avis')}${r.source ? ` ${r.source}` : ''}</small></div>`
+            // No real rating: never a made-up one; the AI assistant that answers day and night instead
+            : `<div class="t t-r" style="--i:2"><span class="st" style="color:#4ade80">● ${h.t('Online', 'En ligne')}</span><b>24/7</b><small>${h.t('Answers in seconds, day and night', 'Répond en quelques secondes, jour et nuit')}</small></div>`}
         <div class="t t-l" style="--i:3"><span class="pin"></span><b>${esc(h.place || '—')}</b><small>${h.t('Local team', 'Équipe locale')}</small></div>
         <div class="t t-s" style="--i:4"><div class="lst">${[0, 1].map(() => h.services.map(s => `<div><i>✦</i>${esc(s.title)}</div>`).join('')).join('')}</div></div>
         <a class="t t-c" href="#contact" style="--i:5"><b>${esc(h.cta)}</b><span class="ar">${ui.arrow}</span></a>
@@ -70,7 +76,7 @@ export async function mount(el, h) {
     const root = el.querySelector('.hb');
     requestAnimationFrame(() => root.classList.add('go'));
     // Rating counts up
-    const n = el.querySelector('[data-count]'), target = Number(n.dataset.count);
+    const n = el.querySelector('[data-count]') || document.createElement('b'), target = Number(n.dataset.count || 0);
     const t0 = performance.now();
     const count = (t) => { const k = Math.min(1, (t - t0 - 500) / 1400); n.textContent = (Math.max(0, k) ** 0.6 * target).toFixed(1); if (k < 1) requestAnimationFrame(count); };
     requestAnimationFrame(count);
@@ -78,7 +84,7 @@ export async function mount(el, h) {
     const tiles = [...el.querySelectorAll('.t')];
     setTimeout(() => tiles.forEach(t => { t.style.transitionDelay = '0s'; t.style.transitionDuration = '.35s'; }), 1700);
     const tilt = (e) => tiles.forEach(t => { const b = t.getBoundingClientRect(); const dx = (e.clientX - b.left) / b.width - 0.5, dy = (e.clientY - b.top) / b.height - 0.5; const inside = Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5; t.style.transform = inside && !reduced() ? `perspective(800px) rotateY(${dx * 6}deg) rotateX(${-dy * 6}deg) scale(1.01)` : ''; });
-    if (!matchMedia('(hover: none)').matches) root.addEventListener('pointermove', tilt);
+    if (S.tilt && !matchMedia('(hover: none)').matches) root.addEventListener('pointermove', tilt);
     root.addEventListener('pointerleave', () => tiles.forEach(t => { t.style.transform = ''; }));
     return { destroy() { } };
 }

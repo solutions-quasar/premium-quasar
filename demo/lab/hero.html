@@ -20,25 +20,45 @@
 <body>
     <div id="hero"><div id="msg">…</div></div>
     <script type="module">
-        // One hero of the lab, with a real demo's data: /demo/lab/hero.html?h=liquid&demo=<slug>&lang=fr
+        // One hero with a real demo's data: /demo/lab/hero.html?h=liquid&demo=<slug>&lang=fr&p=<settings, JSON in base64url>
+        // The ERP editor and the lab send new settings live: postMessage({ heroParams: {…} }) → the hero is drawn again.
         import { db } from '/erp/js/firebase-config.js';
         import { collection, query, where, limit, getDocs } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
         import { heroData, esc } from '/demo/heroes/common.js';
         const qs = new URLSearchParams(location.search);
         history.scrollRestoration = 'manual'; scrollTo(0, 0);
-        const name = (qs.get('h') || 'kinetic').replace(/[^a-z]/g, '');
+        const name = (qs.get('h') || 'kinetic').replace(/[^a-z-]/g, '');
         const slug = qs.get('demo') || 'jess-matting';
         const el = document.getElementById('hero');
+        const decode = (s) => { try { return JSON.parse(decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { return {}; } };
+        let params = qs.get('p') ? decode(qs.get('p')) : {}, current = null, h = null, mod = null;
+        async function draw() {
+            current?.destroy?.();
+            el.innerHTML = '';
+            scrollTo(0, 0);
+            current = await mod.mount(el, h, { params });
+        }
         try {
             const s = await getDocs(query(collection(db, 'demos'), where('slug', '==', slug), limit(1)));
             if (s.empty) throw new Error('demo');
             const d = s.docs[0].data();
-            const h = heroData(d, ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : undefined);
+            h = heroData(d, ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : undefined);
             document.title = `${name} · ${h.name} · Hero Lab`;
-            const mod = await import(`/demo/heroes/${name}.js?v=1`);
-            await mod.mount(el, h);
-            el.insertAdjacentHTML('afterend', `<section class="after" id="contact"><h2>${esc(h.t('What we do', 'Nos services'))}</h2><div class="g">${h.services.map(x => `<div><b>${esc(x.title)}</b>${esc((x.desc || '').slice(0, 120))}…</div>`).join('')}</div></section>`);
-            parent?.postMessage?.({ lab: 'ready', h: name }, '*');
+            if (name.startsWith('classic')) {
+                el.innerHTML = `<div id="msg">${esc(h.t('Classic design: open the demo site to see it.', 'Design classique : ouvrez le site de la démo pour le voir.'))}</div>`;
+            } else {
+                mod = await import(`/demo/heroes/${name}.js`);
+                await draw();
+                el.insertAdjacentHTML('afterend', `<section class="after" id="contact"><h2>${esc(h.t('What we do', 'Nos services'))}</h2><div class="g">${h.services.map(x => `<div><b>${esc(x.title)}</b>${esc((x.desc || '').slice(0, 120))}…</div>`).join('')}</div></section>`);
+            }
+            let pending = null;
+            addEventListener('message', (e) => {
+                if (e.origin !== location.origin || !e.data?.heroParams || !mod) return;
+                params = e.data.heroParams;
+                // Sliders send many values: draw at most every 250 ms
+                clearTimeout(pending); pending = setTimeout(draw, 250);
+            });
+            parent?.postMessage?.({ lab: 'ready', h: name }, location.origin);
         } catch (e) {
             console.error(e);
             el.innerHTML = `<div id="msg">Hero “${esc(name)}” could not load: ${esc(e.message)}</div>`;

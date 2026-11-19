@@ -93,9 +93,22 @@ function loadFont(key) {
     document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${FONTS[key].q}&display=swap">`);
 }
 
-// Two designs per demo: #1 = recommended by Quasar (top-level fields), #2 = d.altDesign (or derived)
+// Designs of a demo. Chosen by the team (raw.designs: hero sections of /demo/heroes/catalog.js with their settings,
+// in the order shown, #1 recommended) or, by default, two classic ones: #1 = top-level fields, #2 = d.altDesign
 let D = {};
+let CATALOG = null, HERO = null;     // hero catalogue (loaded when the demo has designs) · the hero module shown
 function designsOf(raw) {
+    const classic = classicDesigns(raw);
+    const chosen = CATALOG && Array.isArray(raw.designs) ? CATALOG.designsOf(raw) : [];
+    if (!chosen.length) return classic;
+    return chosen.map((x, i) => {
+        const H = CATALOG.heroOf(x.hero);
+        const name = LANG === 'fr' ? H.fr : H.en;
+        if (H.classic) return { ...(classic.find(c => c.style === H.classic) || { ...classic[0], style: H.classic }), hero: x.hero, name, ...(i ? { why: '', why_fr: '' } : {}) };
+        return { ...classic[0], ...(i ? { why: '', why_fr: '' } : {}), style: CATALOG.darkOf(x) ? 'immersive' : 'editorial', hero: x.hero, params: x.params, module: true, name };
+    });
+}
+function classicDesigns(raw) {
     const style1 = raw.style || (raw.theme === 'full' ? 'immersive' : 'editorial');
     const d1 = { style: style1, primaryColor: raw.primaryColor, secondaryColor: raw.secondaryColor, bgColor: raw.bgColor, btnRadius: raw.btnRadius, cardRadius: raw.cardRadius, imgRadius: raw.imgRadius, headingFont: raw.headingFont, why: raw.designWhy, why_fr: raw.designWhy_fr };
     const alt = raw.altDesign || {};
@@ -229,6 +242,8 @@ function badge(d) {
 }
 
 function hero(d, name) {
+    // A hero section of the catalogue: drawn by its module once the page is in place (mountHero)
+    if (D.module) return `<section class="xhero" id="top" aria-label="${esc(pick(d, 'heroHeadline') || name)}"></section>`;
     const headline = pick(d, 'heroHeadline') || name;
     const sub = pick(d, 'heroSubhead');
     // One primary action + one quiet link (calls and chat live in the corner button / mobile bar)
@@ -426,7 +441,7 @@ const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp
 function switcher(designs, current, d) {
     return `<div class="dswitch" role="group" aria-label="${esc(T.pickDesign)}">
         <span class="lbl">${esc(T.pickDesign)}</span>
-        ${designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}">Design ${i + 1}${i === 0 ? ` <em>★ ${esc(T.recommended)}</em>` : ''}</button>`).join('')}
+        ${designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}" ${x.name ? `title="${esc(x.name)}"` : ''}>${designs.length > 3 ? `${i + 1}` : `Design ${i + 1}`}${i === 0 ? ` <em>★${designs.length > 3 ? '' : ` ${esc(T.recommended)}`}</em>` : ''}</button>`).join('')}
         <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')} ERP</a>
         ${CTA ? CTA.buttonHtml('ds-cta') : ''}
     </div>`;
@@ -478,7 +493,7 @@ function hideLoader() {
 function ensureShell() {
     if (document.getElementById('app')) return;
     document.querySelectorAll('link[rel=stylesheet][href*="/demo/style.css"]').forEach(l => l.remove());
-    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=4"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=5"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
     if (!document.querySelector('meta[name=description]')) document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
     if (!document.getElementById('demo-favicon')) document.head.insertAdjacentHTML('beforeend', '<link rel="icon" id="demo-favicon" href="/demo/assets/images/logo.png">');
     document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="loader-ring"></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
@@ -496,7 +511,11 @@ async function load() {
         if (!id) return notFound();
         const snap = await getDoc(doc(db, 'demos', id));
         if (!snap.exists()) return notFound();
-        render({ ...snap.data(), id: snap.id });
+        const raw = { ...snap.data(), id: snap.id };
+        // Preview of a selection not saved yet (ERP editor › "Voir sur le site"): ?designs=<JSON in base64url>
+        if (params.get('designs')) { try { raw.designs = JSON.parse(decodeURIComponent(escape(atob(params.get('designs').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
+        render(raw);
     } catch (e) {
         console.error('Demo load failed:', e);
         notFound();
@@ -533,7 +552,8 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     const designs = designsOf(raw);
     const di = Math.max(0, Math.min(designs.length - 1, designIndex));
     D = designs[di];
-    document.body.classList.toggle('hero-full', D.style === 'immersive' && !!safeUrl(raw.heroImage));
+    document.body.classList.toggle('hero-full', D.module ? D.style === 'immersive' : D.style === 'immersive' && !!safeUrl(raw.heroImage));
+    HERO?.destroy?.(); HERO = null;
     const d = { ...raw, services: (raw.services || []).filter(s => s && (s.title || s.title_fr)), reviews: (raw.reviews || []).filter(r => r && r.quote && r.author), gallery: (raw.gallery || []).filter(safeUrl) };
     d._reviews = d.reviews.length > 0;
     d._gallery = d.gallery.length > 0;
@@ -559,6 +579,21 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
     if (!VISIT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     wire(d);
+    if (D.module) mountHero(raw, D); else hideLoader();
+}
+
+/** Draws a catalogue hero (kinetic, liquid…) in the page, with the design's settings, under the site's own header. */
+async function mountHero(raw, design) {
+    const el = document.querySelector('.xhero');
+    try {
+        const [{ heroData }, mod] = await Promise.all([import('/demo/heroes/common.js'), import(`/demo/heroes/${design.hero}.js`)]);
+        if (RAW !== raw || D !== design) return;              // another design was picked meanwhile
+        HERO = await mod.mount(el, heroData(raw, LANG), { params: design.params, embedded: true });
+    } catch (e) {
+        console.error('Hero failed:', e);
+        // Never a blank page: the classic hero instead
+        el.outerHTML = (D = { ...design, module: false, style: 'immersive' }, hero(raw, raw.clinicName || ''));
+    }
     hideLoader();
 }
 

@@ -55,8 +55,9 @@ export async function gsap({ scroll = false } = {}) {
 }
 
 /** Image ready (and decoded) before an entrance animation. */
-export function preload(src) {
-    return new Promise(res => { if (!src) return res(null); const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+export function preload(src, { cors = false } = {}) {
+    // CORS only for pixels read by WebGL: a plain load shares the browser cache with the page's own <img>
+    return new Promise(res => { if (!src) return res(null); const i = new Image(); if (cors) i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 }
 
 /**
@@ -149,3 +150,24 @@ export const ui = {
 
 /** A URL inside CSS (style blocks are raw text: no HTML entities, only quotes and backslashes escaped). */
 export const cssUrl = (u) => String(u || '').replace(/[\'"\n\r]/g, c => `\${c === '\n' ? 'a ' : c === '\r' ? 'd ' : c}`);
+
+/**
+ * A design's settings applied to the demo's data: the photo and accent colour it uses, the rating / subheading shown
+ * or not. Returns { p, h } (p = clean settings, h = data for this design). opts.params = the design's settings,
+ * opts.embedded = shown inside the demo site (its own header is above: the hero leaves room and has no top bar).
+ */
+export async function prepare(id, h, opts = {}) {
+    const { settings } = await import('./catalog.js');
+    const p = settings(id, opts.params || {}, { images: h.images });
+    const x = { ...h };
+    if (p.image) x.image = p.image;
+    if (p.accent) x.accent = onDark(p.accent);
+    if (p.showRating === false) x.rating = null;
+    if (p.showSub === false) x.sub = '';
+    x.ts = (p.titleScale || 100) / 100;
+    x.sp = (p.speed || 100) / 100;
+    x.embedded = !!opts.embedded;
+    return { p, h: x };
+}
+/** The hero's own top bar (logo + place), only when shown alone (the lab); inside a site, the site header. */
+export const topBar = (h, html) => (h.embedded ? '' : html);

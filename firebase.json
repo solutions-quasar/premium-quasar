@@ -49,6 +49,15 @@
         ]
       },
       {
+        "source": "/demo/heroes/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
         "source": "/d/**",
         "headers": [
           {

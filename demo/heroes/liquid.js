@@ -3,11 +3,11 @@
  * (a trail of waves), with a slow living drift and a light colour split on the wave fronts. Headline blurs in word
  * by word. Without WebGL: the plain photo with a slow zoom.
  */
-import { cssUrl, esc, font, preload, reduced, ui } from './common.js';
+import { cssUrl, esc, font, prepare, preload, reduced, topBar, ui } from './common.js';
 
 const VS = `attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
 const FS = `precision highp float;
-varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t;uniform vec3 trail[16];
+varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t,amp,prism,shade;uniform vec3 trail[16];
 vec2 cover(vec2 uv){float ra=res.x/res.y,ri=ir.x/ir.y;vec2 s=ra>ri?vec2(1.,ri/ra):vec2(ra/ri,1.);return (uv-.5)*s+.5;}
 void main(){
   vec2 uv=v;uv.y=1.-uv.y;
@@ -19,34 +19,38 @@ void main(){
     vec2 dv=(uv-q.xy)*asp;float r=length(dv);
     float front=age*.42;
     float w=exp(-pow((r-front)*14.,2.))*(1.-age/2.4);
-    d+=normalize(dv+1e-5)*w*.035;glow+=w;
+    d+=normalize(dv+1e-5)*w*.035*amp;glow+=w;
   }
   d+=vec2(sin(uv.y*6.+t*.6),cos(uv.x*5.-t*.5))*.004;
   vec2 c=cover(uv+d);
-  float s=.006*clamp(glow,0.,1.);
+  float s=.006*prism*clamp(glow,0.,1.);
   vec3 col=vec3(texture2D(img,c+vec2(s,0.)).r,texture2D(img,c).g,texture2D(img,c-vec2(s,0.)).b);
-  col*=1.-.55*smoothstep(.15,1.05,uv.y);
+  col*=1.-shade*smoothstep(.15,1.05,uv.y);
   col+=glow*.06;
   gl_FragColor=vec4(col,1.);
 }`;
 
-export async function mount(el, h) {
+export async function mount(el, h0, opts = {}) {
+    const { p: S, h } = await prepare('liquid', h0, opts);
+    const C = S.align === 'center';
     const head = await font(h.font === 'geist' ? 'syne' : h.font);
     const body = await font('inter');
     // Its own URL for the texture: a copy cached without CORS (plain <img> or CSS) would block WebGL
-    const im = await preload(h.image && `${h.image}${h.image.includes('?') ? '&' : '?'}gl=1`);
+    const im = await preload(h.image && `${h.image}${h.image.includes('?') ? '&' : '?'}gl=1`, { cors: true });
     el.innerHTML = `
     <style>
       .hl{position:relative;height:100svh;min-height:560px;overflow:hidden;background:#000;color:#fff;font-family:${body}}
       .hl canvas,.hl .hl-fb{position:absolute;inset:0;width:100%;height:100%}
       .hl .hl-fb{background:url('${cssUrl(h.image)}') center/cover;animation:hl-zoom 20s ease-out both}
       @keyframes hl-zoom{from{transform:scale(1.15)}to{transform:scale(1)}}
-      .hl-shade{position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,transparent 30%,transparent 45%,#000c 100%);pointer-events:none}
+      .hl-shade{position:absolute;inset:0;background:linear-gradient(180deg,#0006 0%,transparent 30%,transparent 45%,rgba(0,0,0,${(0.3 + S.shade / 100 * 0.6).toFixed(2)}) 100%);pointer-events:none}
       .hl-in{position:absolute;left:0;right:0;bottom:0;padding:0 clamp(18px,5vw,64px) clamp(28px,7vh,72px);pointer-events:none}
       .hl-in a{pointer-events:auto}
-      .hl-eye{display:inline-flex;align-items:center;gap:8px;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:#ffffffcc;margin-bottom:18px}
+      .hl-eye{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:#ffffffcc;margin-bottom:18px}
       .hl-eye i{width:28px;height:1px;background:${h.accent}}
-      .hl h1{margin:0;font-family:${head};font-weight:700;font-size:clamp(2.6rem,8.2vw,7.4rem);line-height:.95;letter-spacing:-.04em;max-width:13ch}
+      .hl h1{margin:0 ${C ? 'auto' : '0'};font-family:${head};font-weight:700;font-size:calc(clamp(2.6rem,8.2vw,7.4rem) * ${h.ts});line-height:.95;letter-spacing:-.04em;max-width:13ch}
+      .hl-in{text-align:${C ? 'center' : 'left'}}.hl-row{justify-content:${C ? 'center' : 'space-between'}!important;flex-direction:${C ? 'column' : 'row'}}
+      .hl-sub{${C ? 'margin:0 auto!important;' : ''}}
       .hl h1 span{display:inline-block;filter:blur(18px);opacity:0;transform:translateY(.3em);transition:all 1.1s cubic-bezier(.2,.8,.2,1)}
       .hl.go h1 span{filter:none;opacity:1;transform:none}
       .hl-row{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center;justify-content:space-between;margin-top:26px;opacity:0;transition:opacity 1s 1.2s}
@@ -60,13 +64,13 @@ export async function mount(el, h) {
     <section class="hl">
       <div class="hl-fb"></div>
       <div class="hl-shade"></div>
-      ${h.logo ? `<img class="hl-logo" src="${esc(h.logo)}" alt="">` : ''}
-      ${h.rating || h.place ? `<div class="hl-chip">${h.rating ? ui.rating(h) : `${ui.pin} ${esc(h.place)}`}</div>` : ''}
+      ${topBar(h, h.logo ? `<img class="hl-logo" src="${esc(h.logo)}" alt="">` : '')}
+      ${topBar(h, h.rating || h.place ? `<div class="hl-chip">${h.rating ? ui.rating(h) : `${ui.pin} ${esc(h.place)}`}</div>` : '')}
       <div class="hl-hint">${h.t('Touch the photo', 'Touchez la photo')}</div>
       <div class="hl-in">
-        <div class="hl-eye"><i></i>${esc(h.name)}${h.place ? ` · ${esc(h.place)}` : ''}</div>
+        <div class="hl-eye"><i></i><span>${esc(h.name)}${h.place ? ` · ${esc(h.place)}` : ''}</span>${h.embedded && h.rating ? `<span style="letter-spacing:0;text-transform:none">${ui.rating(h)}</span>` : ''}</div>
         <h1>${h.headline.split(/\s+/).map((w, i) => `<span style="transition-delay:${0.2 + i * 0.09}s">${esc(w)}</span>`).join(' ')}</h1>
-        <div class="hl-row"><p class="hl-sub">${esc(h.sub)}</p><a class="hl-cta" href="#contact">${esc(h.cta)} ${ui.arrow}</a></div>
+        <div class="hl-row">${h.sub ? `<p class="hl-sub">${esc(h.sub)}</p>` : ''}<a class="hl-cta" href="#contact">${esc(h.cta)} ${ui.arrow}</a></div>
       </div>
     </section>`;
     const root = el.querySelector('.hl');
@@ -89,8 +93,9 @@ export async function mount(el, h) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
     const U = (n) => gl.getUniformLocation(pr, n);
     gl.uniform2f(U('ir'), im.naturalWidth, im.naturalHeight);
+    gl.uniform1f(U('amp'), S.strength / 100); gl.uniform1f(U('prism'), S.prism / 100); gl.uniform1f(U('shade'), 0.2 + S.shade / 100 * 0.6);
     const trail = new Float32Array(48); let ti = 0, lastDrop = 0;
-    const t0 = performance.now(), now = () => (performance.now() - t0) / 1000;
+    const t0 = performance.now(), now = () => (performance.now() - t0) / 1000 * h.sp;
     const drop = (x, y) => { const t = now(); if (t - lastDrop < 0.05) return; lastDrop = t; trail.set([x, y, t], (ti++ % 16) * 3); };
     const at = (e) => { const r = cv.getBoundingClientRect(); const q = e.touches ? e.touches[0] : e; if (q) { drop((q.clientX - r.left) / r.width, (q.clientY - r.top) / r.height); hint.style.opacity = '0'; } };
     root.addEventListener('pointermove', at, { passive: true }); root.addEventListener('touchmove', at, { passive: true }); root.addEventListener('pointerdown', at);

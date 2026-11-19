@@ -26,7 +26,7 @@ const FIELDS = {
     heroHeadline: 'Titre (EN)', heroHeadline_fr: 'Titre (FR)', heroSubhead: 'Sous-titre (EN)', heroSubhead_fr: 'Sous-titre (FR)',
     heroCta: 'Bouton (EN)', heroCta_fr: 'Bouton (FR)', aboutText: 'À propos (EN)', aboutText_fr: 'À propos (FR)',
     services: 'Services', reviews: 'Avis', gallery: 'Galerie', copy: 'Titres des sections',
-    email: 'Courriel', phone: 'Téléphone', address: 'Adresse'
+    email: 'Courriel', phone: 'Téléphone', address: 'Adresse', designs: 'Designs du prospect'
 };
 const TEXT_MAX = { clinicName: 120, industry: 60, heroHeadline: 140, heroHeadline_fr: 140, heroSubhead: 400, heroSubhead_fr: 400, heroCta: 40, heroCta_fr: 40, aboutText: 3000, aboutText_fr: 3000, email: 120, phone: 40, address: 200 };
 
@@ -38,7 +38,7 @@ const SCHEMA = {
     }
 };
 
-const INSTRUCTIONS = (fonts, copyKeys) => `You are the demo assistant of Solutions Quasar (Quebec web agency). The team is editing a website DEMO made to show a local business what a modern, premium version of its website looks like. They talk to you in French (sometimes English) and may attach images. Apply what they ask by returning "changes"; answer in "reply".
+const INSTRUCTIONS = (fonts, copyKeys, heroes) => `You are the demo assistant of Solutions Quasar (Quebec web agency). The team is editing a website DEMO made to show a local business what a modern, premium version of its website looks like. They talk to you in French (sometimes English) and may attach images. Apply what they ask by returning "changes"; answer in "reply".
 
 reply: in the team's language (French by default), 1–4 short sentences: what you changed, or your question when the request is unclear, or what you could not do and why. No markdown headings, no emojis. If you change nothing, say why.
 
@@ -50,6 +50,7 @@ changes: one entry per field you change; value = the NEW value of the whole fiel
 - reviews → the FULL new array: [{"quote","quote_fr","author","role","role_fr","rating"}].
 - gallery → the FULL new array of image URLs.
 - copy → an object with only the section titles you change, among: ${copyKeys.map(k => `${k}, ${k}_fr`).join(', ')}, highlights, highlights_fr (arrays of 4 short selling points).
+- designs → the FULL new array of the designs the prospect can switch between on the demo site, in order (the first one is recommended): [{"hero":"<id>","params":{...}}]. Heroes and their settings are in HERO CATALOGUE (only those ids and keys; ranges within min–max; selects among their options; colours "#RRGGBB" or "" for the brand colour; image = one of ALLOWED IMAGES or "" for the hero photo). Keep the designs and settings you don't touch. "Design 2" = the 2nd item. Bigger / smaller → change the matching range by a clear step (e.g. titleScale 100 → 130). An empty array = the two classic designs.${heroes ? '' : ' (No catalogue was sent: do not change designs.)'}
 - Only list fields that really change. Never send a field unchanged.
 
 Rules:
@@ -62,7 +63,7 @@ Rules:
 
 /** The part of the demo the AI sees (no ERP data, no video, no internal fields). */
 function view(d) {
-    const keys = ['clinicName', 'industry', 'lang', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google'];
+    const keys = ['designs', 'clinicName', 'industry', 'lang', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google'];
     return Object.fromEntries(keys.filter(k => d[k] !== undefined && d[k] !== '' && d[k] !== null).map(k => [k, d[k]]));
 }
 
@@ -74,7 +75,7 @@ const urlsIn = (v, out = new Set()) => {
 };
 
 /** One change from the AI → a safe value for the form, or undefined when it is not acceptable. */
-function sanitize(field, raw, { allowed, google, fonts, copyKeys, current }) {
+function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroes }) {
     let v;
     try { v = JSON.parse(raw); } catch (_) { v = raw; }
     const t = (x, max) => str(x, max);
@@ -93,6 +94,25 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current }) {
             const { googleFix } = require('./index');
             return v.slice(0, 8).map(r => googleFix({ quote: t(r?.quote, 600), quote_fr: t(r?.quote_fr, 600), author: t(r?.author, 80), role: t(r?.role, 80), role_fr: t(r?.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r?.rating) || 5))) }, google)).filter(r => (r.quote || r.quote_fr) && r.author);
         }
+        case 'designs': {
+            const cat = Array.isArray(heroes) ? heroes : [];
+            if (!Array.isArray(v) || !cat.length) return undefined;
+            return v.slice(0, 12).map(x => {
+                const H = cat.find(h => h && h.id === x?.hero);
+                if (!H) return null;
+                const params = {};
+                for (const p of H.params || []) {
+                    const val = x.params?.[p.key];
+                    if (val === undefined) continue;
+                    if (p.type === 'range') { const n = Number(val); if (Number.isFinite(n)) params[p.key] = Math.min(Number(p.max), Math.max(Number(p.min), n)); }
+                    else if (p.type === 'select') { if ((p.options || []).includes(val)) params[p.key] = val; }
+                    else if (p.type === 'bool') { if (typeof val === 'boolean') params[p.key] = val; }
+                    else if (p.type === 'color') { if (val === '' || HEX.test(String(val))) params[p.key] = String(val).toUpperCase(); }
+                    else if (p.type === 'image') { if (val === '' || allowed.has(String(val))) params[p.key] = String(val); }
+                }
+                return { hero: H.id, params };
+            }).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.hero === x.hero) === i);
+        }
         case 'gallery': return Array.isArray(v) ? [...new Set(v.map(img).filter(Boolean))].slice(0, 12) : undefined;
         case 'copy': {
             if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
@@ -105,7 +125,7 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current }) {
     }
 }
 
-async function demoAssistant({ demo, messages, message, images } = {}) {
+async function demoAssistant({ demo, messages, message, images, heroCatalog } = {}) {
     if (!process.env.OPENAI_API_KEY) throw err('OPENAI_API_KEY manquant sur le serveur.', 500);
     const d = demo && typeof demo === 'object' ? demo : {};
     message = str(message, 3000);
@@ -132,6 +152,7 @@ async function demoAssistant({ demo, messages, message, images } = {}) {
     (message.match(/https:\/\/[^\s"'<>]+/g) || []).forEach(u => allowed.add(u.replace(/[.,;)]+$/, '')));
 
     const gReviews = (google?.reviews || []).map(v => ({ author: v.author, rating: v.rating, language: v.lang, when: v.when, text: v.text }));
+    const content0 = [];
     const brief = [
         `CURRENT DEMO (JSON):\n${JSON.stringify(view(d)).slice(0, 40000)}`,
         `ALLOWED IMAGES:\n${[...allowed].slice(0, 80).join('\n') || '(none)'}`,
@@ -142,8 +163,11 @@ async function demoAssistant({ demo, messages, message, images } = {}) {
         `TEAM'S REQUEST NOW:\n${message || '(images only: look at them and suggest or apply what fits)'}`
     ].filter(Boolean).join('\n\n');
 
+    // Hero designs catalogue (sent by the editor): ids, names and settings
+    const heroes = Array.isArray(heroCatalog) ? heroCatalog.slice(0, 40) : null;
+    if (heroes) content0.push(`HERO CATALOGUE (designs the prospect can switch between; settings with type, min–max or options, default):${String.fromCharCode(10)}${JSON.stringify(heroes).slice(0, 14000)}`);
     const n = { photo: 0, brand: 0, inspiration: 0 };
-    const content = [{ type: 'input_text', text: brief }];
+    const content = [{ type: 'input_text', text: [brief, ...content0].join(String.fromCharCode(10, 10)) }];
     for (const x of refs) {
         if (x.kind === 'photo' && !x.url) continue;
         n[x.kind]++;
@@ -154,7 +178,7 @@ async function demoAssistant({ demo, messages, message, images } = {}) {
     const search = /cherch|search|trouve|internet|\bweb\b|facebook|instagram|leur site|their site|en ligne/i.test(message);
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 52000, maxRetries: 0 });
     const r = await respond(openai, {
-        model: MODEL, instructions: INSTRUCTIONS(FONT_KEYS, COPY_KEYS), input: [{ role: 'user', content }],
+        model: MODEL, instructions: INSTRUCTIONS(FONT_KEYS, COPY_KEYS, !!heroes), input: [{ role: 'user', content }],
         reasoning: { effort: 'low' },
         text: { format: { type: 'json_schema', name: 'demo_edit', schema: SCHEMA, strict: true } }
     }, search);
@@ -164,7 +188,7 @@ async function demoAssistant({ demo, messages, message, images } = {}) {
     const patch = {}; const changes = []; const refused = [];
     for (const c of o.changes || []) {
         if (!(c.field in FIELDS) || c.field in patch) continue;
-        const v = sanitize(c.field, c.value, { allowed, google, fonts: FONT_KEYS, copyKeys: COPY_KEYS, current: d });
+        const v = sanitize(c.field, c.value, { allowed, google, fonts: FONT_KEYS, copyKeys: COPY_KEYS, current: d, heroes });
         if (v === undefined) { refused.push(FIELDS[c.field]); continue; }
         if (JSON.stringify(v) === JSON.stringify(d[c.field] ?? (Array.isArray(v) ? [] : ''))) continue;
         patch[c.field] = v;

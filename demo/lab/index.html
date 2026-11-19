@@ -79,7 +79,14 @@
             </div>
         </main>
     </div>
-    <script>
+    <script type="module">
+        // Hearts = the designs offered on the selected demo (saved on the demo when signed in to the ERP in this
+        // browser; the ERP editor orders them and sets their settings)
+        import { db, auth } from '/erp/js/firebase-config.js';
+        import { collection, query, where, limit, getDocs, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js';
+        const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        let DEMO = null, staff = false;
         const HEROES = [
             ['kinetic', 'Typographie cinétique', 'Titre géant, lettre par lettre ; la photo vit à l’intérieur des lettres et bouge avec le doigt, la souris ou l’inclinaison du téléphone.'],
             ['liquid', 'Photo liquide', 'La photo devient de l’eau : des ondes suivent le doigt ou la souris, avec un léger prisme de couleurs. Elle ondule seule quand personne ne touche.'],
@@ -92,13 +99,31 @@
         ];
         const $ = (s) => document.querySelector(s);
         const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch (_) { return null; } };
-        let cur = store('lab.h') || 'kinetic', lang = store('lab.lang') || 'en', likes = store('lab.likes') || [];
+        let cur = store('lab.h') || 'kinetic', lang = store('lab.lang') || 'en', likes = [];
         if (store('lab.demo')) $('#demo').value = store('lab.demo');
-        const url = (h) => `/demo/lab/hero.html?h=${h}&demo=${encodeURIComponent($('#demo').value)}&lang=${lang}&motion=1`;
+        // The demo's own settings for this design, when it has it
+        const url = (h) => { const x = (DEMO?.designs || []).find(d => d.hero === h); return `/demo/lab/hero.html?h=${h}&demo=${encodeURIComponent($('#demo').value)}&lang=${lang}&motion=1${x?.params ? `&p=${b64(x.params)}` : ''}`; };
+        async function loadDemo() {
+            DEMO = null; likes = [];
+            try {
+                const s = await getDocs(query(collection(db, 'demos'), where('slug', '==', $('#demo').value), limit(1)));
+                if (!s.empty) { DEMO = { id: s.docs[0].id, ...s.docs[0].data() }; likes = (DEMO.designs || []).map(x => x.hero); }
+            } catch (_) { }
+            list();
+        }
+        async function toggleLike(k) {
+            if (!staff || !DEMO) { $('#picks').innerHTML = '<b>Connectez-vous à l’ERP dans ce navigateur</b> pour enregistrer vos choix sur la démo.'; return; }
+            const designs = [...(DEMO.designs || [])];
+            const i = designs.findIndex(x => x.hero === k);
+            if (i >= 0) designs.splice(i, 1); else designs.push({ hero: k, params: {} });
+            try { await updateDoc(doc(db, 'demos', DEMO.id), { designs, updatedAt: new Date().toISOString() }); DEMO.designs = designs; likes = designs.map(x => x.hero); list(); }
+            catch (e) { $('#picks').textContent = `Non enregistré : ${e.message}`; }
+        }
         function list() {
             $('#list').innerHTML = HEROES.map(([k, n, d], i) => `<div class="hero-i ${k === cur ? 'on' : ''}" data-k="${k}" role="button" tabindex="0"><span class="n">${i + 1}</span><span><b>${n}</b><small>${d}</small></span><button class="like ${likes.includes(k) ? 'on' : ''}" data-like="${k}" title="J’aime">❤️</button></div>`).join('');
-            const names = HEROES.filter(x => likes.includes(x[0])).map(x => x[1]);
-            $('#picks').innerHTML = names.length ? `Vos choix : <b>${names.join(', ')}</b>` : 'Cliquez ❤️ sur vos préférés';
+            const names = likes.map(k => (HEROES.find(x => x[0] === k) || [k, k])[1]);
+            const who = DEMO ? DEMO.clinicName : 'cette démo';
+            $('#picks').innerHTML = names.length ? `Proposés à ${who} : <b>${names.join(', ')}</b>` : `Cliquez ❤️ pour proposer un design à ${who}${staff ? '' : ' (connexion ERP requise)'}`;
         }
         function fit() {
             const st = $('.stage'), H = Math.max(360, innerHeight - 190), W = st.clientWidth - 40;
@@ -114,13 +139,13 @@
         }
         $('#list').addEventListener('click', (e) => {
             const like = e.target.closest('[data-like]');
-            if (like) { const k = like.dataset.like; likes = likes.includes(k) ? likes.filter(x => x !== k) : [...likes, k]; store('lab.likes', likes); return list(); }
+            if (like) { e.stopPropagation(); return toggleLike(like.dataset.like); }
             const it = e.target.closest('[data-k]'); if (!it) return;
             cur = it.dataset.k;
             if (getComputedStyle($('main')).display === 'none') return location.assign(url(cur));
             show();
         });
-        $('#demo').onchange = () => { store('lab.demo', $('#demo').value); show(); };
+        $('#demo').onchange = async () => { store('lab.demo', $('#demo').value); await loadDemo(); show(); };
         document.querySelectorAll('#lang button').forEach(b => { b.classList.toggle('on', b.dataset.l === lang); b.onclick = () => { lang = b.dataset.l; store('lab.lang', lang); document.querySelectorAll('#lang button').forEach(x => x.classList.toggle('on', x === b)); show(); }; });
         $('#replay').onclick = show;
         addEventListener('keydown', (e) => {
@@ -130,7 +155,8 @@
             if (e.key === 'r') show();
         });
         addEventListener('resize', fit);
-        list(); fit(); show();
+        onAuthStateChanged(auth, async (u) => { staff = !!u && !!(await u.getIdTokenResult().catch(() => null))?.claims?.staff; list(); });
+        list(); fit(); await loadDemo(); show();
     </script>
 </body>
 </html>

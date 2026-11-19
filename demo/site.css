@@ -319,3 +319,12 @@ body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: brig
     .dswitch .erp-link .material-icons-round { font-size: 1.05rem; }
     .dswitch .qcta-btn.ds-cta { margin-left: 0; padding: 8px 12px; }
 }
+
+/* Many designs: the switcher scrolls sideways instead of overflowing; catalogue heroes sit under the fixed header */
+.dswitch { overflow-x: auto; scrollbar-width: none; }
+.dswitch::-webkit-scrollbar { display: none; }
+.xhero { position: relative; min-height: 100svh; }
+/* Catalogue heroes set their own colours: the site's heading and text colours stay out */
+.xhero h1, .xhero h2, .xhero p { color: inherit; }
+/* Phones: the hero's bottom text clears the design switcher and the call / message bar */
+@media (max-width: 760px) { .xhero .hl-in, .xhero .hs-in { padding-bottom: 170px !important; } .xhero .hl, .xhero .hs { min-height: 640px; } }

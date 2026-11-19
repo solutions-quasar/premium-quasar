@@ -198,10 +198,12 @@ export function openDemoAssistant(ctx) {
         input.value = ''; chat.draft = ''; grow(); renderRefs();
         chat.busy = true; render();
         const before = ctx.getDemo();
+        // The hero designs it may offer and their settings (the AI changes "designs" with them)
+        const heroCatalog = await import('./demo_designs.js?v=1').then(m => m.catalog()).then(C => C.HEROES.map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
         try {
             const res = await fetch(`${ctx.apiBase}/api/demos/assistant`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await ctx.getToken()}` },
-                body: JSON.stringify({ demo: before, messages: history, message: text, images: refs.map(r => ({ data: r.data, kind: r.kind })) })
+                body: JSON.stringify({ demo: before, messages: history, message: text, heroCatalog, images: refs.map(r => ({ data: r.data, kind: r.kind })) })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || (res.status === 504 ? L('Délai dépassé, réessayez.', 'Timed out, try again.') : `HTTP ${res.status}`));

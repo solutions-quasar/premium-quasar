@@ -3,7 +3,8 @@ import { storage } from '../firebase-config.js';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
-import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=2';
+import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=3';
+import { designsSection, mountDesigns } from './demo_designs.js?v=1';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -1045,7 +1046,7 @@ window.openDemoModal = (existingDemo = null) => {
     if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
@@ -1065,6 +1066,7 @@ window.openDemoModal = (existingDemo = null) => {
     const NAV = [
         ['general', 'tune', L('Général', 'General')],
         ['design', 'palette', 'Design'],
+        ['designs', 'auto_awesome_mosaic', L('Designs du prospect', 'Prospect designs')],
         ['content', 'article', L('Contenu', 'Content')],
         ['services', 'list_alt', 'Services', 'services-list-container'],
         ['reviews', 'reviews', L('Avis', 'Reviews'), 'reviews-list-container'],
@@ -1143,6 +1145,8 @@ window.openDemoModal = (existingDemo = null) => {
                             ${dmInput('demo-radius-img', 'Images', d.imgRadius ?? 0, { type: 'number' })}
                         </div>
                     </section>
+
+                    ${designsSection(secHead)}
 
                     <section class="dm-sec" id="dm-content">
                         ${secHead('article', L('Contenu', 'Content'), L('Textes de l\'accueil et de la section À propos, en anglais et en français.', 'Home and About copy, in English and French.'))}
@@ -1296,6 +1300,11 @@ window.openDemoModal = (existingDemo = null) => {
     counts();
 
     // Side menu: jump to a section, highlight the one in view
+    // Prospect designs: chosen heroes, their order and settings (kept in demoExtras.designs, saved with the demo)
+    mountDesigns($id('dd-root'), {
+        state: { get: () => (Array.isArray(demoExtras.designs) ? demoExtras.designs : []), set: (list) => { demoExtras.designs = list; } },
+        demo: () => readDemoForm()
+    });
     const nav = $id('dm-nav');
     const links = [...nav.querySelectorAll('a')];
     const activate = (k) => links.forEach(a => {
