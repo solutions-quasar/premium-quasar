@@ -201,7 +201,7 @@ export function openDemoAssistant(ctx) {
         chat.busy = true; render();
         const before = ctx.getDemo();
         // The hero designs it may offer and their settings (the AI changes "designs" with them)
-        const heroCatalog = await import('./demo_designs.js?v=2').then(m => m.catalog()).then(C => C.HEROES.map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
+        const heroCatalog = await import('./demo_designs.js?v=3').then(m => m.catalog()).then(C => C.HEROES.map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
         try {
             // Straight to the function (120 s): creating an image takes 20–60 s, past the site's 60 s proxy
             const res = await fetch(`${location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : ctx.apiBase}/api/demos/assistant`, {

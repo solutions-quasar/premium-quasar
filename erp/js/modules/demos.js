@@ -3,8 +3,8 @@ import { storage } from '../firebase-config.js';
 import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
-import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=5';
-import { designsSection, mountDesigns } from './demo_designs.js?v=2';
+import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=6';
+import { designsSection, mountDesigns } from './demo_designs.js?v=3';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -370,7 +370,7 @@ window.openExportSite = async (id) => {
     const { body, close } = overlay('rocket_launch', `${L('Exporter le site', 'Export the site')} · ${escA(demo.clinicName || '')}`, 600);
     let names = [];
     try {
-        const C = await import('./demo_designs.js?v=2').then(m => m.catalog());
+        const C = await import('./demo_designs.js?v=3').then(m => m.catalog());
         const ed = demo.style === 'editorial' || demo.theme === 'split';
         names = (Array.isArray(demo.designs) && demo.designs.length ? demo.designs.map(x => x.hero) : [`classic-${ed ? 'editorial' : 'immersive'}`, `classic-${ed ? 'immersive' : 'editorial'}`])
             .map(h => { const H = C.heroOf(h); return H ? L(H.fr, H.en) : h; });
@@ -1357,7 +1357,17 @@ window.openDemoModal = (existingDemo = null) => {
     // Prospect designs: chosen heroes, their order and settings (kept in demoExtras.designs, saved with the demo)
     mountDesigns($id('dd-root'), {
         state: { get: () => (Array.isArray(demoExtras.designs) ? demoExtras.designs : []), set: (list) => { demoExtras.designs = list; } },
-        demo: () => readDemoForm()
+        demo: () => readDemoForm(),
+        // Saved demo: the selection is written right away (no need to click Save); a new demo saves it with Save
+        persist: async (list) => {
+            const id = currentDemo.id;
+            if (!id) return false;
+            await updateDoc(doc(db, 'demos', id), { designs: list, updatedAt: new Date().toISOString() });
+            const it = demosList.find(x => x.id === id);
+            if (it) it.designs = list;
+            currentDemo.designs = list;
+            return true;
+        }
     });
     const nav = $id('dm-nav');
     const links = [...nav.querySelectorAll('a')];

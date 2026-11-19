@@ -41,7 +41,12 @@ const CSS = `
 .dd-cat{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:14px}
 .dd-card{position:relative;border:1px solid var(--border);border-radius:12px;padding:12px 12px 12px;cursor:pointer;background:rgba(255,255,255,.02)}
 .dd-card:hover{border-color:rgba(223,165,58,.4)}
-.dd-card.dd-sel{outline:2px solid rgba(223,165,58,.6);border-color:rgba(223,165,58,.6)}
+.dd-card.dd-sel{outline:1px dashed rgba(223,165,58,.55);outline-offset:2px}
+.dd-card.dd-on{border-color:var(--gold);background:rgba(223,165,58,.09)}
+.dd-badge{display:inline-flex;align-items:center;gap:4px;margin-top:8px;font-size:.72rem;font-weight:700;color:#111;background:var(--gold);border-radius:999px;padding:2px 9px}
+.dd-add{display:inline-flex;align-items:center;gap:4px;margin-top:8px;font-size:.72rem;font-weight:600;color:var(--gold)}
+.dd-status{font-size:.78rem;color:var(--text-muted);margin:0 0 10px;min-height:1.1em}
+.dd-status.ok{color:#3ecf8e}.dd-status.bad{color:#fca5a5}
 .dd-card b{display:block;font-size:.9rem;padding-right:28px}
 .dd-card small{display:block;color:var(--text-muted);font-size:.76rem;line-height:1.4;margin-top:4px}
 .dd-heart{position:absolute;top:8px;right:8px;border:0;background:none;font-size:1.15rem;cursor:pointer;filter:grayscale(1) opacity(.4);padding:2px}
@@ -57,15 +62,29 @@ const CSS = `
 
 export function designsSection(secHead) {
     return `<section class="dm-sec" id="dm-designs">
-        ${secHead('auto_awesome_mosaic', L('Designs du prospect', 'Prospect designs'), L('Cochez ❤️ les designs que le prospect pourra essayer sur sa démo (il passe de l’un à l’autre). Le premier est recommandé. Chaque design a ses réglages, que l’assistant IA peut aussi changer (« agrandis le titre du design 2 »).', 'Tick ❤️ the designs the prospect can try on the demo (they switch between them). The first is recommended. Each design has its settings, which the AI assistant can change too (“make the headline of design 2 bigger”).'))}
+        ${secHead('auto_awesome_mosaic', L('Designs du prospect', 'Prospect designs'), L('Cliquez sur les designs que le prospect pourra essayer sur sa démo (il passe de l’un à l’autre) ; cliquez à nouveau pour en retirer un. Le premier est recommandé. Le choix est enregistré sur la démo aussitôt. Chaque design a ses réglages, que l’assistant IA peut aussi changer (« agrandis le titre du design 2 »).', 'Click the designs the prospect can try on the demo (they switch between them); click again to remove one. The first is recommended. The choice is saved on the demo right away. Each design has its settings, which the AI assistant can change too (“make the headline of design 2 bigger”).'))}
         <div id="dd-root"><div class="dd-empty">${L('Chargement du catalogue…', 'Loading the catalogue…')}</div></div>
     </section>`;
 }
 
 /**
- * state: { get(): designs[], set(designs) }, demo(): the demo as in the form (slug, lang, images).
+ * state: { get(): designs[], set(designs) }, demo(): the demo as in the form (slug, lang, images),
+ * persist(designs): saves the selection on the demo right away (saved demos), returns a promise.
  */
-export async function mountDesigns(root, { state, demo }) {
+export async function mountDesigns(root, { state, demo, persist }) {
+    // Every change of the selection or of a setting is saved on the demo (a moment after the last change)
+    let saveTimer = null, status = '', statusCls = '';
+    const showStatus = () => { const el = root.querySelector('.dd-status'); if (el) { el.textContent = status; el.className = `dd-status ${statusCls}`; } };
+    const save = () => {
+        if (!persist) return;
+        clearTimeout(saveTimer);
+        status = L('Enregistrement…', 'Saving…'); statusCls = ''; showStatus();
+        saveTimer = setTimeout(async () => {
+            try { const done = await persist(state.get()); status = done === false ? L('Sera enregistré avec la démo (bouton Enregistrer).', 'Will be saved with the demo (Save button).') : L('✓ Enregistré sur la démo', '✓ Saved on the demo'); statusCls = done === false ? '' : 'ok'; }
+            catch (e) { status = `${L('Non enregistré', 'Not saved')} : ${e.message}`; statusCls = 'bad'; }
+            showStatus();
+        }, 700);
+    };
     if (!document.getElementById('dd-style')) document.head.insertAdjacentHTML('beforeend', `<style id="dd-style">${CSS}</style>`);
     let C;
     try { C = await catalog(); } catch (e) { root.innerHTML = `<div class="dd-empty">${L('Catalogue indisponible', 'Catalogue unavailable')} : ${esc(e.message)}</div>`; return; }
@@ -98,6 +117,7 @@ export async function mountDesigns(root, { state, demo }) {
         const chosen = new Set(list.map(x => x.hero));
         const d = demo();
         root.innerHTML = `<div class="dd-wrap"><div>
+            <div class="dd-status ${statusCls}">${esc(status)}</div>
             <div class="dd-list">${list.length ? list.map((x, i) => {
                 const H = C.heroOf(x.hero), S = C.settings(x.hero, x.params);
                 return `<div class="dd-row ${open === i ? 'on' : ''}">
@@ -110,7 +130,7 @@ export async function mountDesigns(root, { state, demo }) {
                         <div style="grid-column:1/-1;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-secondary btn-sm" data-defaults="${i}">${L('Réglages par défaut', 'Default settings')}</button></div></div>` : ''}
                 </div>`;
             }).join('') : `<div class="dd-empty">${L('Aucun design choisi : le prospect voit les deux designs classiques (immersif et éditorial). Cochez ❤️ ci-dessous pour composer sa sélection.', 'No design chosen: the prospect sees the two classic designs (immersive and editorial). Tick ❤️ below to build the selection.')}</div>`}</div>
-            <div class="dd-cat">${C.HEROES.map(H => `<div class="dd-card ${view === H.id ? 'dd-sel' : ''}" data-view="${H.id}"><button type="button" class="dd-heart ${chosen.has(H.id) ? 'on' : ''}" data-heart="${H.id}" title="${chosen.has(H.id) ? L('Retirer de la démo', 'Remove from the demo') : L('Proposer au prospect', 'Offer to the prospect')}">❤️</button><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small></div>`).join('')}</div>
+            <div class="dd-cat">${C.HEROES.map(H => { const k = list.findIndex(x => x.hero === H.id); return `<div class="dd-card ${k >= 0 ? 'dd-on' : ''} ${view === H.id ? 'dd-sel' : ''}" data-heart="${H.id}" title="${k >= 0 ? L('Cliquer pour retirer de la démo', 'Click to remove from the demo') : L('Cliquer pour proposer au prospect', 'Click to offer to the prospect')}"><span class="dd-heart ${k >= 0 ? 'on' : ''}">❤️</span><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small>${k >= 0 ? `<span class="dd-badge">✓ Design ${k + 1}${k === 0 ? ` · ${L('recommandé', 'recommended')}` : ''}</span>` : `<span class="dd-add">+ ${L('Proposer', 'Offer')}</span>`}</div>`; }).join('')}</div>
         </div>
         <div class="dd-pv">
             ${d.slug ? `<div class="dd-phone"><iframe id="dd-frame" title="Aperçu" src="${esc(previewUrl())}"></iframe></div>
@@ -136,7 +156,7 @@ export async function mountDesigns(root, { state, demo }) {
     const setParam = (i, k, v) => {
         const list = state.get().map(x => ({ ...x, params: { ...(x.params || {}) } }));
         list[i].params[k] = v;
-        state.set(list);
+        state.set(list); save();
         if (viewIdx !== i || view !== list[i].hero) { viewIdx = i; view = list[i].hero; paint(); reload(); } else push(i);
         refreshSite();
     };
@@ -150,7 +170,7 @@ export async function mountDesigns(root, { state, demo }) {
             e.stopPropagation();
             const k = list.findIndex(x => x.hero === t.dataset.heart);
             if (k >= 0) { list.splice(k, 1); if (open === k) open = -1; } else { list.push({ hero: t.dataset.heart, params: {} }); view = t.dataset.heart; viewIdx = list.length - 1; }
-            state.set(list); paint(); reload(); return;
+            state.set(list); save(); paint(); reload(); return;
         }
         if (t.dataset.up || t.dataset.down) {
             e.stopPropagation();
@@ -158,10 +178,10 @@ export async function mountDesigns(root, { state, demo }) {
             if (j < 0 || j >= list.length) return;
             [list[i], list[j]] = [list[j], list[i]];
             if (open === i) open = j; else if (open === j) open = i;
-            state.set(list); viewIdx = list.findIndex(x => x.hero === view); paint(); return;
+            state.set(list); save(); viewIdx = list.findIndex(x => x.hero === view); paint(); return;
         }
-        if (t.dataset.del) { e.stopPropagation(); list.splice(Number(t.dataset.del), 1); open = -1; state.set(list); viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
-        if (t.dataset.defaults) { const i = Number(t.dataset.defaults); list[i] = { ...list[i], params: {} }; state.set(list); paint(); push(i); return; }
+        if (t.dataset.del) { e.stopPropagation(); list.splice(Number(t.dataset.del), 1); open = -1; state.set(list); save(); viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
+        if (t.dataset.defaults) { const i = Number(t.dataset.defaults); list[i] = { ...list[i], params: {} }; state.set(list); save(); paint(); push(i); return; }
         if (t.dataset.img) return setParam(Number(t.dataset.img), 'image', t.dataset.u), paint();
         if (t.dataset.reset) { const [i, k] = t.dataset.reset.split(':'); setParam(Number(i), k, ''); return paint(); }
         if (t.dataset.view) { view = t.dataset.view; viewIdx = list.findIndex(x => x.hero === view); paint(); reload(); return; }
