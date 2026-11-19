@@ -7,7 +7,7 @@ import { cssUrl, esc, font, prepare, preload, reduced, topBar, ui } from './comm
 
 const VS = `attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}`;
 const FS = `precision highp float;
-varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t,amp,prism,shade;uniform vec3 trail[16];
+varying vec2 v;uniform sampler2D img;uniform vec2 res,ir;uniform float t,amp,prism,shade,amb;uniform vec3 trail[16];
 vec2 cover(vec2 uv){float ra=res.x/res.y,ri=ir.x/ir.y;vec2 s=ra>ri?vec2(1.,ri/ra):vec2(ra/ri,1.);return (uv-.5)*s+.5;}
 void main(){
   vec2 uv=v;uv.y=1.-uv.y;
@@ -21,7 +21,7 @@ void main(){
     float w=exp(-pow((r-front)*14.,2.))*(1.-age/2.4);
     d+=normalize(dv+1e-5)*w*.035*amp;glow+=w;
   }
-  d+=vec2(sin(uv.y*6.+t*.6),cos(uv.x*5.-t*.5))*.004;
+  d+=vec2(sin(uv.y*6.+t*.6),cos(uv.x*5.-t*.5))*.004*amb;
   vec2 c=cover(uv+d);
   float s=.006*prism*clamp(glow,0.,1.);
   vec3 col=vec3(texture2D(img,c+vec2(s,0.)).r,texture2D(img,c).g,texture2D(img,c-vec2(s,0.)).b);
@@ -80,7 +80,9 @@ export async function mount(el, h0, opts = {}) {
 
     // WebGL water
     const cv = document.createElement('canvas');
-    const gl = !reduced() && im && cv.getContext('webgl', { antialias: false, premultipliedAlpha: false });
+    // Also with 'reduce motion': the water only moves under the finger / mouse then (no drift, no wandering drop)
+    const calm = reduced();
+    const gl = im && cv.getContext('webgl', { antialias: false, premultipliedAlpha: false });
     if (!gl) return { destroy() { } };
     root.insertBefore(cv, root.querySelector('.hl-shade'));
     el.querySelector('.hl-fb').style.display = 'none';
@@ -93,7 +95,7 @@ export async function mount(el, h0, opts = {}) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, im);
     const U = (n) => gl.getUniformLocation(pr, n);
     gl.uniform2f(U('ir'), im.naturalWidth, im.naturalHeight);
-    gl.uniform1f(U('amp'), S.strength / 100); gl.uniform1f(U('prism'), S.prism / 100); gl.uniform1f(U('shade'), 0.2 + S.shade / 100 * 0.6);
+    gl.uniform1f(U('amb'), calm ? 0 : 1); gl.uniform1f(U('amp'), S.strength / 100); gl.uniform1f(U('prism'), S.prism / 100); gl.uniform1f(U('shade'), 0.2 + S.shade / 100 * 0.6);
     const trail = new Float32Array(48); let ti = 0, lastDrop = 0;
     const t0 = performance.now(), now = () => (performance.now() - t0) / 1000 * h.sp;
     const drop = (x, y) => { const t = now(); if (t - lastDrop < 0.05) return; lastDrop = t; trail.set([x, y, t], (ti++ % 16) * 3); };
@@ -105,7 +107,7 @@ export async function mount(el, h0, opts = {}) {
     const loop = () => {
         const t = now();
         // Nobody touching: a slow wandering drop keeps the water alive (phones, the video recording)
-        if (t - lastDrop > 1.6 && t - idle > 0.35) { idle = t; drop(0.5 + Math.sin(t * 0.7) * 0.3, 0.42 + Math.cos(t * 0.5) * 0.18); }
+        if (!calm && t - lastDrop > 1.6 && t - idle > 0.35) { idle = t; drop(0.5 + Math.sin(t * 0.7) * 0.3, 0.42 + Math.cos(t * 0.5) * 0.18); }
         gl.uniform1f(U('t'), t); gl.uniform3fv(U('trail'), trail);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         raf = requestAnimationFrame(loop);

@@ -81,10 +81,10 @@ export async function mount(el, h0, opts = {}) {
     { const mx = +root.dataset.mx, my = +root.dataset.my; root.style.setProperty('--px', `${-mx}px`); root.style.setProperty('--py', `${-my}px`); }
     requestAnimationFrame(() => root.classList.add('go'));
     // The photo inside the letters follows the finger / mouse / tilt
-    const p = pointer(root, { drift: 0.7 });
+    const p = pointer(root, { drift: reduced() ? 0 : 0.7 });
     let raf = 0;
     const amp = Math.min(1, 0.9 * S.parallax / 100);
-    if (!reduced() && amp > 0) {
+    if (amp > 0) {
         const loop = () => { const mx = +root.dataset.mx, my = +root.dataset.my; root.style.setProperty('--px', `${-mx + p.x * mx * amp}px`); root.style.setProperty('--py', `${-my + p.y * my * amp}px`); raf = requestAnimationFrame(loop); };
         loop();
     }

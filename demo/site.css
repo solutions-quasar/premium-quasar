@@ -83,7 +83,7 @@ body.hero-full .site-header:not(.solid) .nav > a:not(.btn):hover { color: #fff; 
 body.hero-full .site-header:not(.solid) .lang button { color: rgba(255,255,255,.7); }
 body.hero-full .site-header:not(.solid) .lang button.on { color: #fff; background: rgba(255,255,255,.14); }
 body.hero-full .site-header:not(.solid) .burger { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.25); color: #fff; }
-body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: brightness(0) invert(1); }
+body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: none; background: #fff; padding: 5px 9px; border-radius: 10px; box-sizing: content-box; }
 
 /* Mobile drawer */
 .drawer { position: fixed; inset: 0; z-index: 60; background: var(--bg); color: var(--ink); padding: 18px var(--gutter) calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transform: translateY(-100%); transition: transform .5s cubic-bezier(.7,0,.2,1); }

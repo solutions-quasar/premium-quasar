@@ -12,7 +12,7 @@ export async function mount(el, h0, opts = {}) {
     const { p: S, h } = await prepare('float', h0, opts);
     const LIGHT = S.bg === 'light';
     const BG = S.bg === 'dark' ? '#050506' : LIGHT ? 'radial-gradient(70% 60% at 50% 50%,#ffffff,#e9e6e0)' : `radial-gradient(70% 60% at 50% 50%,${h.secondary},#050506)`;
-    const dep = S.depth / 100, dri = S.drift / 100;
+    const dep = S.depth / 100, dri = reduced() ? 0 : S.drift / 100;
     const head = await font(h.font === 'instrument' || h.font === 'newsreader' ? 'instrument' : 'bricolage');
     const body = await font('inter');
     const imgs = (h.images.length >= 4 ? h.images : [...h.images, ...h.images, ...h.images]).slice(0, 10);
@@ -57,7 +57,7 @@ export async function mount(el, h0, opts = {}) {
     const txt = el.querySelector('.hf-txt'); txt.style.zIndex = 2;
     el.querySelectorAll('.hf-c').forEach((n, i) => { n.style.zIndex = cards[i].z > 0 ? 3 : 1; });
     requestAnimationFrame(() => root.classList.add('go'));
-    const p = pointer(root, { drift: 0.5 });
+    const p = pointer(root, { drift: reduced() ? 0 : 0.5 });
     const nodes = [...el.querySelectorAll('.hf-c')];
     const t0 = performance.now();
     let raf = 0;

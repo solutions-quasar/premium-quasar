@@ -52,7 +52,7 @@ export async function mount(el, h0, opts = {}) {
     const t0 = performance.now();
     const loop = (t) => {
         const s = (t - t0) / 1000 * h.sp;
-        if (t - last > 2200) { tx = 0.5 + Math.sin(s * 0.45) * 0.32; ty = 0.4 + Math.sin(s * 0.7) * 0.18; }
+        if (t - last > 2200 && !reduced()) { tx = 0.5 + Math.sin(s * 0.45) * 0.32; ty = 0.4 + Math.sin(s * 0.7) * 0.18; }
         x = lerp(x, tx, 0.09); y = lerp(y, ty, 0.09);
         // The light opens up at the start, then breathes
         const open = reduced() ? 1 : Math.min(1, s / 1.6);
