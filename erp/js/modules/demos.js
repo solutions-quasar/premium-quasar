@@ -1119,8 +1119,8 @@ window.openDemoModal = (existingDemo = null) => {
     const alt = d.altDesign;
     const NAV = [
         ['general', 'tune', L('Général', 'General')],
-        ['design', 'palette', 'Design'],
-        ['designs', 'auto_awesome_mosaic', L('Designs du prospect', 'Prospect designs')],
+        ['design', 'palette', L('Marque', 'Brand')],
+        ['designs', 'auto_awesome_mosaic', 'Designs'],
         ['content', 'article', L('Contenu', 'Content')],
         ['services', 'list_alt', 'Services', 'services-list-container'],
         ['reviews', 'reviews', L('Avis', 'Reviews'), 'reviews-list-container'],
@@ -1173,18 +1173,14 @@ window.openDemoModal = (existingDemo = null) => {
                     </section>
 
                     <section class="dm-sec" id="dm-design">
-                        ${secHead('palette', 'Design', L('Mise en page, couleurs et logo. Sur grand écran, l\'aperçu suit vos changements en direct.', 'Layout, colors and logo. On a wide screen, the preview follows your changes live.'))}
+                        ${secHead('palette', L('Marque', 'Brand'), L('Logo, couleurs, police et arrondis : ils s\'appliquent à tous les designs. Les designs eux-mêmes se choisissent dans la section Designs.', 'Logo, colours, font and corners: they apply to every design. The designs themselves are picked in the Designs section.'))}
+                        <!-- Classic layout of the demo (immersive / editorial): set from the Designs section -->
+                        <input type="hidden" id="demo-theme" value="${d.theme === 'split' || (!d.theme && d.style === 'editorial') ? 'split' : 'full'}">
                         <div class="dm-g">
-                            <div class="dm-f">${dmLabel(L('Design principal (recommandé)', 'Main design (recommended)'))}
-                                <select id="demo-theme" class="form-input">
-                                    <option value="full" ${d.theme === 'full' ? 'selected' : ''}>${L('Immersif : photo plein écran', 'Immersive: full-screen photo')}</option>
-                                    <option value="split" ${d.theme === 'split' ? 'selected' : ''}>${L('Éditorial : texte et photo côte à côte', 'Editorial: text beside a photo')}</option>
-                                </select>
-                            </div>
                             <div class="dm-f">${dmLabel('Logo')}${dmImg(d.logoUrl || '', 'id="demo-logo" class="form-input"')}</div>
                         </div>
-                        ${why ? `<div class="dm-why"><b>${L('Pourquoi ce design', 'Why this design')}</b> — ${escA(why)}</div>` : ''}
-                        ${alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : <b id="dm-alt-style" style="font-weight:600;">${(d.theme || (d.style === 'immersive' ? 'full' : 'split')) === 'full' ? L('Éditorial', 'Editorial') : L('Immersif', 'Immersive')}</b>
+                        ${why ? `<div class="dm-why"><b>${L('Conseil de l\'IA', 'AI advice')}</b> — ${escA(why)}</div>` : ''}
+                        ${'' && alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : <b id="dm-alt-style" style="font-weight:600;">${(d.theme || (d.style === 'immersive' ? 'full' : 'split')) === 'full' ? L('Éditorial', 'Editorial') : L('Immersif', 'Immersive')}</b>
                             ${['primaryColor', 'secondaryColor', 'bgColor'].filter(k => alt[k]).map(k => `<span class="dm-dot" style="background:${escA(alt[k])}"></span>`).join('')}</div>` : ''}
                         <div class="dm-sub">${L('Couleurs', 'Colors')}</div>
                         <div class="dm-g3">
@@ -1246,7 +1242,7 @@ window.openDemoModal = (existingDemo = null) => {
                 </div></div>
 
                 <aside class="dm-aside">
-                    <div class="dm-aside-h">${L('Aperçu', 'Preview')}<div class="dm-tog" id="dm-tog"><button type="button" data-l="en">EN</button><button type="button" data-l="fr">FR</button></div></div>
+                    <div class="dm-aside-h">${L('Aperçu de la marque', 'Brand preview')}<div class="dm-tog" id="dm-tog"><button type="button" data-l="en">EN</button><button type="button" data-l="fr">FR</button></div></div>
                     <div class="dm-pv" id="dm-pv">
                         <div class="dm-pv-bar"><span id="pv-logo"></span><b id="pv-name"></b><span class="dm-pv-btn" id="pv-cta1"></span></div>
                         <div class="dm-pv-hero" id="pv-hero"><div class="dm-pv-txt"><h4 id="pv-h"></h4><p id="pv-p"></p><span class="dm-pv-btn" id="pv-cta2"></span></div><div class="dm-pv-side" id="pv-side"></div></div>
@@ -1356,7 +1352,16 @@ window.openDemoModal = (existingDemo = null) => {
     // Side menu: jump to a section, highlight the one in view
     // Prospect designs: chosen heroes, their order and settings (kept in demoExtras.designs, saved with the demo)
     mountDesigns($id('dd-root'), {
-        state: { get: () => (Array.isArray(demoExtras.designs) ? demoExtras.designs : []), set: (list) => { demoExtras.designs = list; } },
+        state: {
+            get: () => (Array.isArray(demoExtras.designs) ? demoExtras.designs : []),
+            set: (list) => {
+                demoExtras.designs = list;
+                // A classic design chosen: the demo's classic layout is that one (immersive = "full", editorial = "split")
+                const c = list.find(x => /^classic-/.test(x.hero));
+                const th = $id('demo-theme');
+                if (c && th) { th.value = c.hero === 'classic-editorial' ? 'split' : 'full'; th.dispatchEvent(new Event('input', { bubbles: true })); }
+            }
+        },
         demo: () => readDemoForm(),
         // Saved demo: the selection is written right away (no need to click Save); a new demo saves it with Save
         persist: async (list) => {
