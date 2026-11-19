@@ -5,6 +5,7 @@ import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.c
 import { t } from '../services/translationService.js';
 import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=8';
 import { designsSection, mountDesigns } from './demo_designs.js?v=5';
+import { widgetBlock, mountWidget } from './demo_widget.js?v=1';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -1100,7 +1101,7 @@ window.openDemoModal = (existingDemo = null) => {
     if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs', 'widget'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
@@ -1194,6 +1195,7 @@ window.openDemoModal = (existingDemo = null) => {
                             ${dmInput('demo-radius-card', L('Cartes', 'Cards'), d.cardRadius ?? 0, { type: 'number' })}
                             ${dmInput('demo-radius-img', 'Images', d.imgRadius ?? 0, { type: 'number' })}
                         </div>
+                        ${widgetBlock()}
                     </section>
 
                     ${designsSection(secHead)}
@@ -1371,6 +1373,20 @@ window.openDemoModal = (existingDemo = null) => {
             const it = demosList.find(x => x.id === id);
             if (it) it.designs = list;
             currentDemo.designs = list;
+            return true;
+        }
+    });
+    // Chat widget of the site (Marque): saved on the demo right away, like the designs
+    mountWidget($id('dw-root'), {
+        state: { get: () => demoExtras.widget || {}, set: (w) => { demoExtras.widget = w; } },
+        demo: () => readDemoForm(),
+        persist: async (w) => {
+            const id = currentDemo.id;
+            if (!id) return false;
+            await updateDoc(doc(db, 'demos', id), { widget: w, updatedAt: new Date().toISOString() });
+            const it = demosList.find(x => x.id === id);
+            if (it) it.widget = w;
+            currentDemo.widget = w;
             return true;
         }
     });

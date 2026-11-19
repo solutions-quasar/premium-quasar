@@ -1,7 +1,7 @@
 // Voice agent of a demo: Vapi web call from the browser (website demo + demo ERP).
 // Server limits: 5 calls per demo (lifetime), 2 minutes per call. After the call, the transcript is
 // summarized and saved in the visitor's sandbox ERP (Messages "Phone", calendar, CRM).
-import { freeSlots, saveBooking } from '/demo/agent-chat.js?v=3';
+import { freeSlots, saveBooking } from '/demo/agent-chat.js?v=4';
 
 export const callsKey = (id) => `qdemo-calls-${id}`;
 const read = (k, fb) => { try { return JSON.parse(localStorage.getItem(k) || '') || fb; } catch (_) { return fb; } };

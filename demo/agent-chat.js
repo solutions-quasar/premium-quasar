@@ -91,7 +91,7 @@ let styled = false;
 function injectStyle() {
     if (styled) return; styled = true;
     const css = `
-    .qa-launch{position:fixed;right:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:62px;height:62px;border-radius:50%;border:0;cursor:pointer;background:var(--primary);color:var(--on-primary,#fff);box-shadow:0 14px 34px -10px rgba(0,0,0,.45);display:grid;place-items:center;transition:transform .2s}
+    .qa-launch{position:fixed;right:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:60;width:62px;height:62px;border-radius:50%;border:0;cursor:pointer;background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff));box-shadow:0 14px 34px -10px rgba(0,0,0,.45);display:grid;place-items:center;transition:transform .2s}
     .qa-launch:hover{transform:scale(1.06)}
     .qa-launch .qa-ic{font-family:'Material Icons Round','Material Icons';font-size:28px;line-height:1}
     .qa-launch::after{content:'';position:absolute;top:4px;right:4px;width:13px;height:13px;border-radius:50%;background:#22c55e;border:2px solid #fff}
@@ -99,14 +99,14 @@ function injectStyle() {
     .qa-panel{position:fixed;right:22px;bottom:calc(22px + env(safe-area-inset-bottom));z-index:70;width:min(390px,calc(100vw - 24px));height:min(620px,calc(100dvh - 44px));background:#fff;color:#111;border-radius:20px;box-shadow:0 30px 70px -20px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;font-family:inherit;animation:qaIn .3s cubic-bezier(.2,.8,.2,1) both}
     @keyframes qaIn{from{opacity:0;transform:translateY(14px) scale(.98)}}
     .qa-h{display:flex;align-items:center;gap:12px;padding:14px 14px 14px 16px;background:var(--qa-dark,var(--dark,#111827));color:#fff}
-    .qa-av{width:42px;height:42px;border-radius:50%;background:var(--primary);color:var(--on-primary,#fff);display:grid;place-items:center;font-weight:800;position:relative;flex-shrink:0}
+    .qa-av{width:42px;height:42px;border-radius:50%;background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff));display:grid;place-items:center;font-weight:800;position:relative;flex-shrink:0}
     .qa-av::after{content:'';position:absolute;right:0;bottom:0;width:11px;height:11px;border-radius:50%;background:#22c55e;border:2px solid var(--qa-dark,var(--dark,#111827))}
     .qa-h b{display:block;font-size:.98rem}.qa-h small{opacity:.7;font-size:.75rem}
     .qa-x{margin-left:auto;width:36px;height:36px;border-radius:10px;border:0;background:rgba(255,255,255,.1);color:#fff;cursor:pointer;font-family:'Material Icons Round','Material Icons';font-size:20px}
     .qa-msgs{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;background:#f6f7f9}
     .qa-m{max-width:84%;padding:10px 13px;border-radius:16px;line-height:1.45;font-size:.93rem;white-space:pre-wrap;word-wrap:break-word;animation:qaIn .25s ease both}
     .qa-m.ai{background:#fff;border:1px solid #eceef2;border-bottom-left-radius:4px;align-self:flex-start}
-    .qa-m.client{background:var(--primary);color:var(--on-primary,#fff);border-bottom-right-radius:4px;align-self:flex-end}
+    .qa-m.client{background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff));border-bottom-right-radius:4px;align-self:flex-end}
     .qa-typing{align-self:flex-start;background:#fff;border:1px solid #eceef2;border-radius:16px;padding:12px 14px;display:flex;gap:4px}
     .qa-typing i{width:7px;height:7px;border-radius:50%;background:#9ca3af;animation:qaDot 1s infinite}.qa-typing i:nth-child(2){animation-delay:.15s}.qa-typing i:nth-child(3){animation-delay:.3s}
     @keyframes qaDot{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}
@@ -114,17 +114,17 @@ function injectStyle() {
     .qa-book b{display:block;margin-bottom:2px}.qa-book a{display:inline-block;margin-top:6px;font-weight:800;color:#047857}
     .qa-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px;background:#f6f7f9}
     .qa-chips button{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:7px 12px;font-size:.82rem;cursor:pointer;color:#111;font-family:inherit}
-    .qa-chips button:hover{border-color:var(--primary)}
+    .qa-chips button:hover{border-color:var(--qa-accent,var(--primary))}
     .qa-f{display:flex;gap:8px;padding:10px;border-top:1px solid #eceef2;background:#fff}
     .qa-f input{flex:1;height:44px;border-radius:12px;border:1px solid #e5e7eb;padding:0 14px;outline:0;font-size:16px;font-family:inherit;background:#f9fafb;color:#111}
-    .qa-f input:focus{border-color:var(--primary);background:#fff}
-    .qa-f button{width:44px;height:44px;border-radius:12px;border:0;background:var(--primary);color:var(--on-primary,#fff);cursor:pointer;font-family:'Material Icons Round','Material Icons';font-size:20px}
+    .qa-f input:focus{border-color:var(--qa-accent,var(--primary));background:#fff}
+    .qa-f button{width:44px;height:44px;border-radius:12px;border:0;background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff));cursor:pointer;font-family:'Material Icons Round','Material Icons';font-size:20px}
     .qa-f button:disabled{opacity:.5}
     .qa-foot{display:flex;justify-content:space-between;align-items:center;padding:6px 12px 8px;font-size:.7rem;color:#9ca3af;background:#fff}
     .qa-foot button{border:0;background:none;color:#6b7280;cursor:pointer;font-size:.7rem;font-family:inherit;padding:0}
     .qa-launch.qa-pill{width:auto;height:64px;border-radius:999px;padding:0 22px 0 7px;display:flex;align-items:center;gap:12px;background:var(--qa-dark,var(--dark,#111827));color:#fff;text-align:left;font-family:inherit}
     .qa-launch.qa-pill::after{display:none}
-    .qa-pill .qa-pav{width:50px;height:50px;border-radius:50%;background:var(--primary);color:var(--on-primary,#fff);display:grid;place-items:center;font-weight:800;font-size:1.15rem;position:relative;flex-shrink:0}
+    .qa-pill .qa-pav{width:50px;height:50px;border-radius:50%;background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff));display:grid;place-items:center;font-weight:800;font-size:1.15rem;position:relative;flex-shrink:0}
     .qa-pill .qa-pav::after{content:'';position:absolute;right:1px;bottom:1px;width:12px;height:12px;border-radius:50%;background:#22c55e;border:2px solid var(--qa-dark,var(--dark,#111827))}
     .qa-pill b{display:block;font-size:.98rem;line-height:1.2}.qa-pill small{display:block;font-size:.78rem;opacity:.75;margin-top:1px}
     .qa-pill .qa-pic{display:flex;gap:4px;margin-left:6px}
@@ -133,12 +133,52 @@ function injectStyle() {
     .qa-teaser .qa-tacts{display:flex;gap:6px;margin-top:10px}
     .qa-teaser .qa-tacts button{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;height:36px;border-radius:999px;border:0;cursor:pointer;font:inherit;font-weight:700;font-size:.82rem}
     .qa-teaser .qa-tacts .ic{font-family:'Material Icons Round','Material Icons';font-size:17px;font-weight:normal}
-    .qa-teaser .qa-tacts .w{background:var(--primary);color:var(--on-primary,#fff)}.qa-teaser .qa-tacts .c{background:#22c55e;color:#fff}
+    .qa-teaser .qa-tacts .w{background:var(--qa-accent,var(--primary));color:var(--qa-on,var(--on-primary,#fff))}.qa-teaser .qa-tacts .c{background:#22c55e;color:#fff}
     .qa-teaser.qa-t2{bottom:calc(100px + env(safe-area-inset-bottom));max-width:290px}
     .qa-call{margin-left:auto;display:flex;align-items:center;gap:6px;height:38px;padding:0 14px 0 11px;border-radius:999px;border:0;background:#22c55e;color:#fff;font:inherit;font-weight:800;font-size:.86rem;cursor:pointer;flex-shrink:0}
     .qa-call .ic{font-family:'Material Icons Round','Material Icons';font-size:18px;font-weight:normal}
     .qa-call+.qa-x{margin-left:6px}
-    @media (max-width:680px){.qa-launch.qa-hide-mobile,.qa-teaser{display:none}.qa-panel{right:0;bottom:0;width:100vw;height:100dvh;border-radius:0}}`;
+    /* ---- Look of the site: font, corners, light / dark panel, position, launcher styles (theme() below) ---- */
+    .qa-launch,.qa-panel,.qa-teaser{font-family:var(--qa-font,inherit)}
+    .qa-panel{border-radius:var(--qa-r,20px)}.qa-teaser{border-radius:var(--qa-r,14px) var(--qa-r,14px) 4px var(--qa-r,14px)}
+    .qa-m{border-radius:calc(var(--qa-r,20px) * .8)}.qa-f input,.qa-f button{border-radius:calc(var(--qa-r,20px) * .6)}
+    html.qa-dark .qa-panel{background:#111318;color:#eef0f3}
+    html.qa-dark .qa-msgs,html.qa-dark .qa-chips{background:#0b0c0f}
+    html.qa-dark .qa-m.ai,html.qa-dark .qa-typing{background:#1a1d23;border-color:#2a2e36;color:#eef0f3}
+    html.qa-dark .qa-chips button{background:#16191e;border-color:#2a2e36;color:#eef0f3}
+    html.qa-dark .qa-f,html.qa-dark .qa-foot{background:#111318;border-color:#22262d}
+    html.qa-dark .qa-f input{background:#0b0c0f;border-color:#2a2e36;color:#fff}
+    html.qa-dark .qa-teaser{background:#15171c;color:#eef0f3}
+    html.qa-dark .qa-h{background:#07080a}
+    html.qa-left .qa-launch:not(.qa-s-tab),html.qa-left .qa-panel,html.qa-left .qa-teaser{right:auto;left:22px}
+    html.qa-left .qa-teaser{border-radius:var(--qa-r,14px) var(--qa-r,14px) var(--qa-r,14px) 4px}
+    .qa-pav.img,.qa-av.img,.qa-bav.img{background-color:#fff;background-position:center;background-size:cover;background-repeat:no-repeat}
+    .qa-pav.logo,.qa-av.logo,.qa-bav.logo{background-size:74%}
+    /* Glass: translucent over the photo */
+    .qa-launch.qa-s-glass{background:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.3);color:#fff;box-shadow:0 18px 40px -16px rgba(0,0,0,.5)}
+    html:not(.qa-dark) .qa-launch.qa-s-glass{background:rgba(255,255,255,.72);color:#111;border-color:rgba(0,0,0,.08)}
+    html:not(.qa-dark) .qa-launch.qa-s-glass .qa-pic span:not(.c){background:rgba(0,0,0,.07)}
+    .qa-launch.qa-s-glass .qa-pav::after{border-color:transparent}
+    /* Tab: a discreet tab on the edge of the screen */
+    .qa-launch.qa-s-tab{top:50%;bottom:auto;right:0;transform:translateY(-50%);width:auto;height:auto;padding:16px 9px;border-radius:14px 0 0 14px;writing-mode:vertical-rl;display:flex;align-items:center;gap:8px;font-weight:700;font-size:.86rem;letter-spacing:.02em}
+    .qa-launch.qa-s-tab:hover{transform:translateY(-50%) translateX(-3px)}
+    .qa-launch.qa-s-tab .qa-ic{writing-mode:horizontal-tb;font-size:20px}
+    .qa-launch.qa-s-tab::after{top:-4px;right:auto;left:-4px}
+    html.qa-left .qa-launch.qa-s-tab{right:auto;left:0;border-radius:0 14px 14px 0}
+    /* Avatar: the agent's photo or the logo, "online" */
+    .qa-launch.qa-s-avatar{width:70px;height:70px;background:none;padding:0;box-shadow:none}
+    .qa-launch.qa-s-avatar::after{display:none}
+    .qa-s-avatar .qa-bav{width:70px;height:70px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:1.5rem;background-color:var(--qa-accent,var(--primary));color:var(--qa-on,#fff);border:3px solid #fff;box-shadow:0 14px 34px -10px rgba(0,0,0,.5);position:relative}
+    .qa-s-avatar .qa-bav::after{content:'';position:absolute;right:2px;bottom:2px;width:15px;height:15px;border-radius:50%;background:#22c55e;border:3px solid #fff}
+    .qa-s-avatar .qa-btip{position:absolute;right:82px;top:50%;transform:translateY(-50%);white-space:nowrap;background:#111;color:#fff;font-size:.82rem;font-weight:600;padding:7px 12px;border-radius:999px;opacity:0;pointer-events:none;transition:opacity .2s}
+    html.qa-left .qa-s-avatar .qa-btip{right:auto;left:82px}
+    .qa-s-avatar:hover .qa-btip{opacity:1}
+    /* On the left, above the design switcher of the demo (bottom left) */
+    html.qa-left body:has(.dswitch) .qa-launch:not(.qa-s-tab){bottom:calc(84px + env(safe-area-inset-bottom))}
+    html.qa-left body:has(.dswitch) .qa-teaser{bottom:calc(160px + env(safe-area-inset-bottom))}
+    /* Medium screens: the long launchers become a bubble (no overlap with the design switcher) */
+    @media (max-width:980px){.qa-launch.qa-pill{width:62px;height:62px;padding:0;justify-content:center}.qa-launch.qa-pill>span:not(.qa-pav),.qa-launch.qa-pill .qa-pic{display:none}.qa-launch.qa-pill .qa-pav{width:62px;height:62px}}
+    @media (max-width:680px){.qa-launch.qa-hide-mobile,.qa-teaser{display:none}.qa-panel{right:0!important;left:0!important;bottom:0;width:100vw;height:100dvh;border-radius:0}}`;
     const s = document.createElement('style'); s.textContent = css; document.head.append(s);
 }
 
@@ -154,26 +194,56 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', au
     const name = (demo.erp?.agentName || 'Alex').slice(0, 30);
     const biz = demo.clinicName || '';
     const initial = esc(name.charAt(0).toUpperCase());
-    let panel = null, busy = false, launch = null;
+    let panel = null, busy = false, launch = null, look = { dark: false };
+    // Widget settings of the demo (ERP › Marque › Widget de discussion)
+    const W = { style: 'auto', position: 'right', color: '', avatar: 'initial', photo: '', teaser: true, teaserDelay: 5, panel: 'auto', ...(demo.widget || {}) };
+    const cssU = (u) => String(u || '').replace(/[\\'"\n\r]/g, '');
+    const avatarUrl = () => (W.avatar === 'logo' && /^(https:\/\/|\/assets\/)/.test(demo.logoUrl || '') ? demo.logoUrl : W.avatar === 'photo' && /^(https:\/\/|\/assets\/)/.test(W.photo || '') ? W.photo : '');
+    const av = (cls) => { const u = avatarUrl(); return u ? `<span class="${cls} img ${W.avatar === 'logo' ? 'logo' : ''}" style="background-image:url('${cssU(u)}')"></span>` : `<span class="${cls}">${initial}</span>`; };
     // Voice call from the chat (website): the call window opens on top of the chat
     const call = () => { document.querySelector('.qa-teaser')?.remove(); onCall?.(); };
 
+    // The launcher's look: pill, bubble, glass, tab or avatar ("auto": glass on a dark design, pill on a light one)
+    function skin() {
+        if (!launch) return;
+        const style = !onCall ? 'bubble' : W.style === 'auto' ? (look.dark ? 'glass' : 'pill') : W.style;
+        const pill = style === 'pill' || style === 'glass';
+        launch.className = `qa-launch qa-hide-mobile qa-s-${style}${pill ? ' qa-pill' : ''}`;
+        launch.innerHTML = pill
+            ? `${av('qa-pav')}<span><b>${esc(T.launch)}</b><small>${esc(T.launchSub)}</small></span><span class="qa-pic"><span>chat</span><span class="c">call</span></span>`
+            : style === 'tab' ? `<span class="qa-ic">chat</span><span>${esc(T.launch || T.open)}</span>`
+                : style === 'avatar' ? `${av('qa-bav')}<span class="qa-btip">${esc(T.launch || T.open)} ${esc(T.launchSub || '')}</span>`
+                    : '<span class="qa-ic">chat</span>';
+        const html = document.documentElement;
+        html.classList.toggle('qa-dark', W.panel === 'dark' || (W.panel === 'auto' && !!look.dark));
+        html.classList.toggle('qa-left', W.position === 'left');
+        const r = html.style;
+        if (/^#[0-9a-f]{6}$/i.test(W.color || '')) { r.setProperty('--qa-accent', W.color); const n = parseInt(W.color.slice(1), 16), lum = (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; r.setProperty('--qa-on', lum > 0.62 ? '#111' : '#fff'); }
+        else { r.removeProperty('--qa-accent'); r.removeProperty('--qa-on'); }
+    }
+    /** The site tells which design is shown (dark or light), its font and corners: the widget follows. */
+    function theme(t = {}) {
+        look = { ...look, ...t };
+        const r = document.documentElement.style;
+        if (t.font) r.setProperty('--qa-font', t.font);
+        if (t.radius != null) r.setProperty('--qa-r', `${Math.max(6, Math.min(28, Number(t.radius) || 20))}px`);
+        skin();
+    }
+
     if (launcher) {
         launch = document.createElement('button');
-        launch.className = 'qa-launch qa-hide-mobile' + (onCall ? ' qa-pill' : ''); launch.setAttribute('aria-label', onCall ? `${T.launch} ${T.launchSub}` : T.open);
-        launch.innerHTML = onCall
-            ? `<span class="qa-pav">${initial}</span><span><b>${esc(T.launch)}</b><small>${esc(T.launchSub)}</small></span><span class="qa-pic"><span>chat</span><span class="c">call</span></span>`
-            : '<span class="qa-ic">chat</span>';
+        launch.setAttribute('aria-label', onCall ? `${T.launch} ${T.launchSub}` : T.open);
+        skin();
         launch.onclick = () => open();
         document.body.append(launch);
-        if (!sessionStorage.getItem('qa-teased')) setTimeout(() => {
+        if (W.teaser !== false && !sessionStorage.getItem('qa-teased')) setTimeout(() => {
             if (panel || document.querySelector('.qv') || matchMedia('(max-width:680px)').matches) return;
             const tz = document.createElement('div'); tz.className = 'qa-teaser' + (onCall ? ' qa-t2' : '');
             tz.innerHTML = esc(T.teaser(name)) + (onCall ? `<div class="qa-tacts"><button type="button" class="w"><span class="ic">chat</span>${esc(T.write)}</button><button type="button" class="c"><span class="ic">call</span>${esc(T.call)}</button></div>` : '');
             tz.onclick = (e) => { tz.remove(); if (e.target.closest('.c')) call(); else open(); };
             document.body.append(tz); try { sessionStorage.setItem('qa-teased', '1'); } catch (_) { }
             setTimeout(() => tz.remove(), onCall ? 14000 : 9000);
-        }, 5000);
+        }, Math.max(1, Math.min(60, Number(W.teaserDelay) || 5)) * 1000);
     }
 
     const bubble = (m) => m.type === 'booking'
@@ -229,7 +299,7 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', au
         panel = document.createElement('div');
         panel.className = 'qa-panel'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', name);
         panel.innerHTML = `
-            <div class="qa-h"><div class="qa-av">${initial}</div><div style="min-width:0"><b>${esc(name)}</b><small>${esc(T.role)}</small></div>${onCall ? `<button type="button" class="qa-call" title="${esc(T.call)} ${esc(name)}"><span class="ic">call</span>${esc(T.call)}</button>` : ''}<button class="qa-x" aria-label="${esc(T.close)}">close</button></div>
+            <div class="qa-h">${av('qa-av')}<div style="min-width:0"><b>${esc(name)}</b><small>${esc(T.role)}</small></div>${onCall ? `<button type="button" class="qa-call" title="${esc(T.call)} ${esc(name)}"><span class="ic">call</span>${esc(T.call)}</button>` : ''}<button class="qa-x" aria-label="${esc(T.close)}">close</button></div>
             <div class="qa-msgs" aria-live="polite"></div>
             <div class="qa-chips"></div>
             <form class="qa-f"><input placeholder="${esc(T.ph)}" maxlength="800" autocomplete="off" enterkeyhint="send"><button aria-label="${esc(T.send)}">send</button></form>
@@ -249,5 +319,5 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', au
         document.removeEventListener('keydown', onKey);
     }
     const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.qv')) close(); };
-    return { open, close };
+    return { open, close, theme };
 }

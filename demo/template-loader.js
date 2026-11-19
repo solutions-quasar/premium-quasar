@@ -1,8 +1,8 @@
 // Demo website template — renders a `demos` record (ERP › Démos Web)
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
-import { mountAgent } from '/demo/agent-chat.js?v=3';
-import { mountVoice } from '/demo/voice-call.js?v=6';
+import { mountAgent } from '/demo/agent-chat.js?v=4';
+import { mountVoice } from '/demo/voice-call.js?v=7';
 import { mountQuasarCta } from '/demo/quasar-cta.js?v=2';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
@@ -534,6 +534,8 @@ async function load() {
         if (!snap.exists()) return notFound();
         const raw = { ...snap.data(), id: snap.id };
         // Preview of a selection not saved yet (ERP editor › "Voir sur le site"): ?designs=<JSON in base64url>
+        // Widget settings not saved yet (ERP › Marque › Widget › "Voir sur le site"): ?widget=<JSON in base64url>
+        if (params.get('widget')) { try { raw.widget = JSON.parse(decodeURIComponent(escape(atob(params.get('widget').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('designs')) { try { raw.designs = JSON.parse(decodeURIComponent(escape(atob(params.get('designs').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
         render(raw);
@@ -599,6 +601,8 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA?.open(); VISIT?.beacon('cta'); }));
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
     if (!VISIT && !EXPORT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
+    // The chat widget follows the design shown: light or dark, the site's font and corners (ERP › Marque › Widget)
+    AGENT?.theme?.({ dark: D.style === 'immersive', font: 'var(--font-body)', radius: D.cardRadius });
     wire(d);
     // Classic hero: its photo keeps the chosen focal point in view when cropped (phones)
     const f = D.params?.focus;
