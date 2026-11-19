@@ -83,7 +83,30 @@ body.hero-full .site-header:not(.solid) .nav > a:not(.btn):hover { color: #fff; 
 body.hero-full .site-header:not(.solid) .lang button { color: rgba(255,255,255,.7); }
 body.hero-full .site-header:not(.solid) .lang button.on { color: #fff; background: rgba(255,255,255,.14); }
 body.hero-full .site-header:not(.solid) .burger { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.25); color: #fff; }
-body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: none; background: #fff; padding: 5px 9px; border-radius: 10px; box-sizing: content-box; }
+/* ---- Logo (ERP › Marque › Logo): chip, colour, size, version for dark backgrounds ----
+   Dark places: the header over a dark hero (before scrolling) and the footer. */
+.lg { display: inline-flex; align-items: center; box-sizing: content-box; border-radius: var(--lg-r, 10px); line-height: 0; }
+.brand .lg img { height: var(--logo-h, 40px); width: auto; max-width: calc(var(--logo-h, 40px) * 4.5); object-fit: contain; }
+.lg-foot img { height: calc(var(--logo-h, 40px) * .85); width: auto; max-width: 180px; object-fit: contain; }
+.lg .lg-alt { display: none; }
+.lg-name { font-family: var(--font-head); font-weight: 700; }
+html.lg-sh-rounded { --lg-r: 10px; } html.lg-sh-circle { --lg-r: 999px; } html.lg-sh-square { --lg-r: 0; }
+body.hero-full .site-header:not(.solid) .lg-has-alt .lg-main, .footer .lg-has-alt .lg-main { display: none; }
+body.hero-full .site-header:not(.solid) .lg-has-alt .lg-alt, .footer .lg-has-alt .lg-alt { display: block; }
+html.lg-bg-auto body.hero-full .site-header:not(.solid) .lg:not(.lg-has-alt), html.lg-bg-auto .footer .lg:not(.lg-has-alt) { background: #fff; padding: var(--logo-pad, 6px) calc(var(--logo-pad, 6px) * 1.6); }
+html.lg-bg-white .lg { background: #fff; padding: var(--logo-pad, 6px) calc(var(--logo-pad, 6px) * 1.6); }
+html.lg-bg-dark .lg { background: #101114; padding: var(--logo-pad, 6px) calc(var(--logo-pad, 6px) * 1.6); }
+html.lg-bg-brand .lg { background: var(--accent); padding: var(--logo-pad, 6px) calc(var(--logo-pad, 6px) * 1.6); }
+html.lg-bg-glass .lg { background: rgba(255,255,255,.16); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.3); padding: var(--logo-pad, 6px) calc(var(--logo-pad, 6px) * 1.6); }
+html.lg-bg-glass .site-header.solid .lg { background: rgba(0,0,0,.04); border-color: rgba(0,0,0,.06); }
+html.lg-bg-none .lg { background: none; padding: 0; }
+html.lg-col-white .lg img { filter: brightness(0) invert(1); }
+html.lg-col-black .lg img { filter: brightness(0); }
+html.lg-bg-white.lg-col-white .lg img, html.lg-bg-glass.lg-col-white .site-header.solid .lg img { filter: brightness(0); }
+/* Auto: white logo in the dark places when it has no chip (or a dark / glass one) */
+html.lg-col-auto:is(.lg-bg-none, .lg-bg-dark, .lg-bg-glass) body.hero-full .site-header:not(.solid) .lg:not(.lg-has-alt) img,
+html.lg-col-auto:is(.lg-bg-none, .lg-bg-dark, .lg-bg-glass) .footer .lg:not(.lg-has-alt) img { filter: brightness(0) invert(1); }
+html.lg-col-auto.lg-bg-dark .lg:not(.lg-has-alt) img { filter: brightness(0) invert(1); }
 
 /* Mobile drawer */
 .drawer { position: fixed; inset: 0; z-index: 60; background: var(--bg); color: var(--ink); padding: 18px var(--gutter) calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; transform: translateY(-100%); transition: transform .5s cubic-bezier(.7,0,.2,1); }
@@ -281,7 +304,7 @@ body.hero-full .site-header:not(.solid) .brand img.on-dark-invert { filter: none
 @media (max-width: 680px) {
     :root { --header-h: 64px; }
     body { font-size: 16px; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
-    .brand img { height: 34px; }
+    .brand img, .brand .lg img { height: var(--logo-hm, 34px); max-width: calc(var(--logo-hm, 34px) * 4.5); }
     .hero h1 { font-size: calc(clamp(2.4rem, 11vw, 3.2rem) * var(--head-scale)); }
     .hero-split { padding-top: calc(var(--header-h) + 20px); }
     .hero-split .wrap { gap: 28px; }

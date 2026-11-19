@@ -26,7 +26,7 @@ const FIELDS = {
     heroHeadline: 'Titre (EN)', heroHeadline_fr: 'Titre (FR)', heroSubhead: 'Sous-titre (EN)', heroSubhead_fr: 'Sous-titre (FR)',
     heroCta: 'Bouton (EN)', heroCta_fr: 'Bouton (FR)', aboutText: 'À propos (EN)', aboutText_fr: 'À propos (FR)',
     services: 'Services', reviews: 'Avis', gallery: 'Galerie', copy: 'Titres des sections',
-    email: 'Courriel', phone: 'Téléphone', address: 'Adresse', designs: 'Designs du prospect', widget: 'Widget de discussion'
+    email: 'Courriel', phone: 'Téléphone', address: 'Adresse', designs: 'Designs du prospect', widget: 'Widget de discussion', logo: 'Logo (affichage)'
 };
 const TEXT_MAX = { clinicName: 120, industry: 60, heroHeadline: 140, heroHeadline_fr: 140, heroSubhead: 400, heroSubhead_fr: 400, heroCta: 40, heroCta_fr: 40, aboutText: 3000, aboutText_fr: 3000, email: 120, phone: 40, address: 200 };
 
@@ -53,6 +53,7 @@ changes: one entry per field you change; value = the NEW value of the whole fiel
 - copy → an object with only the section titles you change, among: ${copyKeys.map(k => `${k}, ${k}_fr`).join(', ')}, highlights, highlights_fr (arrays of 4 short selling points).
 - designs → the FULL new array of the designs the prospect can switch between on the demo site, in order (the first one is recommended): [{"hero":"<id>","params":{...}}]. Heroes and their settings are in HERO CATALOGUE (only those ids and keys; ranges within min–max; selects among their options; colours "#RRGGBB" or "" for the brand colour; image = one of ALLOWED IMAGES or "" for the hero photo; focus = {"x":0–100,"y":0–100}, the point of the photo kept visible when it is cropped on a phone: x 0 = left edge, 100 = right edge, y 0 = top, 100 = bottom; e.g. "keep the woman on the right visible" → {"x":80,"y":40}). Keep the designs and settings you don't touch. "Design 2" = the 2nd item. Bigger / smaller → change the matching range by a clear step (e.g. titleScale 100 → 130). An empty array = the two classic designs.${heroes ? '' : ' (No catalogue was sent: do not change designs.)'}
 - widget → the FULL chat / call widget settings of the site: {"style":"auto|pill|bubble|glass|tab|avatar","position":"right|left","color":"#RRGGBB or \"\" for the brand colour","avatar":"initial|logo|photo","photo":"one of ALLOWED IMAGES or \"\"","teaser":true|false,"teaserDelay":1–60,"panel":"auto|light|dark"} (auto = follows the design shown; glass = translucent; tab = discreet tab on the screen edge; avatar = agent photo or logo). Keep the values you don't change.
+- logo → the FULL logo display settings: {"bg":"auto|none|white|dark|glass|brand","color":"original|auto|white|black","shape":"rounded|circle|square","show":"logo|logo-name|name","h":20–96 (px, computer),"hm":18–72 (px, phone),"pad":0–24,"darkUrl":"one of ALLOWED IMAGES or \"\""} (bg = chip behind the logo; color auto = white on dark backgrounds; darkUrl = version for dark backgrounds). Keep the values you don't change.
 - Only list fields that really change. Never send a field unchanged.
 
 Rules:
@@ -66,7 +67,7 @@ Rules:
 
 /** The part of the demo the AI sees (no ERP data, no video, no internal fields). */
 function view(d) {
-    const keys = ['designs', 'widget', 'clinicName', 'industry', 'lang', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google'];
+    const keys = ['designs', 'widget', 'logo', 'clinicName', 'industry', 'lang', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google'];
     return Object.fromEntries(keys.filter(k => d[k] !== undefined && d[k] !== '' && d[k] !== null).map(k => [k, d[k]]));
 }
 
@@ -116,6 +117,18 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroe
                 }
                 return { hero: H.id, params };
             }).filter(Boolean).filter((x, i, a) => a.findIndex(y => y.hero === x.hero) === i);
+        }
+        case 'logo': {
+            if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+            const cur = current.logo || {};
+            const one = (k, list, d) => (list.includes(v[k]) ? v[k] : list.includes(cur[k]) ? cur[k] : d);
+            const num = (k, a, b, d) => Math.max(a, Math.min(b, Math.round(Number(v[k] ?? cur[k]) || d)));
+            return {
+                bg: one('bg', ['auto', 'none', 'white', 'dark', 'glass', 'brand'], 'auto'), color: one('color', ['original', 'auto', 'white', 'black'], 'original'),
+                shape: one('shape', ['rounded', 'circle', 'square'], 'rounded'), show: one('show', ['logo', 'logo-name', 'name'], 'logo'),
+                h: num('h', 20, 96, 40), hm: num('hm', 18, 72, 34), pad: num('pad', 0, 24, 6),
+                darkUrl: v.darkUrl === '' ? '' : img(v.darkUrl) || cur.darkUrl || ''
+            };
         }
         case 'widget': {
             if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;

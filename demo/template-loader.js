@@ -179,8 +179,30 @@ function dedupeImages(d) {
 // ---------- sections ----------
 const cta = (d) => pick(d, 'heroCta') || T.request;
 
+// Logo settings (ERP › Marque › Logo): background chip, colour, size (computer / phone), version for dark backgrounds,
+// name beside it. Applied with classes on <html> and CSS variables (site.css › "Logo").
+const LOGO_DEFAULTS = { bg: 'auto', shape: 'rounded', pad: 6, color: 'original', h: 40, hm: 34, darkUrl: '', show: 'logo' };
+let LOGO = { ...LOGO_DEFAULTS };
+function applyLogo(raw) {
+    LOGO = { ...LOGO_DEFAULTS, ...(raw.logo || {}) };
+    const html = document.documentElement;
+    [...html.classList].filter(c => /^lg-/.test(c)).forEach(c => html.classList.remove(c));
+    html.classList.add(`lg-bg-${LOGO.bg}`, `lg-col-${LOGO.color}`, `lg-sh-${LOGO.shape}`);
+    const n = (v, a, b, d) => Math.max(a, Math.min(b, Number(v) || d));
+    html.style.setProperty('--logo-h', `${n(LOGO.h, 20, 96, 40)}px`);
+    html.style.setProperty('--logo-hm', `${n(LOGO.hm, 18, 72, 34)}px`);
+    html.style.setProperty('--logo-pad', `${n(LOGO.pad, 0, 24, 6)}px`);
+}
+function logoHtml(d, name, extra = '') {
+    const ok = safeUrl(d.logoUrl) && LOGO.show !== 'name';
+    const fallback = esc(JSON.stringify(name));
+    if (!ok) return `<span>${esc(name)}</span>`;
+    const alt = safeUrl(LOGO.darkUrl);
+    return `<span class="lg ${alt ? 'lg-has-alt' : ''} ${extra}"><img class="lg-main" src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.closest('.lg').replaceWith(Object.assign(document.createElement('span'),{textContent:${fallback}}))">${alt ? `<img class="lg-alt" src="${esc(alt)}" alt="">` : ''}</span>${LOGO.show === 'logo-name' && !extra ? `<span class="lg-name">${esc(name)}</span>` : ''}`;
+}
+
 function header(d, name) {
-    const logo = safeUrl(d.logoUrl) ? `<img src="${esc(d.logoUrl)}" alt="${esc(name)}" class="${D.style === 'immersive' ? 'on-dark-invert' : ''}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{textContent:${esc(JSON.stringify(name))}}))">` : `<span>${esc(name)}</span>`;
+    const logo = logoHtml(d, name);
     const links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ['#contact', T.contact]].filter(Boolean);
     const lang = `<div class="lang" role="group" aria-label="Langue"><button data-lang="fr" class="${LANG === 'fr' ? 'on' : ''}">FR</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}">EN</button></div>`;
     return `
@@ -379,7 +401,7 @@ function footer(d, name) {
     const year = new Date().getFullYear();
     return `<footer class="footer"><div class="wrap">
         <div class="top">
-            ${safeUrl(d.logoUrl) ? `<span class="logo-chip"><img src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.parentNode.remove()"></span>` : `<div class="fname">${esc(name)}</div>`}
+            ${safeUrl(d.logoUrl) && LOGO.show !== 'name' ? logoHtml(d, name, 'lg-foot') : `<div class="fname">${esc(name)}</div>`}
             <nav aria-label="Footer">
                 ${d.services.length ? `<a href="#services">${esc(T.services)}</a>` : ''}
                 ${d._about ? `<a href="#about">${esc(T.about)}</a>` : ''}
@@ -506,7 +528,7 @@ function hideLoader() {
 function ensureShell() {
     if (document.getElementById('app')) return;
     document.querySelectorAll('link[rel=stylesheet][href*="/demo/style.css"]').forEach(l => l.remove());
-    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=6"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=7"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
     if (!document.querySelector('meta[name=description]')) document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
     if (!document.getElementById('demo-favicon')) document.head.insertAdjacentHTML('beforeend', '<link rel="icon" id="demo-favicon" href="/demo/assets/images/logo.png">');
     document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="loader-ring"></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
@@ -535,6 +557,7 @@ async function load() {
         const raw = { ...snap.data(), id: snap.id };
         // Preview of a selection not saved yet (ERP editor › "Voir sur le site"): ?designs=<JSON in base64url>
         // Widget settings not saved yet (ERP › Marque › Widget › "Voir sur le site"): ?widget=<JSON in base64url>
+        if (params.get('logo')) { try { raw.logo = JSON.parse(decodeURIComponent(escape(atob(params.get('logo').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('widget')) { try { raw.widget = JSON.parse(decodeURIComponent(escape(atob(params.get('widget').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('designs')) { try { raw.designs = JSON.parse(decodeURIComponent(escape(atob(params.get('designs').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
@@ -586,6 +609,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     d._gallery = d.gallery.length >= 3;
 
     applyBrand(D);
+    applyLogo(raw);
     document.title = `${name}${pick(d, 'heroHeadline') ? ` — ${pick(d, 'heroHeadline')}` : ''}`;
     document.querySelector('meta[name=description]').content = pick(d, 'heroSubhead');
     if (safeUrl(d.logoUrl)) document.getElementById('demo-favicon').href = d.logoUrl;

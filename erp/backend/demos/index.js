@@ -183,13 +183,18 @@ const COPY = {
     required: [...COPY_KEYS.flatMap(k => [k, k + '_fr']), 'highlights', 'highlights_fr'],
     properties: { ...Object.fromEntries(COPY_KEYS.flatMap(k => [[k, S], [k + '_fr', S]])), highlights: { type: 'array', items: S }, highlights_fr: { type: 'array', items: S } }
 };
+// Hero designs of the catalogue (/demo/heroes/catalog.js) the AI may offer to the prospect
+const HERO_IDS = ['classic-immersive', 'classic-editorial', 'kinetic', 'liquid', 'dive', 'float', 'spotlight', 'bento', 'marquee', 'carousel'];
 const SCHEMA = {
     type: 'object', additionalProperties: false,
-    required: ['clinicName', 'industry', 'lang', 'websiteUrl', 'designs', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    required: ['clinicName', 'industry', 'lang', 'websiteUrl', 'designs', 'heroes', 'widget', 'logoOnDark', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
     properties: {
         clinicName: S, industry: S, websiteUrl: S,
         lang: { type: 'string', enum: ['en', 'fr'] },
         designs: { type: 'array', items: DESIGN },
+        heroes: { type: 'array', items: { type: 'string', enum: HERO_IDS } },
+        widget: { type: 'object', additionalProperties: false, required: ['style', 'avatar'], properties: { style: { type: 'string', enum: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'] }, avatar: { type: 'string', enum: ['initial', 'logo'] } } },
+        logoOnDark: { type: 'string', enum: ['chip', 'white', 'original'] },
         copy: COPY,
         email: S, phone: S, address: S, logoUrl: S,
         heroHeadline: S, heroHeadline_fr: S, heroSubhead: S, heroSubhead_fr: S, heroCta: S, heroCta_fr: S,
@@ -222,6 +227,19 @@ Rules:
   bgColor = "#FFFFFF". Design 1 stays faithful to the brand; design 2 is a bolder or more refined variation using the SAME brand hues (another shade, or the other brand color leading) — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand.
   headingFont (modern pairings only): "geist" (clean tech/medical/modern), "intertight" (neutral, professional, all-purpose), "manrope" (friendly, rounded, services), "instrument" (elegant editorial serif: beauty, wellness, restaurants, boutiques, real estate), "newsreader" (classic serif: law, finance, heritage), "bricolage" (bold, characterful: food, trades, events, youth), "outfit" (soft geometric: kids, fitness, cleaning), "spacegrotesk" (technical: IT, engineering, auto). The two designs use DIFFERENT fonts. Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
   why / why_fr: one short sentence for the business owner explaining the design choice.
+- heroes: 3 or 4 hero designs (DIFFERENT ids) the prospect will switch between on the demo, the one you recommend FIRST; mix bold and calm. The first one should be a striking catalogue hero (not a classic one) whenever the photos allow it: the demo must impress; include at most one classic design, as a calm option. Catalogue:
+  "kinetic" giant letter-by-letter headline with the hero photo inside the letters (bold brands, gyms, trades, events; needs a strong hero photo and a short headline),
+  "liquid" the hero photo ripples like water under the finger (any business with a beautiful hero photo: spas, restaurants, real estate, outdoor),
+  "dive" scroll story: the photo opens to full screen then the services rise over it (visual businesses with a strong photo: renovation, landscaping, auto, venues),
+  "float" the business's photos float in 3D around the headline (needs 4+ good photos: interiors, food, events, studios),
+  "spotlight" dark screen, a light reveals the photo (dramatic, premium: bars, salons, photographers, luxury),
+  "bento" grid of living tiles: headline, photo, rating, city, services, 24/7 assistant (local services, clinics, professionals, trades; great with a Google rating),
+  "marquee" magazine look: giant sliding words, photo in an arch, round badge (boutiques, beauty, design, wellness, cafés),
+  "carousel" services turning on a 3D cylinder (businesses with 4+ services that each have a photo),
+  "classic-immersive" full-screen photo with the text on it, "classic-editorial" text beside a framed photo (safe, professional).
+  Avoid heroes whose needs are not met (few photos → no float / carousel; no good hero photo → bento, marquee, classic-editorial).
+- widget: the chat / call button of the site. style "auto" (follows the design; good default), "glass" (premium, photo-heavy brands), "pill" (friendly local services), "bubble" (minimal), "avatar" (personal brands: coaches, agents, therapists), "tab" (very discreet: law, finance). avatar: "logo" when the logo is a clean symbol or monogram that reads small, else "initial".
+- logoOnDark: how the logo shows over a dark photo: "chip" when it has its own solid background (JPG/JPEG logos, logos in a box) or many colours (it sits on a white chip), "white" when it is a single-colour mark on a transparent background (PNG/SVG) that reads well all white, "original" when it is already light-coloured or made for dark backgrounds.
 - copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
 - lang: the language the demo opens in. "fr" ONLY when the business is clearly francophone (its website or listings are in French, or it is located in Quebec or a francophone community); otherwise "en" (English is the default).
 - industry: one or two words in French (ex. "clinique dentaire", "paysagement").
@@ -285,6 +303,10 @@ function clean(d, site, { photos = [], google = null } = {}) {
         services: (d.services || []).slice(0, 8).map(s => ({ title: t(s.title, 100), title_fr: t(s.title_fr, 100), price: t(s.price, 40), description: t(s.description, 800), description_fr: t(s.description_fr, 800), image: img(s.image) })).filter(s => s.title),
         reviews: (d.reviews || []).slice(0, 6).map(r => googleFix({ quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) }, google)).filter(r => r.quote && r.author),
         google: google && google.count ? { rating: Math.round(google.rating * 10) / 10, count: google.count, url: google.url || '' } : null,
+        // The hero designs offered to the prospect, the chat widget and the logo display (all editable in the ERP)
+        designs: [...new Set((d.heroes || []).filter(h => HERO_IDS.includes(h)))].slice(0, 4).map(hero => ({ hero, params: {} })),
+        widget: { style: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'].includes(d.widget?.style) ? d.widget.style : 'auto', position: 'right', color: '', avatar: d.widget?.avatar === 'logo' && img(d.logoUrl) ? 'logo' : 'initial', photo: '', teaser: true, teaserDelay: 5, panel: 'auto' },
+        logo: { ...{ chip: { bg: 'auto', color: 'original' }, white: { bg: 'none', color: 'auto' }, original: { bg: 'none', color: 'original' } }[d.logoOnDark] || { bg: 'auto', color: 'original' }, shape: 'rounded', pad: 6, h: 40, hm: 34, darkUrl: '', show: 'logo' },
         gallery: [...new Set((d.gallery || []).map(img).filter(Boolean))].slice(0, 8),
         notes: t(d.notes, 600)
     };
@@ -426,6 +448,18 @@ function mountDemos(app, { verifyToken }) {
         try { res.set('Cache-Control', 'public, max-age=300').type('text/vtt').send(await require('./video-job').captions(req.params.id)); }
         catch (e) { res.status(e.status || 400).type('text/plain').send(''); }
     });
+    // An image fetched for the ERP (logo cut-out in the browser: other sites' images can't be read by the page)
+    router.get('/fetch-image', verifyToken, staff, async (req, res) => {
+        try {
+            const url = String(req.query.url || '');
+            if (!/^https:\/\/[^\s]+$/i.test(url)) throw Object.assign(new Error('URL invalide.'), { status: 400 });
+            const r = await require('axios').get(url, { responseType: 'arraybuffer', timeout: 15000, maxContentLength: 8e6, headers: { 'User-Agent': 'Mozilla/5.0 (Quasar ERP)' } });
+            const type = String(r.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+            if (!/^image\/(png|jpeg|webp|gif|avif|svg\+xml)$/.test(type)) throw Object.assign(new Error('Ce n’est pas une image.'), { status: 400 });
+            res.set('Cache-Control', 'private, max-age=300').type(type).send(Buffer.from(r.data));
+        } catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
     // The demo as the client's own website (ZIP for a new Firebase project) — see export.js
     router.post('/:id/export', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./export').exportSite(req.params.id, req.user, req.body || {})) }); }

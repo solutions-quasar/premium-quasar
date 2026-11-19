@@ -5,7 +5,8 @@ import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.c
 import { t } from '../services/translationService.js';
 import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=8';
 import { designsSection, mountDesigns } from './demo_designs.js?v=5';
-import { widgetBlock, mountWidget } from './demo_widget.js?v=1';
+import { widgetBlock, mountWidget } from './demo_widget.js?v=2';
+import { logoBlock, mountLogo } from './demo_logo.js?v=1';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -1101,7 +1102,7 @@ window.openDemoModal = (existingDemo = null) => {
     if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs', 'widget'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs', 'widget', 'logo'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
@@ -1195,6 +1196,7 @@ window.openDemoModal = (existingDemo = null) => {
                             ${dmInput('demo-radius-card', L('Cartes', 'Cards'), d.cardRadius ?? 0, { type: 'number' })}
                             ${dmInput('demo-radius-img', 'Images', d.imgRadius ?? 0, { type: 'number' })}
                         </div>
+                        ${logoBlock()}
                         ${widgetBlock()}
                     </section>
 
@@ -1375,6 +1377,27 @@ window.openDemoModal = (existingDemo = null) => {
             currentDemo.designs = list;
             return true;
         }
+    });
+    // Logo on the site (Marque): chip, colour, sizes, dark version, cut-out; saved on the demo right away
+    const saveField = (k) => async (v) => {
+        const id = currentDemo.id;
+        if (!id) return false;
+        await updateDoc(doc(db, 'demos', id), { [k]: v, updatedAt: new Date().toISOString() });
+        const it = demosList.find(x => x.id === id);
+        if (it) it[k] = v;
+        currentDemo[k] = v;
+        return true;
+    };
+    mountLogo($id('dl-root'), {
+        state: { get: () => demoExtras.logo || {}, set: (g) => { demoExtras.logo = g; } },
+        demo: () => readDemoForm(),
+        persist: saveField('logo'),
+        setLogoUrl: (url) => { const i = $id('demo-logo'); if (i) { i.value = url; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } },
+        upload: (blob, name) => new Promise((ok, ko) => {
+            const task = uploadBytesResumable(ref(storage, `demos/images/${Date.now()}_${String(name).replace(/[^a-zA-Z0-9.-]/g, '')}`), blob);
+            task.on('state_changed', null, ko, async () => ok(await getDownloadURL(task.snapshot.ref)));
+        }),
+        getToken: token, apiBase: API_BASE
     });
     // Chat widget of the site (Marque): saved on the demo right away, like the designs
     mountWidget($id('dw-root'), {
