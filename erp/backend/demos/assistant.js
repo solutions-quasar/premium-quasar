@@ -31,9 +31,10 @@ const FIELDS = {
 const TEXT_MAX = { clinicName: 120, industry: 60, heroHeadline: 140, heroHeadline_fr: 140, heroSubhead: 400, heroSubhead_fr: 400, heroCta: 40, heroCta_fr: 40, aboutText: 3000, aboutText_fr: 3000, email: 120, phone: 40, address: 200 };
 
 const SCHEMA = {
-    type: 'object', additionalProperties: false, required: ['reply', 'changes'],
+    type: 'object', additionalProperties: false, required: ['reply', 'changes', 'images'],
     properties: {
         reply: { type: 'string' },
+        images: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['slot', 'brief', 'people'], properties: { slot: { type: 'string' }, brief: { type: 'string' }, people: { type: 'boolean' } } } },
         changes: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['field', 'value'], properties: { field: { type: 'string', enum: Object.keys(FIELDS) }, value: { type: 'string' } } } }
     }
 };
@@ -56,7 +57,8 @@ changes: one entry per field you change; value = the NEW value of the whole fiel
 Rules:
 - Facts: use the business's real facts only (from the current demo, the team's message, the attached images, GOOGLE data, or web search when available). Never invent prices, phone numbers, addresses, years, certifications or results; ask instead.
 - Reviews: ONLY real reviews (from GOOGLE REVIEWS, the team's message or an attached screenshot of real reviews), author's name as shown; copy the text exactly in its own language field and translate faithfully in the other; role "Google review" / "Avis Google" for Google reviews; never write or embellish a review. Prefer 4–5 star reviews with meaningful text.
-- Images: use ONLY URLs from ALLOWED IMAGES (images already in the demo, photos just uploaded by the team, URLs the team pasted). Never make up an image URL. To create new AI photos, tell the team to use the "Images IA" button.
+- Images: use ONLY URLs from ALLOWED IMAGES (images already in the demo, photos just uploaded by the team, URLs the team pasted). Never make up an image URL.
+- New AI images: when the team asks you to create / generate / make a new photo (hero, about, a service, gallery), put it in "images" (at most 2 per message): slot = "hero", "about", "gallery" or "service:<index from 0>"; brief = a precise visual description in English of what the photo shows (subject, setting, action, mood, light, framing), following what the team asked and the business's real activity; people = true only when the image should show people (then: natural, healthy, diverse models in an authentic moment, never presented as the real staff or customers). The image is created and placed in that slot automatically: do NOT also send the image field in "changes". In "reply", say which image you are creating. If the team only wants to reuse an existing photo, use "changes" instead.
 - Attached images: "BRAND" = the business's own material (logo, current site, Facebook, flyer, menu…): read real facts and brand colors from it. "INSPIRATION" = a site they like: take only the look (theme, font feel, radii, mood), never its content. "PHOTO" = a real photo of the business, uploaded: its URL is in ALLOWED IMAGES; place it where it fits (hero, about, a service, gallery) when asked or when it clearly improves the demo.
 - Style of the copy: premium, persuasive, short sentences, no hype words, no exclamation marks. Headline ≤ 9 words.
 - Keep everything else as it is.`;
@@ -194,10 +196,36 @@ async function demoAssistant({ demo, messages, message, images, heroCatalog } = 
         patch[c.field] = v;
         changes.push({ field: c.field, label: FIELDS[c.field] });
     }
+    // Images asked in the chat: created now (in parallel, 2 at most) and placed in their slot
+    const asked = (o.images || []).filter(x => /^(hero|about|gallery|service:\d{1,2})$/.test(String(x?.slot || '')) && str(x.brief, 1200)).slice(0, 2);
+    const made = [], failed = [];
+    if (asked.length) {
+        const { imageFromBrief } = require('./images');
+        const results = await Promise.all(asked.map(x => imageFromBrief(d, { slot: x.slot, brief: x.brief, people: !!x.people, key: d.id || 'drafts' }).catch(e => ({ slot: x.slot, error: e.message }))));
+        const LABEL = { hero: 'Image d\'accueil', about: 'Image À propos', gallery: 'Galerie' };
+        for (const r of results) {
+            if (!r.url) { failed.push(`${LABEL[r.slot] || r.slot} (${r.error})`); continue; }
+            patch.aiImages = { ...(patch.aiImages || d.aiImages || {}), [r.slot]: r.url };
+            if (r.slot === 'hero') { patch.heroImage = r.url; changes.push({ field: 'heroImage', label: FIELDS.heroImage }); }
+            else if (r.slot === 'about') { patch.aboutImage = r.url; changes.push({ field: 'aboutImage', label: FIELDS.aboutImage }); }
+            else if (r.slot === 'gallery') { patch.gallery = [...(patch.gallery || d.gallery || []), r.url].slice(-12); changes.push({ field: 'gallery', label: FIELDS.gallery }); }
+            else {
+                const i = Number(r.slot.split(':')[1]);
+                const services = [...(patch.services || d.services || [])];
+                if (!services[i]) { failed.push(`service ${i + 1} (introuvable)`); continue; }
+                services[i] = { ...services[i], image: r.url };
+                patch.services = services;
+                changes.push({ field: 'services', label: FIELDS.services });
+            }
+            made.push(LABEL[r.slot] || `Service ${Number(r.slot.split(':')[1]) + 1}`);
+        }
+    }
     if (patch.theme) patch.style = patch.theme === 'full' ? 'immersive' : 'editorial';
     if (google && google.count) patch.google = { rating: Math.round(google.rating * 10) / 10, count: google.count, url: google.url || '' };
     let reply = str(o.reply, 2000) || (changes.length ? 'C\'est fait.' : 'Je n\'ai rien changé.');
     if (refused.length) reply += `\n(Modification ignorée, valeur non valide : ${[...new Set(refused)].join(', ')}.)`;
+    if (made.length) reply += `\n(Image créée : ${made.join(', ')}. Vérifiez puis enregistrez.)`;
+    if (failed.length) reply += `\n(Image non créée : ${failed.join(', ')}.)`;
     return { reply, changes, patch };
 }
 

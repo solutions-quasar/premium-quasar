@@ -168,7 +168,7 @@ export function openDemoAssistant(ctx) {
         }).join('') : `<div class="da-empty">${L('Dites-moi quoi changer sur cette démo, en mots simples. Vous pouvez <b>coller des captures d\'écran</b> (ancien site, Facebook, dépliant, un site qui vous inspire) ou des <b>photos de l\'entreprise</b>.', 'Tell me what to change on this demo, in plain words. You can <b>paste screenshots</b> (current site, Facebook, flyer, a site you like) or <b>photos of the business</b>.')}
             <div class="da-sugg">${SUGGESTIONS().map(s => `<button type="button">${esc(s)}</button>`).join('')}</div>
             <div class="da-pick" role="button" tabindex="0"><span class="material-icons">add_photo_alternate</span><span>${L('<b>Glissez des images ici</b>, collez une capture (Ctrl+V) ou cliquez pour choisir des fichiers', '<b>Drop images here</b>, paste a screenshot (Ctrl+V) or click to pick files')}</span></div></div>`;
-        if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
+        if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${chat.imaging ? L('Création de l\'image… (30 à 60 s)', 'Creating the image… (30 to 60 s)') : L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
         body.scrollTop = body.scrollHeight;
         send.disabled = chat.busy;
     };
@@ -196,12 +196,15 @@ export function openDemoAssistant(ctx) {
         const history = chat.messages.filter(m => m.role !== 'error').map(m => ({ role: m.role, text: m.text }));
         chat.messages.push({ role: 'user', text: text || L('(images)', '(images)'), images: refs.map(r => r.data) });
         input.value = ''; chat.draft = ''; grow(); renderRefs();
+        // Asking for a new picture: say it takes longer
+        chat.imaging = /(g[ée]n[èe]re|cr[ée]e|fais|make|create|generate|new)\b.{0,40}\b(image|photo|picture|visuel)/i.test(text || '');
         chat.busy = true; render();
         const before = ctx.getDemo();
         // The hero designs it may offer and their settings (the AI changes "designs" with them)
         const heroCatalog = await import('./demo_designs.js?v=2').then(m => m.catalog()).then(C => C.HEROES.map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
         try {
-            const res = await fetch(`${ctx.apiBase}/api/demos/assistant`, {
+            // Straight to the function (120 s): creating an image takes 20–60 s, past the site's 60 s proxy
+            const res = await fetch(`${location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : ctx.apiBase}/api/demos/assistant`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await ctx.getToken()}` },
                 body: JSON.stringify({ demo: before, messages: history, message: text, heroCatalog, images: refs.map(r => ({ data: r.data, kind: r.kind })) })
             });

@@ -105,3 +105,25 @@ async function generateImage(demoId, { slot } = {}) {
 }
 
 module.exports = { generateImage, generate, storeAt, _promptFor: promptFor };
+
+/**
+ * An image asked in the demo assistant's chat ("a hero showing fit, healthy people training"): the assistant writes
+ * the visual brief; same photographic style as the "Images IA" button. People may appear when the team asks for
+ * them: generic models, never presented as the business's staff or customers. Not written on the demo (the editor
+ * gets the URL and the team saves).
+ */
+async function imageFromBrief(d, { slot, brief, people = false, key = 'drafts' } = {}) {
+    if (!process.env.OPENAI_API_KEY) throw err('OPENAI_API_KEY manquant sur le serveur.', 500);
+    slot = String(slot || '');
+    if (!/^(hero|about|gallery|service:\d{1,2})$/.test(slot)) throw err('Emplacement invalide.');
+    const palette = [d.primaryColor, d.secondaryColor].filter(c => /^#[0-9a-f]{6}$/i.test(c || '')).join(' and ');
+    const prompt = `${t(brief, 1200)}
+Business: ${t(d.clinicName, 120)} (${t(d.industry, 60)}).
+
+Style: high-end editorial photography for a modern website in 2026, photorealistic, natural soft light, shallow depth of field, clean composition with negative space${slot === 'hero' ? ' (room on one side for a headline)' : ''}, subtle color grading${palette ? ` that harmonizes with the brand colors ${palette}` : ''}. Wide landscape framing.
+Strict rules: no text, letters, signs, logos or watermarks; no brand names; no before/after or medical result; ${people ? 'people may appear: diverse, natural-looking models in an authentic, aspirational moment (not posed stock smiles), never shown as identifiable real staff or customers of this business' : 'no visible faces or identifiable people (if a person is needed, only hands or a figure from behind, out of focus)'}.`;
+    const url = await store(String(key).replace(/[^\w-]/g, '') || 'drafts', slot, await generate(prompt, qualityFor(slot)));
+    return { slot, url };
+}
+
+module.exports.imageFromBrief = imageFromBrief;
