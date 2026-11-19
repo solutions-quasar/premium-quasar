@@ -608,12 +608,15 @@ function openGenerateDialog() {
         let i = 0; status.textContent = steps[0];
         const timer = setInterval(() => { i = Math.min(i + 1, steps.length - 1); status.textContent = steps[i]; }, 9000);
         try {
-            const res = await fetch(`${API_BASE}/api/demos/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
+            // Straight to the function (120 s), not through the site's 60 s proxy: a site that blocks robots means web search, which takes longer
+            const res = await fetch(`${location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE}/api/demos/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || (res.status === 504 ? L('Délai dépassé, réessayez.', 'Timed out, try again.') : `HTTP ${res.status}`));
             close();
             const { notes, ...demo } = data.demo;
-            window.openDemoModal({ ...demo, _notes: notes, _generated: true });
+            // A site that blocked our reading: say so, the content comes from the web and Google instead
+            const blocked = data.source?.blocked ? L(`Le site n’a pas pu être lu (${data.source.blocked}) : contenu trouvé sur le Web et la fiche Google, à vérifier.`, `The website could not be read (${data.source.blocked}): content found on the web and the Google listing, to check.`) : '';
+            window.openDemoModal({ ...demo, _notes: [blocked, notes].filter(Boolean).join(String.fromCharCode(10)), _generated: true });
             window.showToast?.(L('Démo générée : relisez puis enregistrez.', 'Demo generated: review, then save.'), 'success');
         } catch (err) {
             status.style.color = '#ef4444';

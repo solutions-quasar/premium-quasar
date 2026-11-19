@@ -331,10 +331,8 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
         Promise.all(refs.map((x, i) => x.kind === 'photo' ? storeAt(`demos/uploads/${batch}/${i + 1}.${x.ext}`, x.buf, x.mime).catch(e => { console.warn('[Demos] Photo upload:', e.message); return ''; }) : ''))
     ]);
     let site = crawled.s || null;
-    if (crawled.e) {
-        if (!name && !refs.length) throw new Error(`Lecture du site impossible : ${crawled.e.message}`);
-        console.warn('[Demos] Crawl failed, using web search:', crawled.e.message);
-    }
+    // A site that blocks robots (403, Cloudflare…) or is down: the AI finds the business on the web instead
+    if (crawled.e) console.warn('[Demos] Crawl failed, using web search:', crawled.e.message);
     refs.forEach((x, i) => { x.url = photoUrls[i] || ''; });
     const photos = refs.filter(x => x.kind === 'photo' && x.url);
 
@@ -343,6 +341,7 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
     const gReviews = (google?.reviews || []).map(v => ({ author: v.author, rating: v.rating, language: v.lang, when: v.when, text: v.text }));
     const brief = [
         name && `Business name: ${name}`, city && `City: ${city}`, notes && `Notes from the Quasar team: ${notes}`,
+        crawled.e && url && `WEBSITE ${url} COULD NOT BE READ (${crawled.e.message}: it blocks automated visits or is down). Search the web for this exact address and the business behind it (the domain or the path often names the person or company), then its other public pages (brokerage profile, Google Business, Facebook, Instagram, LinkedIn, directories). Use only facts found there.`,
         site && `Website content (read just now; image list = "images", "logos", "icons", "ogImage"):\n${JSON.stringify({ ...site, images: site.images.map(i => `${i.src}${i.alt ? ` | ${i.alt}` : ''}`) }).slice(0, 60000)}`,
         google && `GOOGLE BUSINESS LISTING (real, from Google Maps): ${google.name || ''}${google.address ? `, address: ${google.address}` : ''}, rated ${google.rating}/5 from ${google.count} reviews.${gReviews.length ? `\nGOOGLE REVIEWS (real, exact text):\n${JSON.stringify(gReviews)}` : ''}`,
         photos.length && `Team photos (real photos of this business, allowed image URLs; they are attached below as PHOTO 1, 2…):\n${photos.map((x, i) => `PHOTO ${i + 1}: ${x.url}${x.note ? ` | ${x.note}` : ''}`).join('\n')}`,
@@ -358,7 +357,8 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
         content.push({ type: 'input_text', text: `${x.kind.toUpperCase()} ${n[x.kind]}${x.note ? ` (${x.note})` : ''}:` }, { type: 'input_image', image_url: x.data, detail: x.kind === 'brand' ? 'high' : 'low' });
     }
 
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 46000 : 43000, maxRetries: 0 });
+    // Called straight on the function (not through the 60 s Hosting proxy): web search may take up to ~100 s
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 100000 : 70000, maxRetries: 0 });
     const r = await respond(openai, {
         model: MODEL, instructions: INSTRUCTIONS, input: content.length > 1 ? [{ role: 'user', content }] : brief,
         reasoning: { effort: 'low' },
@@ -374,7 +374,7 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
     if (google?.address && !hasRegion(demo.address)) demo.address = String(google.address).replace(/,\s*(USA|United States|Canada)$/i, '').slice(0, 200);
     if (!demo.clinicName) demo.clinicName = name || site?.title || 'Démo';
     demo.slug = await uniqueSlug(demo.clinicName);
-    return { demo, source: { url: site?.url || null, pages: site?.pages.length || 0, images: site?.images.length || 0, webSearch: thin, refs: refs.length, google: google ? { rating: google.rating, count: google.count, reviews: google.reviews.length } : null } };
+    return { demo, source: { blocked: crawled.e ? crawled.e.message : null, url: site?.url || null, pages: site?.pages.length || 0, images: site?.images.length || 0, webSearch: thin, refs: refs.length, google: google ? { rating: google.rating, count: google.count, reviews: google.reviews.length } : null } };
 }
 
 // ---------- Router ----------
