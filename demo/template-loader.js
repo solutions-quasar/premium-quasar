@@ -7,6 +7,9 @@ import { mountQuasarCta } from '/demo/quasar-cta.js?v=2';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
+// Exported site (ERP › Exporter): the client's own website. Data from /site.json, one design, no demo tools
+// (no design switcher, no Quasar invitation, no demo AI agent, no visit tracking); the form opens an email.
+const EXPORT = window.QUASAR_SITE || null;
 // Language: ?lang=…, else the business's language (English unless clearly francophone)
 const URL_LANG = ['fr', 'en'].includes(params.get('lang')) ? params.get('lang') : null;
 let LANG = URL_LANG || 'en';
@@ -58,7 +61,8 @@ let T = TT[LANG];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pick = (d, key) => (LANG === 'fr' ? (d[`${key}_fr`] || d[key]) : (d[key] || d[`${key}_fr`])) || '';
 const icon = (n) => `<span class="material-icons-round" aria-hidden="true">${n}</span>`;
-const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+// Web images, or the exported site's own images (/assets/...)
+const safeUrl = (u) => (/^https?:\/\/|^\/assets\/[\w./-]+$/i.test(u || '') ? u : '');
 const img = (u, alt = '', attrs = '') => (safeUrl(u) ? `<img src="${esc(u)}" alt="${esc(alt)}" loading="lazy" ${attrs} onerror="this.remove()">` : '');
 const telOf = (p) => String(p || '').replace(/[^0-9+]/g, '');
 const paragraphs = (t) => String(t || '').split(/\n+/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
@@ -457,6 +461,15 @@ function setupForm(d) {
         const btn = form.querySelector('[type=submit]');
         btn.disabled = true; btn.textContent = T.sending;
         const f = Object.fromEntries(new FormData(form));
+        // The client's own site: the request goes to the business by email (their mail app opens, filled in)
+        if (EXPORT) {
+            const to = EXPORT.email || d.email || '';
+            const subject = `${T.contact} — ${f.firstName} ${f.lastName}`.trim();
+            const body = [`${f.firstName} ${f.lastName}`, f.email, f.phone, f.service, '', f.message || ''].filter(x => x !== undefined).join(String.fromCharCode(10));
+            if (to) location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+            document.getElementById('form-card').innerHTML = `<div class="success"><div class="ok">${icon('check')}</div><h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p></div>`;
+            return;
+        }
         const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang: LANG, status: 'NEW', createdAt: serverTimestamp() };
         try {
             const added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
@@ -501,6 +514,14 @@ function ensureShell() {
 
 async function load() {
     ensureShell();
+    if (EXPORT) {
+        try {
+            const raw = await (await fetch(EXPORT.data || '/site.json', { cache: 'no-cache' })).json();
+            if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
+            TT.fr.credit = 'Site Web conçu par Solutions Quasar'; TT.en.credit = 'Website by Solutions Quasar';
+            return render(raw, 0);
+        } catch (e) { console.error('Site load failed:', e); return notFound(); }
+    }
     let id = params.get('id');
     const slug = (location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
     try {
@@ -568,16 +589,16 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     if (safeUrl(d.logoUrl)) document.getElementById('demo-favicon').href = d.logoUrl;
 
     // Quasar call-to-action for the prospect (switcher button + invitation), mounted once
-    if (!CTA) CTA = mountQuasarCta({ demo: raw, getLang: () => LANG, page: 'site' });
+    if (!CTA && !EXPORT) CTA = mountQuasarCta({ demo: raw, getLang: () => LANG, page: 'site' });
     document.getElementById('app').innerHTML =
-        header(d, name) + '<main>' + hero(d, name) + proof(d) + services(d) + about(d, name, !!proof(d)) + gallery(d) + reviews(d) + contact(d) + '</main>' + footer(d, name) + switcher(designs, di, d);
-    if (!AGENT) {
+        header(d, name) + '<main>' + hero(d, name) + proof(d) + services(d) + about(d, name, !!proof(d)) + gallery(d) + reviews(d) + contact(d) + '</main>' + footer(d, name) + (EXPORT ? '' : switcher(designs, di, d));
+    if (!AGENT && !EXPORT) {
         VOICE = mountVoice({ demo: raw, lang: LANG, fab: false, audience: 'customer' });
         AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, audience: 'customer', onCall: () => VOICE.open() });
     }
-    document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA.open(); VISIT?.beacon('cta'); }));
+    document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA?.open(); VISIT?.beacon('cta'); }));
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
-    if (!VISIT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
+    if (!VISIT && !EXPORT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     wire(d);
     if (D.module) mountHero(raw, D); else hideLoader();
 }

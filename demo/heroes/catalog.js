@@ -109,7 +109,7 @@ export function settings(id, given = {}, { images = [] } = {}) {
         else if (p.type === 'select') out[p.key] = p.options.some(o => o[0] === v) ? v : p.def;
         else if (p.type === 'bool') out[p.key] = typeof v === 'boolean' ? v : p.def;
         else if (p.type === 'color') out[p.key] = /^#[0-9a-f]{6}$/i.test(v || '') ? v : '';
-        else if (p.type === 'image') out[p.key] = typeof v === 'string' && /^https:\/\//.test(v) && (!images.length || images.includes(v)) ? v : '';
+        else if (p.type === 'image') out[p.key] = typeof v === 'string' && /^https:\/\/|^\/assets\//.test(v) && (!images.length || images.includes(v)) ? v : '';
     }
     return out;
 }

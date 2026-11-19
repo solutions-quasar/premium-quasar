@@ -426,6 +426,12 @@ function mountDemos(app, { verifyToken }) {
         try { res.set('Cache-Control', 'public, max-age=300').type('text/vtt').send(await require('./video-job').captions(req.params.id)); }
         catch (e) { res.status(e.status || 400).type('text/plain').send(''); }
     });
+    // The demo as the client's own website (ZIP for a new Firebase project) — see export.js
+    router.post('/:id/export', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./export').exportSite(req.params.id, req.user, req.body || {})) }); }
+        catch (e) { console.error('[Demo export]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
     // Sending the video to the prospect, and what they do with it — see tracking.js
     router.get('/history', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./tracking').history({ demoId: req.query.demo || '', limit: req.query.limit })) }); }

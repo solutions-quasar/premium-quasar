@@ -120,7 +120,7 @@ export function onDark(h) {
 export function heroData(d, lang = d.lang === 'fr' ? 'fr' : 'en') {
     const fr = lang === 'fr';
     const pick = (o, k) => (fr ? (o?.[`${k}_fr`] || o?.[k]) : (o?.[k] || o?.[`${k}_fr`])) || '';
-    const ok = (u) => /^https:\/\//.test(u || '');
+    const ok = (u) => /^https:\/\/|^\/assets\//.test(u || '');
     const services = (d.services || []).filter(s => s && (s.title || s.title_fr)).map(s => ({ title: pick(s, 'title'), desc: pick(s, 'description'), image: ok(s.image) ? s.image : '' }));
     const images = [...new Set([d.heroImage, d.aboutImage, ...(d.gallery || []), ...services.map(s => s.image)].filter(ok))];
     const g = d.google || (d.presence?.google ? { rating: d.presence.google.rating, count: d.presence.google.reviews } : null);

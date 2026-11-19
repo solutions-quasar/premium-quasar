@@ -363,6 +363,56 @@ window.openDemoHistory = async (demoId = '') => {
     load();
 };
 
+// The demo as the client's own website: a ZIP ready for a new Firebase project (erp/backend/demos/export.js)
+window.openExportSite = async (id) => {
+    const demo = demosList.find(d => d.id === id);
+    if (!demo) return;
+    const { body, close } = overlay('rocket_launch', `${L('Exporter le site', 'Export the site')} · ${escA(demo.clinicName || '')}`, 600);
+    let names = [];
+    try {
+        const C = await import('./demo_designs.js?v=1').then(m => m.catalog());
+        const ed = demo.style === 'editorial' || demo.theme === 'split';
+        names = (Array.isArray(demo.designs) && demo.designs.length ? demo.designs.map(x => x.hero) : [`classic-${ed ? 'editorial' : 'immersive'}`, `classic-${ed ? 'immersive' : 'editorial'}`])
+            .map(h => { const H = C.heroOf(h); return H ? L(H.fr, H.en) : h; });
+    } catch (_) { names = ['Design 1', 'Design 2']; }
+    const last = demo.lastExport;
+    body.innerHTML = `
+        <p style="margin-top:0;line-height:1.6;">${L('Le design que le client a choisi devient <b>son propre site</b> : un dossier prêt pour un nouveau projet Firebase (textes, services, avis, photos copiées, design et réglages). Sans la base de données des démos, sans sélecteur de designs ni assistant IA de démo.', 'The design the client picked becomes <b>their own website</b>: a folder ready for a new Firebase project (texts, services, reviews, copied photos, design and settings). Without the demo database, the design switcher or the demo AI assistant.')}</p>
+        <label style="display:block;font-size:.78rem;color:var(--text-muted);margin:12px 0 6px;">${L('Design choisi par le client', 'Design picked by the client')}</label>
+        <div style="display:flex;flex-direction:column;gap:6px;">${names.map((n, i) => `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--border,#2d3139);border-radius:10px;cursor:pointer;"><input type="radio" name="xd" value="${i}" ${i ? '' : 'checked'}> <b style="font-weight:600;">Design ${i + 1}</b> · ${escA(n)}${i === 0 ? ` <span class="text-muted" style="font-size:.78rem;">(${L('recommandé', 'recommended')})</span>` : ''}</label>`).join('')}</div>
+        <label style="display:block;font-size:.78rem;color:var(--text-muted);margin:14px 0 6px;">${L('Courriel qui reçoit les demandes du formulaire', 'Email receiving the form requests')}</label>
+        <input data-mail type="email" class="form-input" style="width:100%;margin:0;" value="${escA(demo.email || '')}" placeholder="info@client.com">
+        <div data-out style="margin-top:14px;"></div>
+        ${last?.url ? `<div class="text-muted" style="font-size:.8rem;margin-top:8px;">${L('Dernier export', 'Last export')} : ${new Date(last.at).toLocaleString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · <a href="${escA(last.url)}" style="color:var(--gold);">${L('télécharger', 'download')}</a></div>` : ''}
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+            <button class="btn btn-secondary btn-sm" data-cancel>${L('Fermer', 'Close')}</button>
+            <button class="btn btn-primary btn-sm" data-go style="display:inline-flex;align-items:center;gap:6px;"><span class="material-icons" style="font-size:16px;">rocket_launch</span>${L('Exporter', 'Export')}</button>
+        </div>`;
+    body.querySelector('[data-cancel]').onclick = close;
+    body.querySelector('[data-go]').onclick = async (e) => {
+        const b = e.currentTarget, out = body.querySelector('[data-out]');
+        const design = Number(body.querySelector('input[name=xd]:checked')?.value || 0);
+        b.disabled = true;
+        out.innerHTML = `<div class="text-muted" style="display:flex;align-items:center;gap:8px;"><span class="material-icons rotating" style="color:var(--gold)">autorenew</span>${L('Préparation du site (copie des photos)…', 'Building the site (copying the photos)…')}</div>`;
+        try {
+            const res = await fetch(`${API_BASE}/api/demos/${id}/export`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ design, email: body.querySelector('[data-mail]').value.trim() }) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
+            demo.lastExport = { at: new Date().toISOString(), url: data.url };
+            out.innerHTML = `<div style="border:1px solid rgba(62,207,142,.4);background:rgba(62,207,142,.07);border-radius:12px;padding:14px;">
+                <b style="color:#3ecf8e;">${L('Site prêt', 'Site ready')}</b> · ${data.files} ${L('fichiers', 'files')}, ${data.images} ${L('photos', 'photos')}, ${(data.size / 1e6).toFixed(1)} Mo
+                <div style="margin-top:10px;"><a class="btn btn-primary btn-sm" href="${escA(data.url)}" style="display:inline-flex;align-items:center;gap:6px;text-decoration:none;"><span class="material-icons" style="font-size:16px;">download</span>${escA(data.name)}</a></div>
+                <ol style="margin:12px 0 0;padding-left:18px;line-height:1.7;font-size:.86rem;">
+                    <li>${L('Créez le projet du client sur', 'Create the client project on')} <a href="https://console.firebase.google.com" target="_blank" rel="noopener" style="color:var(--gold);">console.firebase.google.com</a>, ${L('puis activez Hosting.', 'then turn on Hosting.')}</li>
+                    <li>${L('Décompressez le ZIP et remplacez <code>CHANGER-MOI</code> dans <code>.firebaserc</code> par l’identifiant du projet.', 'Unzip and replace <code>CHANGER-MOI</code> in <code>.firebaserc</code> with the project id.')}</li>
+                    <li><code>firebase deploy --only hosting</code> ${L('dans le dossier (détails dans LISEZMOI.md).', 'in the folder (details in LISEZMOI.md).')}</li>
+                </ol>
+                ${data.warnings?.length ? `<div style="color:#fbbf24;font-size:.8rem;margin-top:8px;">${data.warnings.map(escA).join('<br>')}</div>` : ''}</div>`;
+        } catch (x) { out.innerHTML = `<div style="color:#fca5a5;">${escA(x.message)}</div>`; }
+        b.disabled = false;
+    };
+};
+
 window.generateDemoImages = (id) => {
     const demo = demosList.find(d => d.id === id);
     if (!demo) return;
@@ -772,6 +822,7 @@ async function renderDemosGrid() {
                     ${dq ? `<button class="icon-btn" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}', true)" title="${L('Nouvelle soumission pour cette démo', 'New quote for this demo')}"><span class="material-icons">note_add</span></button>` : ''}
                     ${demo.erp?.contacts?.length ? `<button class="icon-btn" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('Régénérer l\'ERP avec l\'IA', 'Regenerate the ERP with AI')}"><span class="material-icons">auto_awesome</span></button>` : ''}
                     ${vDone ? `<button class="icon-btn" onclick="event.stopPropagation(); window.openSendVideo('${demo.id}')" title="${L('Envoyer la vidéo au prospect', 'Send the video to the prospect')}"><span class="material-icons">send</span></button>` : ''}
+                    <button class="icon-btn" onclick="event.stopPropagation(); window.openExportSite('${demo.id}')" title="${L('Exporter en site du client (nouveau projet Firebase)', 'Export as the client site (new Firebase project)')}"><span class="material-icons">rocket_launch</span></button>
                     <button class="icon-btn" onclick="event.stopPropagation(); generateDemoImages('${demo.id}')" title="${L('Images IA', 'AI images')}"><span class="material-icons">add_photo_alternate</span></button>
                     <button class="icon-btn" onclick="event.stopPropagation(); editDemoRecord('${demo.id}')" title="${t('demos_edit')}"><span class="material-icons">settings</span></button>
                     <button class="icon-btn text-danger" onclick="event.stopPropagation(); deleteDemoRecord('${demo.id}')" title="${t('btn_delete')}"><span class="material-icons">delete_outline</span></button>
