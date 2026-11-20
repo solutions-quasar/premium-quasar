@@ -40,7 +40,7 @@ import { initSales } from './modules/sales.js?v=16';
 import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
 import { initSms } from './modules/sms.js?v=97';
 import { initLeadHunter } from './modules/leadhunter.js?v=44';
-import { initColdCall } from './modules/coldcall.js?v=3';
+import { initColdCall } from './modules/coldcall.js?v=4';
 import { initFollowup } from './modules/followup.js';
 import { initAccount } from './modules/account.js?v=3';
 import { initTeam } from './modules/team.js?v=2';

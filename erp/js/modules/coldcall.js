@@ -287,15 +287,8 @@ async function loadApprovedLeads(categoryFilter) {
     });
 
     // 2. Filter by Assigned Agent
-    if (currentAgentId) {
-        // Strict filtering: User must be assigned
-        leads = leads.filter(l => l.assigned_agent_id === currentAgentId);
-    } else {
-        // If user is not in the team list, they shouldn't see any leads (or maybe all if admin?)
-        // Per request: "only be the assigned lead to the current sales person"
-        // So if no agent profile found -> empty list.
-        leads = [];
-    }
+    // Leads assigned to this salesperson + leads not assigned to anyone (leads assigned to someone else stay hidden)
+    leads = leads.filter(l => !l.assigned_agent_id || (currentAgentId && l.assigned_agent_id === currentAgentId));
 
     if (categoryFilter !== 'ALL') {
         leads = leads.filter(l => l.lead_quality_category === categoryFilter);
@@ -319,7 +312,7 @@ async function loadApprovedLeads(categoryFilter) {
     });
 
     if (leads.length === 0) {
-        list.innerHTML = `<div class="text-center text-muted p-3">No leads assigned to you.</div>`;
+        list.innerHTML = `<div class="text-center text-muted p-3">Aucun lead à appeler.</div>`;
         return;
     }
 
