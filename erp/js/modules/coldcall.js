@@ -2,7 +2,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm, erpAlert } from '../services/uiService.js';
-import { mountCallPanel } from './coldcall_live.js?v=1';
+import { mountCallPanel } from './coldcall_live.js?v=2';
 
 // --- STATE ---
 let currentScriptId = null;
@@ -332,10 +332,11 @@ async function loadApprovedLeads(categoryFilter) {
         `;
     }).join('');
 
-    // Auto-select first lead
-    if (leads.length > 0) {
-        selectColdCallLead(leads[0].id);
-    }
+    // A lead opened from its demo (Démos web → "Open in Cold calling"), else the first one
+    let wanted = null;
+    try { wanted = sessionStorage.getItem('ccOpenLead'); sessionStorage.removeItem('ccOpenLead'); } catch (_) { }
+    if (wanted) selectColdCallLead(wanted);
+    else if (leads.length > 0) selectColdCallLead(leads[0].id);
 }
 
 function setupFilterListeners() {

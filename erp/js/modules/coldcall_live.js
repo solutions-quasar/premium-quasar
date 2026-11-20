@@ -2,7 +2,7 @@
 // live transcript, qualification questions filled in by the AI, coaching, then summary + follow-up after the call.
 // Backend: erp/backend/coldcall/index.js (cc_calls/{id} + segments).
 import { db, auth } from '../firebase-config.js';
-import { collection, query, where, getDocs, doc, onSnapshot, orderBy, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, query, where, getDocs, getDoc, doc, onSnapshot, orderBy, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
 
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
@@ -82,6 +82,7 @@ export async function mountCallPanel(host, lead) {
     const phone = lead.dm_phone || lead.phone || '';
     const defLang = store.get('ccLang:' + lead.id) || (/\b(QC|Qu[ée]bec)\b/i.test(`${lead.address || ''} ${lead.province || ''} ${lead.state || ''}`) || lead.language === 'fr' ? 'fr' : 'en');
     host.innerHTML = `<div class="ccl">
+        <div data-demo style="margin-bottom:10px"></div>
         <div class="ccl-row" style="justify-content:space-between">
             <div class="ccl-row">
                 <button class="ccl-call" data-call ${phone ? '' : 'disabled'}><span class="material-icons" style="font-size:1.1rem">call</span> Appeler ${esc(phone || '(pas de numéro)')}</button>
@@ -233,6 +234,36 @@ export async function mountCallPanel(host, lead) {
             if (!state.callId && rows[0] && isLive(rows[0].status) && Date.now() - Date.parse(rows[0].createdAt) < 2 * 3600e3) watch(rows[0].id);
         } catch (e) { console.warn('call history', e); }
     };
+
+    // The prospect's web demo (linked in Démos web): visits, video, quote — or make one
+    const paintDemo = async () => {
+        const box = $('[data-demo]'); if (!box) return;
+        let d = null;
+        if (lead.demo_id) { try { const s = await getDoc(doc(db, 'demos', lead.demo_id)); if (s.exists()) d = { id: s.id, ...s.data() }; } catch (_) { } }
+        if (!d) {
+            box.innerHTML = `<div class="ccl-row" style="font-size:.82rem;color:var(--text-muted)"><span class="material-icons" style="font-size:1.05rem">web</span> ${'Pas encore de démo web pour ce prospect.'}
+                <button class="ccl-btn" data-mkdemo><span class="material-icons" style="font-size:.95rem;vertical-align:-3px">auto_awesome</span> Créer une démo</button></div>`;
+            box.querySelector('[data-mkdemo]').onclick = () => {
+                try { sessionStorage.setItem('demoGenPrefill', JSON.stringify({ leadId: lead.id, url: lead.website || '', name: lead.business_name || '', city: lead.city || '' })); } catch (_) { }
+                location.hash = '#demos';
+            };
+            return;
+        }
+        const tr = d.tracking || {};
+        const url = `https://solutionsquasar.ca/d/${encodeURIComponent(d.slug || d.id)}`;
+        const facts = [
+            tr.siteVisits ? `site visité ${tr.siteVisits}×` : 'site pas encore visité',
+            d.video?.status === 'done' ? `vidéo${tr.sends ? ` envoyée ${tr.sends}×` : ''}${tr.videoOpens ? `, vue ${tr.videoOpens}×` : ''}${tr.bestPct ? ` (${tr.bestPct} %)` : ''}` : '',
+            tr.cta ? `a cliqué « Réserver » ${tr.cta}×` : ''
+        ].filter(Boolean).join(' · ');
+        box.innerHTML = `<div class="ccl-row" style="font-size:.82rem;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:8px;padding:7px 10px">
+            <span class="material-icons" style="font-size:1.05rem;color:var(--gold)">web</span>
+            <span style="flex:1;min-width:0"><b>Démo web</b> · ${esc(facts)}</span>
+            <a class="ccl-btn" href="${esc(url)}" target="_blank" rel="noopener" style="text-decoration:none">Ouvrir la démo ↗</a>
+            <button class="ccl-btn" data-copydemo>Copier le lien</button></div>`;
+        box.querySelector('[data-copydemo]').onclick = async (e) => { await navigator.clipboard.writeText(url).catch(() => { }); e.target.textContent = 'Copié ✓'; };
+    };
+    paintDemo();
 
     try { state.questions = await loadQuestions(lead); } catch (e) { $('[data-qs]').innerHTML = `<div style="color:var(--danger);font-size:.8rem">${esc(e.message)}</div>`; }
     renderQs();
