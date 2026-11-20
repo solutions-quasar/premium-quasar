@@ -112,7 +112,9 @@ function installVirtualClock() {
     if (window.__qv) return;
     const base = performance.now(), dateBase = Date.now();
     let now = 0, nextId = 1e6, rid = 1, mutated = false, lastY = scrollY;
-    const timers = new Map(), rafs = new Map(), seen = new WeakMap();
+    const timers = new Map(), rafs = new Map(), seen = new WeakMap(), vids = new WeakMap();
+    // Real timer kept for waiting on video seeks (the page's own timers run on the virtual clock)
+    const realTimeout = window.setTimeout.bind(window);
     window.setTimeout = (fn, ms, ...a) => { const i = nextId++; timers.set(i, { fn, at: now + Math.max(0, +ms || 0), a }); return i; };
     window.setInterval = (fn, ms, ...a) => { const every = Math.max(4, +ms || 0); const i = nextId++; timers.set(i, { fn, at: now + every, every, a }); return i; };
     window.clearTimeout = window.clearInterval = (i) => { timers.delete(i); };
@@ -150,10 +152,27 @@ function installVirtualClock() {
                 an.pause(); an.currentTime = now - start;
                 if (an.playState !== 'finished') moving = true;
             }
+            // <video> of the page (hero background video…): paused and moved to the virtual time, so it plays at its
+            // real speed in the recording (the page is recorded slower than real time; a playing video ran too fast)
+            const seeks = [];
+            for (const v of document.querySelectorAll('video')) {
+                if (!vids.has(v)) { vids.set(v, now - (Number(v.currentTime) || 0) * 1000); v.autoplay = false; }
+                if (!v.paused) v.pause();
+                const d = v.duration;
+                if (!(d > 0) || !Number.isFinite(d)) continue;      // not loaded yet
+                let at = (now - vids.get(v)) / 1000;
+                at = v.loop ? at % d : Math.min(at, Math.max(0, d - 0.04));
+                if (Math.abs(v.currentTime - at) > 0.002) {
+                    moving = true;
+                    seeks.push(new Promise(res => { const ok = () => { v.removeEventListener('seeked', ok); res(); }; v.addEventListener('seeked', ok); realTimeout(ok, 400); }));
+                    v.currentTime = at;
+                }
+            }
             const scrolled = scrollY !== lastY; lastY = scrollY;
             const dirty = ran || cbs.length > 0 || moving || scrolled || mutated;
             mutated = false;
-            return dirty;
+            // Wait for the video frames to be there before the screenshot
+            return seeks.length ? Promise.all(seeks).then(() => dirty) : dirty;
         }
     };
 }
