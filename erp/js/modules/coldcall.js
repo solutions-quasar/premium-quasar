@@ -2,6 +2,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm, erpAlert } from '../services/uiService.js';
+import { mountCallPanel } from './coldcall_live.js?v=1';
 
 // --- STATE ---
 let currentScriptId = null;
@@ -559,6 +560,9 @@ window.selectColdCallLead = async (id) => {
 
                     </div>
 
+                    <!-- Call through the ERP: live transcript, qualification, summary -->
+                    <div id="cc-live-call"></div>
+
                     <!-- Script Section -->
                     <div class="card" style="background:#000; border:1px solid var(--gold-dim);">
                         <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding:10px;">
@@ -607,6 +611,8 @@ window.selectColdCallLead = async (id) => {
                 </div>
             </div>
         `;
+        const liveHost = document.getElementById('cc-live-call');
+        if (liveHost) mountCallPanel(liveHost, data).catch(e => console.error('Call panel', e));
     } catch (e) {
         console.error("Error loading cold call lead:", e);
         document.getElementById('cc-workspace').innerHTML = `<div class="text-center p-4 text-danger">Error loading data: ${e.message}</div>`;
