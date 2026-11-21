@@ -72,7 +72,7 @@
         // Absolute path: this page is served at /d/<slug>/video, where "../erp/…" would point to /d/erp/… (an HTML page)
         import { db } from '/erp/js/firebase-config.js';
         import { collection, query, where, limit, getDocs, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
-        import { startVisit, trackVideo, sendRef } from '/demo/track.js?v=1';
+        import { startVisit, trackVideo, sendRef } from '/demo/track.js?v=2';
         const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port === '8765' ? 'http://localhost:5000' : '';
         const qs = new URLSearchParams(location.search);
         const slug = (location.pathname.match(/^\/d\/([^/]+)\/video/) || [])[1] || '';

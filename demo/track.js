@@ -31,12 +31,17 @@ export function startVisit(demoId, kind, api = '') {
     const r = sendRef(demoId);
     const url = `${api}/api/demos/${encodeURIComponent(demoId)}/track`;
     const payload = (type, data) => JSON.stringify({ s, r, kind, type, ...data });
+    // Same browser id as the quote page (one device = one id across the demo, its video and the quote)
+    const vid = store('qVid') || store('qVid', Math.random().toString(36).slice(2, 12) + Date.now().toString(36)) || '';
+    let ref = '';
+    try { const h = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, '') : ''; ref = h && h !== location.hostname.replace(/^www\./, '') ? h : ''; } catch (_) { }
+    const first = { vid, ref, lang: (navigator.language || '').slice(0, 10), screen: `${screen.width}×${screen.height}` };
     const event = (type, data = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: payload(type, data), keepalive: true }).catch(() => { });
     const beacon = (type, data = {}) => {
         const body = payload(type, data);
         if (!(navigator.sendBeacon && navigator.sendBeacon(url, new Blob([body], { type: 'text/plain' })))) event(type, data);
     };
-    event('open');
+    event('open', first);
     return { event, beacon, active: true };
 }
 
@@ -66,15 +71,18 @@ export function trackVideo(visit, vid) {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 }
 
-/** Time spent on the demo site (visible tab only). */
+/** Time spent on the demo site (visible tab only) + how far down the page the visitor scrolled. */
 export function trackTime(visit) {
     if (!visit.active) return;
-    let seconds = 0, since = document.visibilityState === 'visible' ? Date.now() : 0;
+    let seconds = 0, since = document.visibilityState === 'visible' ? Date.now() : 0, depth = 0;
     const total = () => Math.round(seconds + (since ? (Date.now() - since) / 1000 : 0));
-    setInterval(() => { if (since) visit.event('progress', { seconds: total() }); }, 20000);
+    const look = () => { const h = document.documentElement; depth = Math.max(depth, Math.round(100 * Math.min(1, (scrollY + innerHeight) / Math.max(1, h.scrollHeight)))); };
+    addEventListener('scroll', look, { passive: true });
+    setTimeout(look, 3000);
+    setInterval(() => { if (since) visit.event('progress', { seconds: total(), depth }); }, 20000);
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') { seconds = total(); since = 0; visit.beacon('progress', { seconds }); }
+        if (document.visibilityState === 'hidden') { seconds = total(); since = 0; visit.beacon('progress', { seconds, depth }); }
         else since = Date.now();
     });
-    addEventListener('pagehide', () => visit.beacon('progress', { seconds: total() }));
+    addEventListener('pagehide', () => visit.beacon('progress', { seconds: total(), depth }));
 }
