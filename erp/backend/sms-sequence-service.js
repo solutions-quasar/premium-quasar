@@ -2636,6 +2636,7 @@ async function enrollApprovedUnsequencedLeads(maxToEnroll = 15) {
             if (enrolledCount >= maxToEnroll) { resumeAt = i > 0 ? snap.docs[i - 1].id : cursor; break; }
             const d = docSnap.data();
             if (d.audit_pending === true) continue; // Lead Hunter audit not done yet (phone type, franchise)
+            if (d.outreach_hold === true) continue; // imported / demo batch lead: the team starts it by hand
             const seqForLead = pickSequence(sequences, d);
             if (!seqForLead) continue; // no sequence open to this country
 

@@ -6,11 +6,14 @@
  *   GET  /api/demos/batches                            → { batches, estimate }   the latest 20 batches with their progress
  *   GET  /api/demos/batch/:id                          → { batch, jobs }
  *   POST /api/demos/batch/:id/cancel                   → demos not started yet are not built (nothing already built is deleted)
+ *   POST /api/demos/batch/leads-preview { rows }       → leads only: rows with the lead they match
+ *   POST /api/demos/batch/leads  { rows, name? }       → leads only: creates the missing leads, no demo
  * New leads get status NEW and no sequence: importing sends nothing to anyone. Demos are drafts, nothing is sent.
  */
 const { admin, db } = require('../firebase-admin');
 
 const MAX_ROWS = 300;
+const MAX_IMPORT = 2000;   // leads only (no demo): a bigger file is fine
 const nowIso = () => new Date().toISOString();
 const str = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 // Without measured demos yet: generation + one page per service + Google listing ≈ 0.85 $, Spanish translation (USA) ≈ +0.25 $
@@ -113,7 +116,10 @@ function leadFrom(r, batchId) {
         ...(tz ? { timezone: tz, businessTimezone: tz } : {}),
         phone: r.phone, phone_number: r.phone, email: r.email, public_email: r.email, ...(r.contact ? { name: r.contact } : {}),
         website: r.website, demo_notes: r.notes, preferredLanguage: fr ? 'fr' : 'en',
-        status: 'NEW', source: 'SPREADSHEET_IMPORT', import_batch: batchId, created_at: nowIso()
+        status: 'NEW', source: 'SPREADSHEET_IMPORT', import_batch: batchId, created_at: nowIso(),
+        // Never picked by the automatic audit nor the automatic sequences: the team reviews the demo first and
+        // starts the outreach by hand (sms-sequence-service / lead-audit-service skip outreach_hold)
+        outreach_hold: true, outreach_hold_reason: 'import'
     };
 }
 
@@ -149,6 +155,37 @@ async function startBatch({ rows, name, master = 'auto' }, user) {
     return { batchId: bref.id, queued, created, ignored: list.length - todo.length, estimate: est };
 }
 
+/**
+ * Leads only (ERP › Leads › "Importer"): the missing leads are created (status NEW, no sequence: nothing is sent),
+ * no demo is built. A lead already there (same website domain or phone) is kept; it only gets the industry from the
+ * file when it has none (so the industry filter finds it). The import is kept in lead_imports.
+ */
+async function importLeads({ rows, name }, user) {
+    const list = await match((Array.isArray(rows) ? rows : []).slice(0, MAX_IMPORT), 'ai');
+    const ref = db.collection('lead_imports').doc();
+    const fresh = list.filter(r => !r.match && r.action !== 'invalid' && r.action !== 'duplicate');
+    const existing = list.filter(r => r.match && r.action !== 'duplicate');
+    let created = 0, tagged = 0;
+    for (let i = 0; i < fresh.length; i += 20) {
+        const batch = db.batch();
+        fresh.slice(i, i + 20).forEach(r => { batch.set(db.collection('leads').doc(), { ...leadFrom(r, ref.id), import_batch: null, lead_import: ref.id }); created++; });
+        await batch.commit();
+    }
+    // Existing leads: the file's industry when they have none
+    for (const r of existing.filter(x => x.industry)) {
+        const lref = db.collection('leads').doc(r.match.id);
+        const cur = (await lref.get()).data() || {};
+        if (!String(cur.category || '').trim()) { await lref.set({ category: r.industry }, { merge: true }); tagged++; }
+    }
+    await ref.set({
+        name: str(name, 120) || `Import du ${new Date().toLocaleDateString('fr-CA', { timeZone: 'America/Moncton' })}`,
+        rows: list.length, created, existing: existing.length, tagged,
+        duplicates: list.filter(r => r.action === 'duplicate').length, invalid: list.filter(r => r.action === 'invalid').length,
+        createdBy: user?.email || user?.uid || '', createdAt: nowIso()
+    });
+    return { importId: ref.id, created, existing: existing.length, tagged };
+}
+
 async function batchDetail(id) {
     const b = await db.collection('demo_batches').doc(id).get();
     if (!b.exists) throw Object.assign(new Error('Lot introuvable.'), { status: 404 });
@@ -162,7 +199,8 @@ async function batchDetail(id) {
 }
 
 function mountBatch(router, { verifyToken, staff }) {
-    const big = require('express').json({ limit: '3mb' });
+    const express = require('express');
+    const big = express.json({ limit: '3mb' });
     const wrap = (fn) => async (req, res) => {
         try { res.json({ success: true, ...(await fn(req)) }); }
         catch (e) { console.error('[Demo batch]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
@@ -172,6 +210,12 @@ function mountBatch(router, { verifyToken, staff }) {
         return { rows, max: MAX_ROWS, truncated: (req.body?.rows || []).length > MAX_ROWS, estimate: await estimate(rows.filter(r => r.action === 'build')) };
     }));
     router.post('/batch', verifyToken, staff, big, wrap((req) => startBatch(req.body || {}, req.user)));
+    // Leads only, no demo (ERP › Leads › Importer); the preview is /batch/preview
+    router.post('/batch/leads', verifyToken, staff, express.json({ limit: '8mb' }), wrap((req) => importLeads(req.body || {}, req.user)));
+    router.post('/batch/leads-preview', verifyToken, staff, express.json({ limit: '8mb' }), wrap(async (req) => {
+        const rows = await match((req.body?.rows || []).slice(0, MAX_IMPORT), 'ai');
+        return { rows, max: MAX_IMPORT, truncated: (req.body?.rows || []).length > MAX_IMPORT };
+    }));
     router.get('/batches', verifyToken, staff, wrap(async () => {
         const s = await db.collection('demo_batches').orderBy('createdAt', 'desc').limit(20).get();
         return { batches: s.docs.map(d => ({ id: d.id, ...d.data() })) };
@@ -186,4 +230,4 @@ function mountBatch(router, { verifyToken, staff }) {
     }));
 }
 
-module.exports = { mountBatch, match, estimate, startBatch, cleanRow, methodOf, countryOf, leadFrom, DEFAULT_USD };
+module.exports = { mountBatch, match, estimate, startBatch, importLeads, cleanRow, methodOf, countryOf, leadFrom, DEFAULT_USD };

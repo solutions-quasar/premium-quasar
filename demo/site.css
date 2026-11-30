@@ -2539,7 +2539,8 @@ html.hl-h-tall .hero-full-wrap { min-height: min(80svh, 820px); }
 html.hl-framed .hero-full-wrap { margin: 10px 10px 0; border-radius: 28px; min-height: calc(min(100svh, 940px) - 10px); }
 html.hl-framed.hl-h-tall .hero-full-wrap { min-height: min(80svh, 820px); }
 html.hl-framed .hero-full-wrap .bg { border-radius: inherit; overflow: hidden; }
-@media (max-width: 680px) { html.hl-framed .hero-full-wrap { margin: 6px 6px 0; border-radius: 22px; } }
+/* Phones: the hero is truly full screen — no margin, no rounded corners (the frame is for larger screens) */
+@media (max-width: 680px) { html.hl-framed .hero-full-wrap { margin: 0; border-radius: 0; min-height: 100svh; } html.hl-framed .hero-full-wrap .bg { border-radius: 0; } }
 
 /* Centred text */
 html.hl-center .hero-full-wrap .wrap { text-align: center; display: flex; flex-direction: column; align-items: center; }

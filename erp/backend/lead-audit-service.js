@@ -1585,7 +1585,12 @@ class LeadAuditService {
         const effectivePlatformName = dirInfo.platformName || crawlResult?.directoryPlatform || (lead.directory_platform || null);
         const isDir = Boolean(isDirectoryOnly || auditResult.category === 'directory_only' || crawlResult?.isDirectoryProfile);
 
+        // The audit's diagnosis replaces `category`: the business's industry ("funeral", "Dentiste"…) is kept in
+        // `industry` first (ERP › Leads › Industrie filter)
+        const PAIN_CATS = ['no_website', 'outdated_website', 'directory_only', 'missing_gmb_website', 'modern_no_ai', 'franchise', 'unclassified'];
+        const keepIndustry = !lead.industry && lead.category && !PAIN_CATS.includes(lead.category) ? { industry: lead.category } : {};
         const updateData = {
+            ...keepIndustry,
             leadCategory: auditResult.category,
             category: auditResult.category,
             isFranchise: isFranchise,
@@ -1754,7 +1759,8 @@ class LeadAuditService {
         // 7. Auto-trigger SMS sequence if applicable (respects Franchise + Anti-Homonym + CASL INELIGIBLE)
         let sequenceTriggered = null;
         const isCaslBlocked = caslCompliance.applies && caslCompliance.status === 'INELIGIBLE';
-        if (this.config.autoTriggerSequences && !isFranchise && isAntiHomonym && auditResult.category !== 'franchise' && !isCaslBlocked) {
+        // A lead on hold (imported / demo batch) is audited but never started automatically: the team starts it
+        if (this.config.autoTriggerSequences && !isFranchise && isAntiHomonym && auditResult.category !== 'franchise' && !isCaslBlocked && lead.outreach_hold !== true) {
             try {
                 console.log(`[LeadAuditService] Auto-triggering sequence '${auditResult.category}' for lead ${leadId}...`);
                 sequenceTriggered = await smsSequenceService.triggerSequenceForLead(leadId, auditResult.category);
@@ -1944,14 +1950,15 @@ class LeadAuditService {
                 .get();
 
             // Leads still waiting for the Lead Hunter's own audit are left to it (no double audit)
-            snapLeads.forEach(doc => { if (doc.data().audit_pending !== true) candidates.push({ id: doc.id, col: 'leads', ...doc.data() }); });
+            // …and leads on hold (imported / demo batch: the team starts them by hand)
+            snapLeads.forEach(doc => { if (doc.data().audit_pending !== true && doc.data().outreach_hold !== true) candidates.push({ id: doc.id, col: 'leads', ...doc.data() }); });
 
             // 2. If candidates < batchSize, search leads without audit_date
             if (candidates.length < batchSize) {
                 const snapAll = await db.collection('leads').limit(batchSize * 3).get();
                 snapAll.forEach(doc => {
                     const data = doc.data();
-                    if (!data.audit_date && !data.leadCategory && data.audit_pending !== true && !candidates.some(c => c.id === doc.id)) {
+                    if (!data.audit_date && !data.leadCategory && data.audit_pending !== true && data.outreach_hold !== true && !candidates.some(c => c.id === doc.id)) {
                         candidates.push({ id: doc.id, col: 'leads', ...data });
                     }
                 });

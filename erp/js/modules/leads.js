@@ -8,6 +8,8 @@ import { mountLeadDemoChat, openProspectChat } from './prospect_chat.js?v=1';
 import { mountLeadComms } from './lead_comms.js?v=1';
 import { getTeamDropdownOptions } from './team.js';
 import { LeadFilterService } from '../services/LeadFilterService.js';
+import { industryOf, industriesIn } from '../services/industryService.js?v=2';
+import { openLeadImport } from './demo_batch.js?v=6';
 import { t } from '../services/translationService.js';
 import { DEMO_STAGES, getDemoStageMeta, computeDemoStage, getDemoViewsTotal, loadDemosByLeadIndex, subscribeDemosByLeadIndex } from '../services/demoStageService.js?v=2';
 import Fuse from 'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.mjs';
@@ -63,6 +65,9 @@ function leadCardHead(icon, title, right = '') {
 
 // --- MODULE STATE & PERSISTENCE ---
 let currentSubfilter = 'ALL';
+// Industry filter (families of industries, see services/industryService.js): applies to every tab and count
+let currentIndustry = localStorage.getItem('erp_leads_industry') || 'ALL';
+const industryScoped = (list) => (currentIndustry === 'ALL' ? (list || []) : (list || []).filter(l => industryOf(l).key === currentIndustry));
 let currentMainFilter = 'NEW';
 let currentLeadsPage = 1;
 let leadsPageSize = (() => {
@@ -703,6 +708,9 @@ export async function initLeads() {
                     <button type="button" id="lead-search-clear" onclick="window.clearLeadSearch()" style="display:none; position:absolute; right:7px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94A3B8; cursor:pointer; font-size:14px; line-height:1; padding:2px 4px;" title="Effacer la recherche">✕</button>
                     <div id="lead-search-suggestions" style="display:none; position:absolute; top:calc(100% + 6px); left:0; width:360px; max-width:90vw; max-height:360px; overflow-y:auto; background:#14171E; border:1px solid rgba(223,165,58,0.32); border-radius:10px; box-shadow:0 16px 40px rgba(0,0,0,0.65); z-index:1200; padding:6px;"></div>
                 </div>
+                <select id="leads-industry-filter" class="form-input" onchange="window.setLeadsIndustry(this.value)" title="Filtrer par industrie (toutes les variantes d'un même secteur sont regroupées)" style="height:36px; width:auto; max-width:240px; font-size:0.82rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D; padding:0 10px; margin:0;">
+                    <option value="ALL">Toutes les industries</option>
+                </select>
             </div>
 
             <!-- Right Controls -->
@@ -729,6 +737,9 @@ export async function initLeads() {
                     <span id="master-email-label">Courriels : …</span>
                 </button>
 
+                <button class="btn btn-secondary leads-btn-import" onclick="window.openLeadsImport()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.82rem;" title="Importer une liste de leads (Excel ou CSV) : les nouveaux sont ajoutés au statut NEW, sans séquence">
+                    <span class="material-icons" style="font-size:18px; color:var(--gold);">upload_file</span> <span class="leads-btn-label">Importer</span>
+                </button>
                 <button class="btn btn-primary leads-btn-new" onclick="openNewLeadModal()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
                     ${SVG_ICONS.plus} <span>Nouveau Lead</span>
                 </button>
@@ -2159,24 +2170,52 @@ export function cleanupLeadsRealtime() {
 }
 window.cleanupLeadsRealtime = cleanupLeadsRealtime;
 
+/** Fills the industry menu from the leads (with counts); the chosen one stays selected. */
+function renderIndustryFilter() {
+    const sel = document.getElementById('leads-industry-filter');
+    if (!sel || !masterLeadsCache) return;
+    const list = industriesIn(masterLeadsCache);
+    if (currentIndustry !== 'ALL' && !list.some(i => i.key === currentIndustry)) list.unshift({ key: currentIndustry, label: currentIndustry.replace(/^cat:/, ''), count: 0 });
+    const html = `<option value="ALL">Toutes les industries (${masterLeadsCache.length})</option>` + list.map(i => `<option value="${escapeHtml(i.key)}">${escapeHtml(i.label)} (${i.count})</option>`).join('');
+    if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
+    sel.value = currentIndustry;
+    sel.style.borderColor = currentIndustry === 'ALL' ? 'rgba(255,255,255,0.08)' : 'rgba(223,165,58,0.6)';
+    sel.style.color = currentIndustry === 'ALL' ? '' : 'var(--gold)';
+}
+window.setLeadsIndustry = (key) => {
+    currentIndustry = key || 'ALL';
+    localStorage.setItem('erp_leads_industry', currentIndustry);
+    filterAndRenderActiveLeads(currentMainFilter || 'ALL');
+};
+window.openLeadsImport = () => openLeadImport({
+    L: (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr),
+    token: () => auth.currentUser.getIdToken(),
+    apiRoot: /(solutionsquasar\.ca|quasar-erp-b26d5\.web\.app)$/.test(location.hostname) ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : ''),
+    onDone: (r) => { if (r?.industry) window.setLeadsIndustry(r.industry); }
+});
+
 function filterAndRenderActiveLeads(statusFilter) {
     if (!masterLeadsCache) return;
+    renderIndustryFilter();
+    // The chosen industry first; the tabs, counts and sub-filters below work on its leads
+    const masterScoped = industryScoped(masterLeadsCache);
+    updateFilterCounts(masterScoped);
 
     window.allLeadsCache = [];
     if (statusFilter === 'ALL') {
-        window.allLeadsCache = [...masterLeadsCache];
+        window.allLeadsCache = [...masterScoped];
     } else if (statusFilter === 'AUDITED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => Boolean(l.full_audit?.doneId || l.audit_date || l.confidence_score !== undefined || l.leadCategory));
+        window.allLeadsCache = masterScoped.filter(l => Boolean(l.full_audit?.doneId || l.audit_date || l.confidence_score !== undefined || l.leadCategory));
     } else if (statusFilter === 'REJECTED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => isArchivedOrExcludedStatus(l.status));
+        window.allLeadsCache = masterScoped.filter(l => isArchivedOrExcludedStatus(l.status));
     } else if (statusFilter === 'INTERESTED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => getLeadCanonicalStatus(l) === 'INTERESTED');
+        window.allLeadsCache = masterScoped.filter(l => getLeadCanonicalStatus(l) === 'INTERESTED');
     } else if (statusFilter === 'MEETING_SCHEDULED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => getLeadCanonicalStatus(l) === 'MEETING_SCHEDULED');
+        window.allLeadsCache = masterScoped.filter(l => getLeadCanonicalStatus(l) === 'MEETING_SCHEDULED');
     } else if (statusFilter === 'CONTACTED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => getLeadCanonicalStatus(l) === 'CONTACTED');
+        window.allLeadsCache = masterScoped.filter(l => getLeadCanonicalStatus(l) === 'CONTACTED');
     } else {
-        window.allLeadsCache = masterLeadsCache.filter(l => getLeadCanonicalStatus(l) === statusFilter);
+        window.allLeadsCache = masterScoped.filter(l => getLeadCanonicalStatus(l) === statusFilter);
     }
 
     currentMainFilter = statusFilter;
@@ -2257,7 +2296,7 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
             masterLeadsCache.sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
 
             // Update Counter Badges on every filter button in real-time
-            updateFilterCounts(masterLeadsCache);
+            updateFilterCounts(industryScoped(masterLeadsCache));
 
             // Filter & Render
             filterAndRenderActiveLeads(currentMainFilter);
@@ -3846,7 +3885,7 @@ window.updateLeadStatus = async (id, newStatus, category = null) => {
 
         // Update local cache across all memory layers
         syncLeadInAllCaches(id, updateData);
-        updateFilterCounts(masterLeadsCache);
+        updateFilterCounts(industryScoped(masterLeadsCache));
 
         // Trigger sequence enrollment if manually approved on a mobile number
         if (normStatus === 'APPROVED' && window.isMasterAutoSmsEnabled !== false) {
@@ -4945,7 +4984,7 @@ window.saveLeadDetails = async (leadId) => {
 
         // Update Local Cache ID Match across all caches and refresh counts/views immediately
         syncLeadInAllCaches(leadId, updateData);
-        updateFilterCounts(masterLeadsCache);
+        updateFilterCounts(industryScoped(masterLeadsCache));
         filterAndRenderActiveLeads(currentMainFilter || 'ALL');
 
         showToast("Lead details updated successfully!", "success");

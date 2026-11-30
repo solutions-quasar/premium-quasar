@@ -40,7 +40,7 @@ import { initMobileBottomNav, openMobileNavCustomizerModal } from './services/mo
 import { initCRM, addClient } from './modules/crm.js?v=4';
 import { initCalendar } from './modules/calendar.js?v=39';
 import { initSales } from './modules/sales.js?v=22';
-import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=97';
+import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=99';
 import { initSms } from './modules/sms.js?v=103';
 import { initLeadHunter } from './modules/leadhunter.js?v=46';
 import { initColdCall } from './modules/coldcall.js?v=21';
@@ -51,7 +51,7 @@ import { initAiAgents } from './modules/ai_agents.js?v=4';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=5';
-import { initDemos } from './modules/demos.js?v=89';
+import { initDemos } from './modules/demos.js?v=91';
 import { initCampaigns } from './modules/campaigns.js?v=6';
 import { initInvestments } from './modules/investments.js?v=9';
 import { closeInvestmentAssistant } from './modules/investment_assistant.js?v=1';
