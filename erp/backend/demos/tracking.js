@@ -1,7 +1,8 @@
 /**
- * Sending a demo's video to the prospect, and what the prospect does with it.
+ * Sending a demo to the prospect (its video page, or the demo site itself), and what the prospect does with it.
  *
  *   POST /api/demos/:id/send (staff)  → email and/or SMS with a personal link …/d/<slug>/video?r=<sendId>
+ *       ({ what: 'site' } → …/d/<slug>?r=<sendId>, no video needed)
  *       demo_sends/{sendId} { demoId, channel, to, subject, message, lang, at, by, ok, error }
  *   POST /api/demos/:id/track (public) → one doc per visit of the video page or the demo site
  *       demo_sessions/{s} { demoId, kind: video|site, sendId, device, startedAt, lastAt,
@@ -9,7 +10,8 @@
  *   GET  /api/demos/history (staff)   → sends + visits of every demo (or one), newest first
  *
  * Summary on the demo for the cards: demos/{id}.tracking { sends, lastSentAt, videoOpens, videoLastAt,
- * bestPct, watchedMax, siteVisits, siteLastAt, cta }. The team is emailed on the first open, when the
+ * bestPct, watchedMax, siteVisits, siteLastAt, cta, siteSends }. The team is emailed on the first open (video, and
+ * demo site), when the
  * prospect watches most of the video and when they click "Book a call" (once each per demo).
  * Staff visits are not tracked (the pages skip them: flag set by the ERP, ?staff=1, automated browsers).
  */
@@ -24,12 +26,18 @@ const mmss = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round(s || 0) % 
 
 // ---------- Sending ----------
 
-async function sendVideo(demoId, user, { email, phone, subject, message, sms, lang } = {}) {
+/**
+ * what: 'video' (the video page, with its picture) or 'site' (the demo site itself, no video needed).
+ * Each email / SMS gets its own link (?r=<sendId>): the visits it brings are tied to it.
+ */
+async function sendVideo(demoId, user, { email, phone, subject, message, sms, lang, what } = {}) {
     const ref = db.collection('demos').doc(String(demoId));
     const snap = await ref.get();
     if (!snap.exists) throw err('Démo introuvable.', 404);
     const d = snap.data();
-    if (d.video?.status !== 'done' || !d.video.url) throw err('La vidéo de cette démo n’est pas encore prête.');
+    const site = what === 'site';
+    if (!site && (d.video?.status !== 'done' || !d.video.url)) throw err('La vidéo de cette démo n’est pas encore prête.');
+    if (!d.slug) throw err('Cette démo n’a pas encore d’adresse (slug).');
     lang = lang === 'fr' ? 'fr' : 'en';
     email = String(email || '').trim();
     phone = String(phone || '').trim();
@@ -37,38 +45,43 @@ async function sendVideo(demoId, user, { email, phone, subject, message, sms, la
     if (email && !EMAIL.test(email)) throw err('Courriel invalide.');
     const name = String(d.clinicName || '').trim();
     const results = [];
-    const link = (sendId) => `${PUBLIC}/d/${d.slug}/video?r=${sendId}${lang === 'fr' ? '&lang=fr' : ''}`;
+    const link = (sendId) => `${PUBLIC}/d/${d.slug}${site ? '' : '/video'}?r=${sendId}${lang === 'fr' ? '&lang=fr' : ''}`;
 
     if (email) {
         const doc = db.collection('demo_sends').doc();
         const url = link(doc.id);
-        const subj = String(subject || '').trim().slice(0, 160) || (lang === 'fr' ? `Une courte vidéo préparée pour ${name}` : `A short video made for ${name}`);
+        const fr = lang === 'fr';
+        const subj = String(subject || '').trim().slice(0, 160) || (site ? (fr ? `Une démo de site Web préparée pour ${name}` : `A website demo made for ${name}`) : (fr ? `Une courte vidéo préparée pour ${name}` : `A short video made for ${name}`));
         const text = String(message || '').trim().slice(0, 3000);
+        // Picture: the video's, or the demo's own hero photo for the site
+        const pic = site ? (/^https:\/\//.test(d.heroImage || '') ? d.heroImage : '') : d.video.thumb;
         const r = await require('../email-alert-service').sendAdminAlertEmail({
             to: email, subject: subj,
-            title: esc(lang === 'fr' ? `Votre démo vidéo, ${name}` : `Your demo video, ${name}`),
-            badgeText: lang === 'fr' ? 'Préparé pour vous' : 'Made for you', badgeColor: '#DFA53A',
-            image: d.video.thumb ? { src: d.video.thumb, href: url, alt: lang === 'fr' ? 'Regarder la vidéo' : 'Watch the video' } : null,
+            title: esc(site ? (fr ? `Votre nouveau site Web, ${name}` : `Your new website, ${name}`) : (fr ? `Votre démo vidéo, ${name}` : `Your demo video, ${name}`)),
+            badgeText: fr ? 'Préparé pour vous' : 'Made for you', badgeColor: '#DFA53A',
+            image: pic ? { src: pic, href: url, alt: site ? (fr ? 'Voir la démo' : 'See the demo') : (fr ? 'Regarder la vidéo' : 'Watch the video') } : null,
             snippet: text, ctaUrl: url,
-            ctaText: lang === 'fr' ? `Regarder la vidéo (${mmss(d.video.seconds)})` : `Watch the video (${mmss(d.video.seconds)})`
+            ctaText: site ? (fr ? 'Voir la démo de votre site' : 'See your website demo') : (fr ? `Regarder la vidéo (${mmss(d.video.seconds)})` : `Watch the video (${mmss(d.video.seconds)})`)
         });
-        await doc.set({ demoId: ref.id, channel: 'email', to: email, subject: subj, message: text, lang, url, at: nowIso(), by: user?.email || null, ok: !!r.success, error: r.success ? null : String(r.error || 'erreur').slice(0, 300) });
+        await doc.set({ demoId: ref.id, what: site ? 'site' : 'video', channel: 'email', to: email, subject: subj, message: text, lang, url, at: nowIso(), by: user?.email || null, ok: !!r.success, error: r.success ? null : String(r.error || 'erreur').slice(0, 300) });
         results.push({ channel: 'email', ok: !!r.success, error: r.success ? null : r.error || 'erreur' });
     }
     if (phone) {
         const doc = db.collection('demo_sends').doc();
         const url = link(doc.id);
         // {link} marks where the personal link goes; added at the end otherwise
-        let text = String(sms || '').trim().slice(0, 600) || (lang === 'fr' ? `Bonjour ! Nous avons préparé une courte vidéo pour ${name} : {link}` : `Hi! We made a short video for ${name}: {link}`);
+        let text = String(sms || '').trim().slice(0, 600) || (site
+            ? (lang === 'fr' ? `Bonjour ! Nous avons préparé une démo de nouveau site Web pour ${name} : {link}` : `Hi! We built a demo of a new website for ${name}: {link}`)
+            : (lang === 'fr' ? `Bonjour ! Nous avons préparé une courte vidéo pour ${name} : {link}` : `Hi! We made a short video for ${name}: {link}`));
         text = text.includes('{link}') ? text.replace(/\{link\}/g, url) : `${text} ${url}`;
         let ok = true, error = null;
         try { await require('../twilio-service').sendSms({ to: phone, message: text, leadContext: { address: d.address } }); }
         catch (e) { ok = false; error = String(e.message || e).slice(0, 300); }
-        await doc.set({ demoId: ref.id, channel: 'sms', to: phone, message: text, lang, url, at: nowIso(), by: user?.email || null, ok, error });
+        await doc.set({ demoId: ref.id, what: site ? 'site' : 'video', channel: 'sms', to: phone, message: text, lang, url, at: nowIso(), by: user?.email || null, ok, error });
         results.push({ channel: 'sms', ok, error });
     }
     const sent = results.filter(r => r.ok).length;
-    if (sent) await ref.set({ tracking: { sends: admin.firestore.FieldValue.increment(sent), lastSentAt: nowIso() } }, { merge: true });
+    if (sent) await ref.set({ tracking: { sends: admin.firestore.FieldValue.increment(sent), lastSentAt: nowIso(), ...(site ? { siteSends: admin.firestore.FieldValue.increment(sent) } : {}) } }, { merge: true });
     if (!sent) throw err(results.map(r => `${r.channel === 'sms' ? 'SMS' : 'Courriel'} : ${r.error}`).join(' · '));
     return { results };
 }
@@ -134,6 +147,8 @@ async function track(demoId, body, { ua = '', headers = {} } = {}) {
         if (kind === 'video') { sum.videoOpens = admin.firestore.FieldValue.increment(1); sum.videoLastAt = now; }
         else { sum.siteVisits = admin.firestore.FieldValue.increment(1); sum.siteLastAt = now; }
         if (kind === 'video' && !t.alertOpen) { sum.alertOpen = now; alerts.push('open'); }
+        // Demo site: first visit ever, or the first one from a sent link (older demos already visited stay quiet)
+        if (kind === 'site' && !t.alertSiteOpen && (sendId || !(t.siteVisits > 0))) { sum.alertSiteOpen = now; alerts.push('siteOpen'); }
     }
     if (kind === 'video' && pct > (t.bestPct || 0)) sum.bestPct = Math.min(100, pct);
     if (kind === 'video' && (next.watched || 0) > (t.watchedMax || 0)) sum.watchedMax = Math.round(next.watched);
@@ -153,10 +168,10 @@ async function alert(demo, demoId, what, sess) {
     let via = '';
     if (sess.sendId) {
         const s = (await db.collection('demo_sends').doc(sess.sendId).get()).data();
-        if (s) via = `${s.channel === 'sms' ? 'SMS' : 'courriel'} du ${new Date(s.at).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', timeZone: 'America/Toronto' })}`;
+        if (s) via = `${s.channel === 'sms' ? 'SMS' : 'courriel'}${s.what === 'site' ? ' (lien de la démo)' : ''} du ${new Date(s.at).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', timeZone: 'America/Toronto' })}`;
     }
-    const title = { open: `${name} a ouvert sa vidéo de présentation`, watched: `${name} a regardé sa vidéo presque en entier`, cta: `${name} a cliqué sur « Réserver un appel »` }[what];
-    const subject = { open: `🎬 Vidéo ouverte : ${name}`, watched: `👀 Vidéo regardée à ${sess.pct} % : ${name}`, cta: `📅 Clic « Réserver » : ${name}` }[what];
+    const title = { open: `${name} a ouvert sa vidéo de présentation`, siteOpen: `${name} a ouvert sa démo de site Web`, watched: `${name} a regardé sa vidéo presque en entier`, cta: `${name} a cliqué sur « Réserver un appel »` }[what];
+    const subject = { open: `🎬 Vidéo ouverte : ${name}`, siteOpen: `🌐 Démo ouverte : ${name}`, watched: `👀 Vidéo regardée à ${sess.pct} % : ${name}`, cta: `📅 Clic « Réserver » : ${name}` }[what];
     await require('../email-alert-service').sendAdminAlertEmail({
         subject, title, badgeText: 'Démo', badgeColor: '#DFA53A',
         details: [
@@ -180,7 +195,7 @@ async function history({ demoId = '', limit = 200 } = {}) {
     const names = Object.fromEntries(demos.docs.map(d => [d.id, { name: d.get('clinicName') || '', slug: d.get('slug') || '', logo: d.get('logoUrl') || '' }]));
     const sendMap = Object.fromEntries(sends.docs.map(d => [d.id, d.data()]));
     const items = [
-        ...sends.docs.map(d => { const x = d.data(); return { type: 'send', id: d.id, at: x.at, demoId: x.demoId, channel: x.channel, to: x.to, ok: x.ok, error: x.error || null, by: x.by || null }; }),
+        ...sends.docs.map(d => { const x = d.data(); return { type: 'send', id: d.id, at: x.at, demoId: x.demoId, what: x.what || 'video', channel: x.channel, to: x.to, ok: x.ok, error: x.error || null, by: x.by || null }; }),
         ...sessions.docs.map(d => {
             const x = d.data();
             const pct = x.duration ? Math.min(100, Math.round(100 * (x.maxPos || 0) / x.duration)) : 0;

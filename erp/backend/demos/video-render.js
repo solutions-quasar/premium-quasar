@@ -59,6 +59,7 @@ async function tts(text, file, voice = VOICE) {
             });
             if (!r.ok) throw new Error(`TTS ${r.status}: ${(await r.text()).slice(0, 200)}`);
             fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+            require('./cost').addTts(String(text || '').length);   // counted in the video's cost
             return;
         } catch (e) { last = e; await sleep(800 * (i + 1)); }
     }

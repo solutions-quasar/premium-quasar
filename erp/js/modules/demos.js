@@ -265,7 +265,7 @@ window.openDemoVideo = async (id) => {
             const vert = v.format === 'vertical';
             body.innerHTML = `<video controls playsinline preload="metadata" poster="${escA(v.thumb || '')}" src="${escA(v.url)}" style="${vert ? 'display:block;margin:0 auto;height:min(68vh,640px);max-width:100%;aspect-ratio:9/16;' : 'width:100%;aspect-ratio:16/9;'}border-radius:12px;background:#000;">${v.captions ? `<track kind="captions" srclang="en" label="English" src="${API_BASE}/api/demos/${id}/video/captions.vtt?v=${escA(v.jobId || '')}" default>` : ''}</video>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:.84rem;" class="text-muted">
-                    <span>${escA(v.title || '')}</span><span>· ${Math.floor((v.seconds || 0) / 60)}:${String((v.seconds || 0) % 60).padStart(2, '0')}</span><span>· ${L('créée le', 'made on')} ${fmt(v.at)}</span>
+                    <span>${escA(v.title || '')}</span><span>· ${Math.floor((v.seconds || 0) / 60)}:${String((v.seconds || 0) % 60).padStart(2, '0')}</span><span>· ${L('créée le', 'made on')} ${fmt(v.at)}</span>${typeof v.costUsd === 'number' ? `<span title="${escA(L('Coût réel : script IA, fiche Google, voix, serveur de rendu', 'Real cost: AI script, Google listing, voice, render server'))}">· ${L('coût', 'cost')} ${v.costUsd.toFixed(2)} $ US</span>` : ''}
                     <span>· ${v.views ? `👀 ${L('vue', 'viewed')} ${v.views}× (${L('dernière', 'last')} ${fmt(v.lastViewAt)})` : L('pas encore vue par le prospect', 'not viewed by the prospect yet')}</span></div>
                 ${v.error ? `<div style="color:#fca5a5;font-size:.82rem;margin-top:8px;">${L('La dernière tentative a échoué', 'The last attempt failed')} : ${escA(v.error)}</div>` : ''}
                 <div style="display:flex;gap:8px;margin-top:14px;"><input class="form-input" readonly value="${escA(shareUrl)}" style="flex:1;font-family:ui-monospace,monospace;font-size:.82rem;">${btn('copy', 'content_copy', L('Copier', 'Copy'))}${btn('send', 'send', L('Envoyer', 'Send'), true)}</div>
@@ -329,12 +329,23 @@ function overlay(icon, title, width = 640) {
     return { ov, body: ov.querySelector('[data-body]'), close };
 }
 
-window.openSendVideo = (id) => {
+window.openSendVideo = (id) => window.openSendDemo(id, 'video');
+/** Send a demo to the prospect: what = 'video' (its video page) or 'site' (the demo site, no video needed). */
+window.openSendDemo = (id, what = 'video') => {
     const demo = demosList.find(d => d.id === id);
-    if (!demo?.video?.url) return;
+    const site = what === 'site';
+    if (!demo || (!site && !demo.video?.url)) return;
     const name = demo.clinicName || '';
-    const len = mmss(demo.video.seconds);
-    const texts = (lg) => lg === 'fr' ? {
+    const len = site ? '' : mmss(demo.video.seconds);
+    const texts = (lg) => site ? (lg === 'fr' ? {
+        subject: `Une démo de site Web préparée pour ${name}`,
+        email: `Bonjour,\n\nNous avons conçu une démo d’un nouveau site Web pour ${name}, avec vos services, vos coordonnées et vos avis.\n\nPrenez quelques minutes pour la parcourir sur votre téléphone ou votre ordinateur. Si elle vous plaît, vous pouvez réserver un appel gratuit directement depuis la démo.\n\nL’équipe Solutions Quasar`,
+        sms: `Bonjour ! Nous avons préparé une démo de nouveau site Web pour ${name} : {link} — Solutions Quasar`
+    } : {
+        subject: `A website demo made for ${name}`,
+        email: `Hi,\n\nWe built a demo of a new website for ${name}, with your services, contact details and reviews.\n\nTake a few minutes to look through it on your phone or computer. If you like it, you can book a free call right from the demo.\n\nThe Solutions Quasar team`,
+        sms: `Hi! We built a demo of a new website for ${name}: {link} — Solutions Quasar`
+    }) : lg === 'fr' ? {
         subject: `Une courte vidéo préparée pour ${name}`,
         email: `Bonjour,\n\nNous avons conçu une démo d’un nouveau site Web et d’un logiciel de gestion pour ${name}, et nous en avons fait une courte présentation vidéo (${len}).\n\nJetez-y un œil, puis explorez la démo vous-même. Si elle vous plaît, vous pouvez réserver un appel gratuit directement depuis la page.\n\nL’équipe Solutions Quasar`,
         sms: `Bonjour ! Une vidéo de ${len} sur un nouveau site pour ${name} : {link} — Solutions Quasar`
@@ -344,7 +355,7 @@ window.openSendVideo = (id) => {
         sms: `Hi! A ${len} video of a new website for ${name}: {link} — Solutions Quasar`
     };
     let lang = demo.lang === 'fr' ? 'fr' : 'en';
-    const { body, close } = overlay('send', `${L('Envoyer la vidéo', 'Send the video')} · ${escA(name)}`);
+    const { body, close } = overlay('send', `${site ? L('Envoyer le lien de la démo', 'Send the demo link') : L('Envoyer la vidéo', 'Send the video')} · ${escA(name)}`);
     const field = 'class="form-input" style="width:100%;margin:0;"';
     const lab = (t) => `<label style="display:block;font-size:.78rem;color:var(--text-muted,#94a3b8);margin:10px 0 4px;">${t}</label>`;
     body.innerHTML = `
@@ -357,7 +368,7 @@ window.openSendVideo = (id) => {
             <div data-sec="email">
                 ${lab(L('À', 'To'))}<input data-f="email" type="email" ${field} value="${escA(demo.email || '')}" placeholder="prospect@exemple.com">
                 ${lab(L('Objet', 'Subject'))}<input data-f="subject" ${field}>
-                ${lab(L('Message (l’image de la vidéo et le bouton « Regarder » sont ajoutés dessous)', 'Message (the video picture and the “Watch” button are added below)'))}<textarea data-f="message" rows="8" ${field}></textarea>
+                ${lab(site ? L('Message (la photo de la démo et le bouton « Voir la démo » sont ajoutés dessous)', 'Message (the demo photo and the “See the demo” button are added below)') : L('Message (l’image de la vidéo et le bouton « Regarder » sont ajoutés dessous)', 'Message (the video picture and the “Watch” button are added below)'))}<textarea data-f="message" rows="8" ${field}></textarea>
             </div>
         </div>
         <div style="border:1px solid var(--border,#2d3139);border-radius:12px;padding:12px 14px;margin-top:12px;">
@@ -387,7 +398,7 @@ window.openSendVideo = (id) => {
     $('[data-go]').onclick = async (e) => {
         const b = e.currentTarget, err = $('[data-err]');
         const useEmail = $('[data-on=email]').checked, useSms = $('[data-on=sms]').checked;
-        const payload = { lang, email: useEmail ? $('[data-f=email]').value.trim() : '', subject: $('[data-f=subject]').value, message: $('[data-f=message]').value, phone: useSms ? $('[data-f=phone]').value.trim() : '', sms: $('[data-f=sms]').value };
+        const payload = { what: site ? 'site' : 'video', lang, email: useEmail ? $('[data-f=email]').value.trim() : '', subject: $('[data-f=subject]').value, message: $('[data-f=message]').value, phone: useSms ? $('[data-f=phone]').value.trim() : '', sms: $('[data-f=sms]').value };
         err.textContent = '';
         if (!useEmail && !useSms) return (err.textContent = L('Cochez courriel ou SMS.', 'Pick email or SMS.'));
         if (useEmail && !payload.email) return (err.textContent = L('Indiquez le courriel.', 'Enter the email.'));
@@ -460,7 +471,7 @@ window.openDemoHistory = async (demoId = '') => {
         let icon, color, text, extra = '';
         if (i.type === 'send') {
             icon = i.channel === 'sms' ? 'sms' : 'mail'; color = i.ok ? 'var(--gold)' : '#fca5a5';
-            text = `${who}${i.ok ? L('Vidéo envoyée par', 'Video sent by') : L('Échec de l’envoi par', 'Failed to send by')} ${i.channel === 'sms' ? 'SMS' : L('courriel', 'email')} ${L('à', 'to')} ${escA(i.to || '')}`;
+            text = `${who}${i.ok ? (i.what === 'site' ? L('Lien de la démo envoyé par', 'Demo link sent by') : L('Vidéo envoyée par', 'Video sent by')) : L('Échec de l’envoi par', 'Failed to send by')} ${i.channel === 'sms' ? 'SMS' : L('courriel', 'email')} ${L('à', 'to')} ${escA(i.to || '')}`;
             extra = i.ok ? (i.by ? escA(i.by) : '') : escA(i.error || '');
         } else if (i.kind === 'site') {
             icon = 'language'; color = '#93c5fd';
@@ -1325,6 +1336,7 @@ async function renderDemosGrid() {
                     <a href="${demoUrl(demo)}" target="_blank" class="icon-btn" title="${t('demos_view')}"><span class="material-icons">visibility</span></a>
                     <button class="icon-btn ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="window.openDemoVideo('${demo.id}')" title="${L('Vidéo', 'Video')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span></button>
                     ${vDone ? `<button class="icon-btn" onclick="window.openSendVideo('${demo.id}')" title="${L('Envoyer la vidéo', 'Send video')}"><span class="material-icons">send</span></button>` : ''}
+                    <button class="icon-btn" onclick="window.openSendDemo('${demo.id}', 'site')" title="${L('Envoyer le lien de la démo', 'Send the demo link')}"><span class="material-icons">forward_to_inbox</span></button>
                     <button class="icon-btn ${dq ? 'dc-q' : ''}" onclick="window.quoteFromDemo('${demo.id}')" title="${L('Soumission', 'Quote')}"><span class="material-icons">request_quote</span></button>
                     <button class="icon-btn" onclick="window.chatFromDemo('${demo.id}')" title="${L('Discuter avec le prospect', 'Chat with prospect')}"><span class="material-icons">forum</span></button>
                     <button class="icon-btn" style="color:#C4B5FD;" onclick="window.openAssignSellerFromDemo('${demo.id}')" title="${L('Attribuer à un vendeur + SMS', 'Assign to seller + SMS')}"><span class="material-icons">support_agent</span></button>
@@ -1401,6 +1413,7 @@ async function renderDemosGrid() {
                 ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">dashboard</span>ERP</a>`
                 : `<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons">auto_awesome</span>ERP</button>`}
                     <button class="btn btn-secondary btn-sm ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Vidéo de présentation (générée seulement sur demande)', 'Presentation video (generated on request only)')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span>${L('Vidéo', 'Video')}</button>
+                    <button class="icon-btn" onclick="event.stopPropagation(); window.openSendDemo('${demo.id}', 'site')" title="${L('Envoyer le lien de la démo (courriel ou SMS, lien suivi)', 'Send the demo link (email or SMS, tracked link)')}"><span class="material-icons">forward_to_inbox</span></button>
                     <button class="btn btn-secondary btn-sm ${dq ? 'dc-q' : ''}" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}')" title="${dq ? L(`Ouvrir la soumission ${escA(dq.number || '')}`, `Open quote ${escA(dq.number || '')}`) : L('Soumission préremplie depuis la démo, rédigée par l\'assistant IA', 'Quote prefilled from the demo, drafted by the AI assistant')}"><span class="material-icons">request_quote</span>${L('Soumission', 'Quote')}</button>
                     <button class="icon-btn" onclick="event.stopPropagation(); window.chatFromDemo('${demo.id}')" title="${L('Discuter avec le prospect', 'Chat with the prospect')}"><span class="material-icons">forum</span></button>
                     <button class="icon-btn" style="color:#C4B5FD;" onclick="event.stopPropagation(); window.openAssignSellerFromDemo('${demo.id}')" title="${L('Attribuer à un vendeur + SMS', 'Assign to seller + SMS')}"><span class="material-icons">support_agent</span></button>

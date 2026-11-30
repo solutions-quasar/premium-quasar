@@ -110,7 +110,39 @@ async function sweepStale() {
     }
 }
 
-async function runJob(jobId, { retry = false } = {}) {
+// Size of the render function (index.js › renderDemoVideoQueue): used to price its time
+const RENDER_VCPU = 4, RENDER_GIB = 8;
+
+/** The job, with its real cost: AI script, Google listing, voice, render server. Saved on the job and the demo. */
+async function runJob(jobId, opts = {}) {
+    const { track } = require('./cost');
+    const t0 = Date.now();
+    // Server time: only on the real render server (a local run costs nothing)
+    const server = () => { if (process.env.K_SERVICE) require('./cost').addServer((Date.now() - t0) / 1000, RENDER_VCPU, RENDER_GIB); };
+    try {
+        const { result, cost } = await track(async () => { try { return await renderJob(jobId, opts); } finally { server(); } });
+        if (result) await saveCost(jobId, cost);
+        return result;
+    } catch (e) {
+        if (e.cost) await saveCost(jobId, e.cost).catch(() => { });
+        throw e;
+    }
+}
+async function saveCost(jobId, cost) {
+    if (!cost) return;
+    const jobRef = db.collection('demo_videos').doc(String(jobId));
+    const job = (await jobRef.get()).data();
+    if (!job) return;
+    // A retry adds to the first attempt's cost (both were paid)
+    const prev = job.cost?.usd && job.attempt === 2 && job.cost.jobAttempt !== 2 ? job.cost.usd : 0;
+    const c = { ...cost, usd: Math.round((cost.usd + prev) * 10000) / 10000, jobAttempt: job.attempt || 1 };
+    await jobRef.set({ cost: c }, { merge: true });
+    const demoRef = db.collection('demos').doc(job.demoId);
+    const v = (await demoRef.get()).data()?.video || {};
+    if (v.jobId === jobId) await demoRef.set({ video: { costUsd: c.usd } }, { merge: true });
+}
+
+async function renderJob(jobId, { retry = false } = {}) {
     if (!jobId) return;
     const jobRef = db.collection('demo_videos').doc(String(jobId));
     const job = (await jobRef.get()).data();

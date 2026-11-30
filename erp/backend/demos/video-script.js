@@ -107,7 +107,7 @@ async function writeScript(d, presence, { format = 'vertical', today = null } = 
         model: MODEL, instructions: INSTRUCTIONS + (phone ? PHONE : ''), reasoning: { effort: 'low' },
         input: [{ role: 'user', content: [{ type: 'input_text', text: input }, ...(today?.shots || []).flatMap((s, k) => [{ type: 'input_text', text: `SCREENSHOT ${k + 1} of their current website on a phone (${k ? `${k} screen${k > 1 ? 's' : ''} further down` : 'first screen'}):` }, { type: 'input_image', image_url: `data:image/jpeg;base64,${s}`, detail: 'high' }])] }],
         text: { format: { type: 'json_schema', name: 'video_script', schema: SCHEMA, strict: true } }
-    })).output_text || '{}');
+    }).then(require('./cost').addResponse)).output_text || '{}');   // counted in the video's cost
     const facts = `FACTS (JSON):\n${JSON.stringify(factsOf(d, presence))}${today ? `\n\nOBSERVED on their current home page, on a phone (JSON): ${JSON.stringify(today.observed)}` : '\n\nOBSERVED: their site could not be looked at; in "today", speak only of the questions a customer has, never of what their site shows, lacks or makes clear; todayFacts are those questions as the customer would ask them (e.g. fact "Can they do it this month?", impact "She asks several companies").'}`;
     let s = await ask(facts);
     // Models tend to overshoot: one tightening pass keeps the video around 80 s
