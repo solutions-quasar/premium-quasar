@@ -2943,3 +2943,6 @@ html.lg-col-auto.lg-tone-light body.hero-full .site-header:not(.solid) .lg img {
     .proof.ps-chips .material-icons-round { color: #fff; opacity: .9; }
 }
 @keyframes psMarquee { to { transform: translateX(-100%); } }
+/* Hero second action = the phone number (computers); phones have "Call" in the bottom bar */
+.hero-actions .hero-call .material-icons-round { font-size: 18px; }
+@media (max-width: 680px) { .hero-actions .hero-call { display: none !important; } }
