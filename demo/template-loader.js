@@ -545,6 +545,15 @@ function header(d, name, activePage = null) {
             const isCurrent = curPage && curPage.id === p.id;
             return [href, label, isCurrent, p.id, isHome];
         });
+        // Only the home page in the menu (the other pages are service pages, hidden from it): the home page's sections
+        // fill the menu, as on a one-page site — from another page they lead back to that section of the home page
+        if (!links.some(l => !l[4])) {
+            const homeHref = links.find(l => l[4])?.[0] || '';
+            const onHome = !curPage || !!curPage.isHome || curPage.slug === '';
+            const to = (hash) => (onHome ? hash : homeHref + hash);   // the #section always goes at the end of the address
+            links.push(...[d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]]
+                .filter(Boolean).map(([h, l]) => [to(h), l]));
+        }
     } else {
         links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean);
     }
@@ -886,6 +895,7 @@ function fitNav() {
     for (let i = items.length - 1; i >= 0 && over(); i--) items[i].classList.add('nav-x');
     if (over() || !items.some(a => !a.classList.contains('nav-x'))) html.classList.replace('nav-more', 'nav-tight');
 }
+let hashDone = false;
 let unspace = null;
 let untilt = null;
 function wire(d) {
@@ -1308,6 +1318,13 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
     AGENT?.theme?.({ dark: D.style === 'immersive', font: 'var(--font-body)', radius: D.cardRadius });
     wire(d);
     onScroll();
+    // Arriving with #section in the address (menu link from another page): the page is built after loading, so
+    // the browser could not scroll there itself — once, after the first render
+    if (!hashDone && /^#[\w-]+$/.test(location.hash)) {
+        hashDone = true;
+        const el = document.getElementById(location.hash.slice(1));
+        if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 60);
+    }
     // Classic hero: its photo keeps the chosen focal point in view when cropped (phones)
     const f = D.params?.focus;
     if (f) document.querySelectorAll('.hero .bg img, .hero .bg video, .hero-photo img, .hero-photo video').forEach(i => { i.style.objectPosition = `${f.x}% ${f.y}%`; });
