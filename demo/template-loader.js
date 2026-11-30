@@ -631,10 +631,10 @@ function badge(d) {
 function hero(d, name) {
     const headline = pick(d, 'heroHeadline') || name;
     const sub = pick(d, 'heroSubhead');
-    // One primary action + one quiet link (calls and chat live in the corner button / mobile bar)
+    // One primary action + the business's phone (a real second action; on phones the bottom bar already calls)
     const actions = `<div class="hero-actions">
         <a href="#contact" class="btn btn-primary">${esc(cta(d))} ${icon('arrow_forward')}</a>
-        ${d.services.length ? `<a href="#services" class="link-arrow">${esc(T.seeServices)} ${icon('arrow_downward')}</a>` : ''}
+        ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="link-arrow hero-call" data-call>${icon('call')} ${esc(prettyPhone(d.phone))}</a>` : ''}
     </div>`;
     const text = `${badge(d)}<h1>${esc(headline)}</h1>${sub ? `<p class="hero-sub">${esc(sub)}</p>` : ''}${VERT ? VERT.heroActions() : actions}`;
     const hasVid = !!safeUrl(d.heroVideo);
