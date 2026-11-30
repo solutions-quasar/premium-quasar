@@ -1606,6 +1606,8 @@ const DM_CSS = `
 }
 `;
 
+// The language a demo site opens in: its saved choice, else French for Québec businesses, else English
+const openLang = (d) => (demoExtras.lang === 'fr' || demoExtras.lang === 'en' ? demoExtras.lang : (d?.lang === 'fr' || d?.lang === 'en' ? d.lang : (d?.erp?.lang === 'fr' || /(QC|Québec|Quebec)/i.test(d?.address || '') ? 'fr' : 'en')));
 const dmLabel = (text, lang) => `<label>${text}${lang ? ` <span class="dm-lg ${lang === 'FR' ? 'fr' : ''}">${lang === 'FR' && demoExtras.lang2 === 'es' ? 'ES' : lang}</span>` : ''}</label>`;
 const dmInput = (id, label, value, { lang, ph = '', type = 'text', rows, cls = '', span } = {}) => `
     <div class="dm-f${span ? ' dm-span' : ''}">${dmLabel(label, lang)}
@@ -1844,7 +1846,7 @@ window.openDemoModal = (existingDemo = null, { keepBase = false } = {}) => {
     if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
-    ['heroVideoSource', 'heroVideoStart', 'heroVideoEnd', 'copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'lang2', 'aiImages', 'google', 'designs', 'widget', 'logo', 'nav', 'mbar', 'heroLook', 'aboutLook', 'revLook', 'pricing', 'customSections', 'sectionHistory', 'pages', 'faviconUrl', 'customCss', 'vertical', 'funeral'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['heroVideoSource', 'heroVideoStart', 'heroVideoEnd', 'copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'lang2', 'erpLang', 'aiImages', 'google', 'designs', 'widget', 'logo', 'nav', 'mbar', 'heroLook', 'aboutLook', 'revLook', 'pricing', 'customSections', 'sectionHistory', 'pages', 'faviconUrl', 'customCss', 'vertical', 'funeral'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
@@ -1939,6 +1941,12 @@ window.openDemoModal = (existingDemo = null, { keepBase = false } = {}) => {
                             <div class="dm-f dm-span">${dmLabel(L('Langues du site', 'Site languages'))}
                                 <select id="demo-lang2" class="form-input"><option value="fr" ${demoExtras.lang2 === 'es' ? '' : 'selected'}>${L('Anglais + français (Canada)', 'English + French (Canada)')}</option><option value="es" ${demoExtras.lang2 === 'es' ? 'selected' : ''}>${L('Anglais + espagnol (États-Unis)', 'English + Spanish (United States)')}</option></select>
                                 <small id="demo-lang2-note" style="color:var(--text-muted);">${L('Changer la langue traduit tous les textes par IA (environ 30 secondes) et enregistre la démo.', 'Changing it translates every text with AI (about 30 seconds) and saves the demo.')}</small></div>
+                            <div class="dm-f">${dmLabel(L('Langue d’ouverture du site', 'Site opening language'))}
+                                <select id="demo-lang-open" class="form-input"><option value="en" ${openLang(d) === 'en' ? 'selected' : ''}>${L('Anglais', 'English')}</option><option value="fr" ${openLang(d) === 'fr' ? 'selected' : ''}>${demoExtras.lang2 === 'es' ? L('Espagnol', 'Spanish') : L('Français', 'French')}</option></select>
+                                <small style="color:var(--text-muted);">${L('Le visiteur peut toujours changer avec FR / EN.', 'Visitors can still switch with FR / EN.')}</small></div>
+                            <div class="dm-f">${dmLabel(L('Langue de la démo ERP', 'ERP demo language'))}
+                                <select id="demo-erp-lang" class="form-input"><option value="" ${!['fr', 'en'].includes(demoExtras.erpLang) ? 'selected' : ''}>${L('Comme le site', 'Same as the site')}</option><option value="fr" ${demoExtras.erpLang === 'fr' ? 'selected' : ''}>${L('Français', 'French')}</option><option value="en" ${demoExtras.erpLang === 'en' ? 'selected' : ''}>${L('Anglais', 'English')}</option></select>
+                                <small style="color:var(--text-muted);">${L('Le bouton « ERP » de la démo l’ouvre dans cette langue.', 'The demo’s "ERP" button opens it in this language.')}</small></div>
                             ${dmInput('demo-industry', L('Secteur d\'activité', 'Industry'), d.industry || '', { ph: L('Clinique dentaire', 'Dental clinic') })}
                         </div>
                     </section>
@@ -2390,6 +2398,9 @@ window.openDemoModal = (existingDemo = null, { keepBase = false } = {}) => {
         getToken: token, apiBase: API_BASE,
         tone: () => currentDemo.logoTone, saveTone: saveField('logoTone')
     });
+    // Opening languages (site, ERP demo): saved on the demo right away
+    $id('demo-lang-open')?.addEventListener('change', (e) => { demoExtras.lang = e.target.value; saveField('lang')(e.target.value).then(ok => ok !== false && window.showToast?.(L('Langue d’ouverture enregistrée.', 'Opening language saved.'), 'success')); });
+    $id('demo-erp-lang')?.addEventListener('change', (e) => { const v = e.target.value || null; demoExtras.erpLang = v; saveField('erpLang')(v).then(ok => ok !== false && window.showToast?.(L('Langue de la démo ERP enregistrée.', 'ERP demo language saved.'), 'success')); });
     mountRevLook($id('drl-root'), {
         state: { get: () => demoExtras.revLook || {}, set: (r) => { demoExtras.revLook = r; } },
         demo: () => readDemoForm(),
