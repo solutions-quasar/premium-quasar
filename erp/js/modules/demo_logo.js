@@ -383,12 +383,16 @@ function toneOfCanvas(cv) {
     for (let x = 0; x < W; x += step) for (const y of [0, H - 1]) { edge++; if (p[(y * W + x) * 4 + 3] > 200) solid++; }
     for (let y = 0; y < H; y += step) for (const x of [0, W - 1]) { edge++; if (p[(y * W + x) * 4 + 3] > 200) solid++; }
     if (solid > edge * 0.6) return 'opaque';
+    let light = 0, dark = 0;
     for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) {
         const o = (y * W + x) * 4;
         if (p[o + 3] < 128) continue;
-        sum += (0.2126 * p[o] + 0.7152 * p[o + 1] + 0.0722 * p[o + 2]) / 255; n++;
+        const L = (0.2126 * p[o] + 0.7152 * p[o + 1] + 0.0722 * p[o + 2]) / 255; n++;
+        if (L > 0.72) light++; else if (L < 0.35) dark++;
     }
-    return n < 20 ? null : (sum / n > 0.72 ? 'light' : 'dark');
+    if (n < 20) return null;
+    const ls = light / n, ds = dark / n;   // light / mixed (own contrast, never recoloured) / dark
+    return ls >= 0.8 && ds < 0.08 ? 'light' : ls >= 0.25 && ds >= 0.08 ? 'mixed' : 'dark';
 }
 
 export function mountLogo(root, { state, demo, persist, setLogoUrl, upload, getToken, apiBase, tone, saveTone }) {

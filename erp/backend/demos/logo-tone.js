@@ -2,7 +2,7 @@
  * Is a demo's logo light (white / very pale, made for dark backgrounds)? Then the demo site shows it dark on the
  * white menu bar (after scrolling), where it would otherwise be invisible. See /demo/template-loader.js (lg-tone-light).
  *
- * logoTone(url) → 'light' | 'dark' | 'opaque' (the image has its own background: never recoloured) | null (unknown).
+ * logoTone(url) → 'light' | 'mixed' | 'dark' | 'opaque' (own background: never recoloured) | null (unknown).
  * Reads PNG (no extra library: zlib is enough) and SVG (its fill / stroke colours). JPG = 'opaque'. Others = null.
  * Stored on the demo as logoTone = { url, tone, at } by the Firestore trigger demoLogoTone (erp/backend/index.js),
  * so batch demos, AI demos and logos changed in the ERP all get it.
@@ -15,6 +15,12 @@ const MAX_BYTES = 6e6;
 const LIGHT = 0.72;   // mean lightness of the logo's visible pixels above which it is "light" (white 1, #ccc .8, gold .66)
 
 const lightness = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+/**
+ * light: (almost) all white / pale → shown dark on light bars, as is on photos
+ * mixed: clear AND dark parts (a white disc with dark letters…) → its own contrast, never recoloured
+ * dark:  dark ink → shown white on photos (Auto colour), as is on light bars
+ */
+const classify = (lightShare, darkShare) => (lightShare >= 0.8 && darkShare < 0.08 ? 'light' : lightShare >= 0.25 && darkShare >= 0.08 ? 'mixed' : 'dark');
 
 function privateIp(ip) {
     if (net.isIPv4(ip)) {
@@ -111,14 +117,15 @@ function toneOfPixels({ w, h, px }) {
     for (let x = 0; x < w; x += step) for (const y of [0, h - 1]) { edge++; if (px[(y * w + x) * 4 + 3] > 200) edgeOpaque++; }
     for (let y = 0; y < h; y += step) for (const x of [0, w - 1]) { edge++; if (px[(y * w + x) * 4 + 3] > 200) edgeOpaque++; }
     if (edgeOpaque > edge * 0.6) return 'opaque';
-    let sum = 0, n = 0;
+    let n = 0, light = 0, dark = 0;
     for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
         const o = (y * w + x) * 4, a = px[o + 3];
         if (a < 128) continue;
-        sum += lightness(px[o], px[o + 1], px[o + 2]); n++;
+        const L = lightness(px[o], px[o + 1], px[o + 2]); n++;
+        if (L > LIGHT) light++; else if (L < 0.35) dark++;
     }
     if (n < 20) return null;
-    return sum / n > LIGHT ? 'light' : 'dark';
+    return classify(light / n, dark / n);
 }
 
 // ---------- SVG ----------
@@ -139,7 +146,7 @@ function toneOfSvg(text) {
     const real = cols.filter(Boolean);
     if (!real.length) return /\bfill\s*=\s*["']?none/i.test(text) ? null : 'dark';   // no colour at all: SVG default is black
     const L = real.map(c => lightness(parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)));
-    return L.reduce((a, b) => a + b, 0) / L.length > LIGHT ? 'light' : 'dark';
+    return classify(L.filter(v => v > LIGHT).length / L.length, L.filter(v => v < 0.35).length / L.length);
 }
 
 async function logoTone(url) {
@@ -163,4 +170,4 @@ async function onDemoWrite(after, ref) {
     return tone;
 }
 
-module.exports = { logoTone, onDemoWrite, _decodePng: decodePng, _toneOfPixels: toneOfPixels, _toneOfSvg: toneOfSvg };
+module.exports = { logoTone, onDemoWrite, classify, _decodePng: decodePng, _toneOfPixels: toneOfPixels, _toneOfSvg: toneOfSvg };

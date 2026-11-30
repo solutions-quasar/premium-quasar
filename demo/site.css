@@ -2603,7 +2603,7 @@ html.hl-left .hero-cue { left: auto; right: clamp(20px, 4vw, 48px); transform: n
 :is(.hero .btn-primary, .site-header .nav-acts .btn-primary):hover .material-icons-round { transform: translateX(4px); }
 /* Visitors who ask their device for less motion get none (html.rm, set by template-loader.js; ?motion=1 forces it) */
 /* Glow: a soft halo of the brand colour breathes around the button */
-html:not(.rm).cta-glow :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { animation: ctaGlow 3.2s ease-in-out infinite; }
+html.cta-glow :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { animation: ctaGlow 3.2s ease-in-out infinite; }
 /* Shine: a light streak crosses the button every few seconds */
 html:not(.rm).cta-shine :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { overflow: hidden; isolation: isolate; }
 html:not(.rm).cta-shine :is(.hero .btn-primary, .site-header .nav-acts .btn-primary)::after {
@@ -2616,8 +2616,8 @@ html:not(.rm).cta-arrow :is(.hero .btn-primary, .site-header .nav-acts .btn-prim
 /* Breathe: the button grows very slightly and back */
 html:not(.rm).cta-breathe :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { animation: ctaBreathe 3.4s ease-in-out infinite; }
 /* Ring: a soft ring moves away from the button */
-html:not(.rm).cta-ring :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { animation: ctaRing 2.5s ease-out infinite 1s; }
-html:not(.rm):is(.cta-glow, .cta-breathe, .cta-ring) :is(.hero .btn-primary, .site-header .nav-acts .btn-primary):hover { animation-play-state: paused; }
+html.cta-ring :is(.hero .btn-primary, .site-header .nav-acts .btn-primary) { animation: ctaRing 2.5s ease-out infinite 1s; }
+html:is(.cta-glow, .cta-breathe, .cta-ring) :is(.hero .btn-primary, .site-header .nav-acts .btn-primary):hover { animation-play-state: paused; }
 @keyframes ctaGlow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent), 0 6px 18px -10px color-mix(in srgb, var(--accent) 60%, transparent); } 50% { box-shadow: 0 0 22px 2px color-mix(in srgb, var(--accent) 45%, transparent), 0 6px 18px -10px color-mix(in srgb, var(--accent) 60%, transparent); } }
 @keyframes ctaShine { 0%, 62% { transform: translateX(-120%); } 82%, 100% { transform: translateX(120%); } }
 @keyframes ctaArrow { 0%, 55%, 100% { transform: none; } 62% { transform: translateX(4px); } 69% { transform: none; } 76% { transform: translateX(4px); } 83% { transform: none; } }
@@ -2896,3 +2896,10 @@ html:not(.rm):is(.cta-glow, .cta-breathe, .cta-ring) :is(.hero .btn-primary, .si
     .rv-card blockquote { -webkit-line-clamp: 7; font-size: 1rem; }
 }
 .rv-big .rv-top { padding-right: 44px; }
+
+/* Logos with their own contrast (white disc with dark letters…): never turned into a white or black silhouette */
+html.lg-col-auto.lg-tone-mixed .lg img { filter: none !important; }
+/* White logos are already white on the photo: shown as they are (no silhouette) */
+html.lg-col-auto.lg-tone-light body.hero-full .site-header:not(.solid) .lg img { filter: none !important; }
+/* The ring and the glow of the main button are soft light effects (nothing moves across the page): they stay on
+   even when the device asks for less motion; the 3D tilt, the arrow and the breathing still follow that setting */

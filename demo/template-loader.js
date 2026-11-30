@@ -235,7 +235,7 @@ function applyLogo(raw) {
     [...html.classList].filter(c => /^lg-/.test(c)).forEach(c => html.classList.remove(c));
     html.classList.add(`lg-bg-${LOGO.bg}`, `lg-col-${LOGO.color}`, `lg-sh-${LOGO.shape}`);
     // White / pale logo (measured by the server or the ERP, see erp/backend/demos/logo-tone.js): dark on light places
-    if (raw.logoTone?.tone === 'light' && raw.logoTone.url === raw.logoUrl) html.classList.add('lg-tone-light');
+    if (['light', 'mixed'].includes(raw.logoTone?.tone) && raw.logoTone.url === raw.logoUrl) html.classList.add(`lg-tone-${raw.logoTone.tone}`);
     const n = (v, a, b, d) => Math.max(a, Math.min(b, Number(v) || d));
     html.style.setProperty('--logo-h', `${n(LOGO.h, 20, 160, 64)}px`);
     html.style.setProperty('--logo-hm', `${n(LOGO.hm, 18, 110, 48)}px`);

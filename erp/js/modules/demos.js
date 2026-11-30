@@ -7,7 +7,7 @@ import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './de
 import { sectionsBlock, mountSectionsEditor } from './demo_sections.js?v=1';
 import { designsSection, mountDesigns } from './demo_designs.js?v=8';
 import { widgetBlock, mountWidget } from './demo_widget.js?v=2';
-import { logoBlock, mountLogo } from './demo_logo.js?v=5';
+import { logoBlock, mountLogo } from './demo_logo.js?v=6';
 import { navBlock, mountNav } from './demo_nav.js?v=3';
 import { mbarBlock, mountMbar } from './demo_mbar.js?v=2';
 import { heroLookBlock, mountHeroLook } from './demo_hero_look.js?v=4';
