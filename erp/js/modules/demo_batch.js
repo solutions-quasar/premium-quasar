@@ -245,3 +245,139 @@ export function openDemoBatch({ L, token, apiRoot, publicSite, openDemo, reload 
     }
     loadBatches();
 }
+
+/**
+ * ERP › Leads › "Importer": a spreadsheet of leads (CSV / Excel), leads only — no demo is built.
+ * Same reading and column matching as the demo batch. New leads get status NEW and no sequence (nothing is sent);
+ * leads already there (same website or phone) are kept and only get the industry when they had none.
+ * An industry can be given for the whole file (e.g. "Résidence funéraire") when it has no industry column.
+ * Backend: erp/backend/demos/batch.js › importLeads (POST /api/demos/batch/leads-preview, /batch/leads).
+ */
+export function openLeadImport({ L, token, apiRoot, onDone }) {
+    const api = async (path, body) => {
+        const res = await fetch(`${apiRoot}/api/demos${path}`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+    };
+    const ov = document.createElement('div');
+    ov.className = 'crm-modal-overlay';
+    ov.style.cssText = 'z-index:9999; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
+    ov.innerHTML = `
+        <style>
+            .li-card{width:min(940px,100%);padding:26px;display:flex;flex-direction:column;gap:14px;background:var(--bg-card);max-height:calc(100vh - 32px);overflow-y:auto}
+            .li-drop{display:flex;align-items:center;justify-content:center;gap:10px;padding:22px;border:1.5px dashed var(--border-color,#444);border-radius:12px;cursor:pointer;color:var(--text-muted)}
+            .li-drop.on,.li-drop:hover{border-color:var(--gold);color:var(--gold)}
+            .li-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+            .li-map label{display:flex;flex-direction:column;gap:3px;font-size:.72rem;text-transform:uppercase;color:var(--text-muted)}
+            .li-map select,.li-map input{font-size:.85rem;padding:6px 8px}
+            .li-tbl{width:100%;border-collapse:collapse;font-size:.82rem}
+            .li-tbl th,.li-tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border-color,#333);vertical-align:top}
+            .li-tbl th{font-size:.7rem;text-transform:uppercase;color:var(--text-muted);position:sticky;top:0;background:var(--bg-card)}
+            .li-wrap{max-height:300px;overflow:auto;border:1px solid var(--border-color,#333);border-radius:10px}
+            .li-tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.72rem;color:#fff;white-space:nowrap}
+            .li-est{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+            .li-est>div{padding:12px 14px;border-radius:10px;background:rgba(201,168,76,.08);border:1px solid rgba(201,168,76,.25)}
+            .li-est b{display:block;font-size:1.25rem;color:var(--gold)}.li-est span{font-size:.75rem;color:var(--text-muted)}
+            .li-row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+            .li-muted{color:var(--text-muted);font-size:.8rem}
+        </style>
+        <div class="card li-card">
+            <div class="li-row">
+                <div style="display:flex;align-items:center;gap:10px;"><span class="material-icons" style="color:var(--gold);">upload_file</span>
+                    <h3 style="margin:0;font-size:1.15rem;">${L('Importer des leads', 'Import leads')}</h3></div>
+                <button type="button" class="btn btn-secondary" data-x>${L('Fermer', 'Close')}</button>
+            </div>
+            <p class="li-muted" style="margin:0;">${L('Un fichier Excel ou CSV, une ligne par entreprise. Les nouveaux leads sont ajoutés au statut NEW, <b>sans séquence</b> : rien n’est envoyé. Les leads déjà présents (même site ou même téléphone) ne sont pas recréés. Aucune démo n’est créée (pour ça : Démos Web › Lot de démos).', 'An Excel or CSV file, one row per business. New leads are added with status NEW, <b>no sequence</b>: nothing is sent. Leads already there (same website or phone) are not created again. No demo is built (for that: Web demos › Demo batch).')}</p>
+            <label class="li-drop" tabindex="0"><input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.ods" hidden>
+                <span class="material-icons">upload_file</span><span data-fname>${L('Glissez le fichier ici ou cliquez (.xlsx, .xls, .csv)', 'Drop the file here or click (.xlsx, .xls, .csv)')}</span></label>
+            <div data-step2 hidden style="display:flex;flex-direction:column;gap:12px;">
+                <div class="li-muted">${L('Colonnes reconnues : vérifiez, puis cliquez Vérifier.', 'Matched columns: check them, then click Check.')}</div>
+                <div class="li-map" data-map></div>
+                <div class="li-map"><label>${L('Industrie pour les lignes sans industrie', 'Industry for rows without one')}<input class="form-input" data-allind placeholder="${L('ex. : Résidence funéraire', 'e.g. Funeral home')}"></label></div>
+                <div class="li-row"><span class="li-muted" data-count></span>
+                    <button type="button" class="btn btn-primary" data-check style="display:flex;align-items:center;gap:6px;"><span class="material-icons" style="font-size:18px;">fact_check</span> ${L('Vérifier', 'Check')}</button></div>
+            </div>
+            <div data-step3 hidden style="display:flex;flex-direction:column;gap:12px;"></div>
+            <div class="li-muted" data-status style="min-height:1.2em;"></div>
+        </div>`;
+    document.body.appendChild(ov);
+    const $ = (s) => ov.querySelector(s);
+    const close = () => ov.remove();
+    $('[data-x]').onclick = close;
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    const status = (m, err) => { $('[data-status]').textContent = m || ''; $('[data-status]').style.color = err ? '#ef4444' : ''; };
+    let table = [], map = {};
+    const rowsOut = () => {
+        const all = $('[data-allind]').value.trim();
+        return table.slice(1).map(r => Object.fromEntries(FIELDS.map(([k]) => [k, map[k] >= 0 ? String(r[map[k]] ?? '').trim() : ''])))
+            .filter(r => Object.values(r).some(Boolean)).map(r => (r.industry || !all ? r : { ...r, industry: all }));
+    };
+    async function load(file) {
+        status(L('Lecture du fichier…', 'Reading the file…'));
+        try { table = await readFile(file); } catch (e) { return status(L(`Fichier illisible : ${e.message}`, `Unreadable file: ${e.message}`), true); }
+        if (table.length < 2) return status(L('Le fichier ne contient aucune ligne de données.', 'The file has no data rows.'), true);
+        $('[data-fname]').textContent = `${file.name} · ${table.length - 1} ${L('lignes', 'rows')}`;
+        map = guess(table[0]);
+        const opts = (k) => `<option value="-1">—</option>${table[0].map((h, i) => `<option value="${i}" ${map[k] === i ? 'selected' : ''}>${esc(h || `${L('Colonne', 'Column')} ${i + 1}`)}</option>`).join('')}`;
+        $('[data-map]').innerHTML = FIELDS.map(([k, fr, en]) => `<label>${L(fr, en)}<select class="form-input" data-k="${k}">${opts(k)}</select></label>`).join('');
+        $('[data-map]').querySelectorAll('select').forEach(s => s.onchange = () => { map[s.dataset.k] = Number(s.value); $('[data-step3]').hidden = true; });
+        $('[data-count]').textContent = `${table.length - 1} ${L('lignes dans le fichier', 'rows in the file')}${table.length - 1 > 2000 ? L(' (2 000 max par import)', ' (2,000 max per import)') : ''}`;
+        $('[data-step2]').hidden = false; $('[data-step3]').hidden = true;
+        status(map.name < 0 && map.website < 0 ? L('Choisissez au moins la colonne Entreprise ou Site web.', 'Pick at least the Business or Website column.') : '', map.name < 0 && map.website < 0);
+    }
+    const input = $('.li-drop input');
+    input.onchange = () => input.files[0] && load(input.files[0]);
+    const drop = $('.li-drop');
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('on'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('on'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+    $('[data-allind]').oninput = () => { $('[data-step3]').hidden = true; };
+
+    $('[data-check]').onclick = async () => {
+        if (map.name < 0 && map.website < 0) return status(L('Choisissez au moins la colonne Entreprise ou Site web.', 'Pick at least the Business or Website column.'), true);
+        const btn = $('[data-check]'); btn.disabled = true;
+        status(L('Vérification des leads existants…', 'Checking existing leads…'));
+        try { await show(await api('/batch/leads-preview', { rows: rowsOut() })); status(''); }
+        catch (e) { status(e.message, true); }
+        finally { btn.disabled = false; }
+    };
+    async function show(p) {
+        const { industryOf, industriesIn } = await import('../services/industryService.js?v=2');
+        const rows = p.rows.map(r => ({ ...r, kind: r.action === 'invalid' ? 'invalid' : r.action === 'duplicate' ? 'duplicate' : r.match ? 'existing' : 'new' }));
+        const n = (k) => rows.filter(r => r.kind === k).length;
+        const fresh = n('new');
+        const inds = industriesIn(rows.filter(r => r.kind !== 'invalid').map(r => ({ category: r.industry, business_name: r.name })));
+        const TAG = { new: [L('Nouveau', 'New'), '#16a34a'], existing: [L('Déjà là', 'Already there'), '#64748b'], duplicate: [L('Doublon', 'Duplicate'), '#d97706'], invalid: [L('Sans nom ni site', 'No name or website'), '#dc2626'] };
+        const el = $('[data-step3]');
+        el.hidden = false;
+        el.innerHTML = `
+            <div class="li-est">
+                <div><b>${fresh}</b><span>${L('nouveaux leads', 'new leads')}</span></div>
+                <div><b>${n('existing')}</b><span>${L('déjà dans les leads (gardés)', 'already in leads (kept)')}</span></div>
+                <div><b>${n('duplicate') + n('invalid')}</b><span>${L('doublons ou lignes vides (ignorés)', 'duplicates or empty rows (skipped)')}</span></div>
+            </div>
+            <div class="li-muted">${L('Industries du fichier', 'Industries in the file')} : ${inds.slice(0, 6).map(i => `<b style="color:var(--text-main)">${esc(i.label)}</b> ${i.count}`).join(' · ') || '—'}${p.truncated ? ` · <b>${L('Seules les 2 000 premières lignes sont prises.', 'Only the first 2,000 rows are used.')}</b>` : ''}</div>
+            <div class="li-wrap"><table class="li-tbl"><thead><tr><th>${L('Entreprise', 'Business')}</th><th>${L('Industrie', 'Industry')}</th><th>${L('Ville', 'City')}</th><th>${L('Téléphone', 'Phone')}</th><th></th></tr></thead><tbody>
+                ${rows.slice(0, 500).map(r => `<tr><td>${esc(r.name || '—')}${r.website ? `<div class="li-muted">${esc(r.website.replace(/^https?:\/\/(www\.)?/, ''))}</div>` : ''}</td><td>${esc(industryOf({ category: r.industry, business_name: r.name }).label)}</td><td>${esc([r.city, r.state].filter(Boolean).join(', '))}${r.us ? ' · US' : ''}</td><td>${esc(r.phone || '')}</td><td><span class="li-tag" style="background:${TAG[r.kind][1]}">${TAG[r.kind][0]}</span></td></tr>`).join('')}
+            </tbody></table></div>
+            <div class="li-row">
+                <input class="form-input" data-name placeholder="${L('Nom de l’import (optionnel), ex. : Maisons funéraires Québec', 'Import name (optional), e.g. Funeral homes Quebec')}" style="flex:1;min-width:220px;">
+                <button type="button" class="btn btn-primary" data-go ${fresh ? '' : 'disabled'} style="display:flex;align-items:center;gap:6px;"><span class="material-icons" style="font-size:18px;">person_add</span> ${L(`Importer ${fresh} lead${fresh > 1 ? 's' : ''}`, `Import ${fresh} lead${fresh > 1 ? 's' : ''}`)}</button>
+            </div>`;
+        el.querySelector('[data-go]').onclick = async () => {
+            const ok = await window.erpConfirm(L(`Ajouter ${fresh} lead${fresh > 1 ? 's' : ''} au statut NEW, sans séquence ? Rien n’est envoyé.`, `Add ${fresh} lead${fresh > 1 ? 's' : ''} with status NEW, no sequence? Nothing is sent.`), L('Importer', 'Import'));
+            if (!ok) return;
+            const go = el.querySelector('[data-go]'); go.disabled = true;
+            status(L('Import en cours…', 'Importing…'));
+            try {
+                const r = await api('/batch/leads', { rows: rowsOut(), name: el.querySelector('[data-name]').value.trim() });
+                window.showToast?.(L(`${r.created} lead${r.created > 1 ? 's' : ''} importé${r.created > 1 ? 's' : ''}${r.tagged ? ` · industrie ajoutée à ${r.tagged} lead${r.tagged > 1 ? 's' : ''} existant${r.tagged > 1 ? 's' : ''}` : ''}.`, `${r.created} lead${r.created > 1 ? 's' : ''} imported${r.tagged ? ` · industry added to ${r.tagged} existing lead${r.tagged > 1 ? 's' : ''}` : ''}.`), 'success');
+                // When the file is mostly one industry, the leads page shows it right away
+                const top = inds[0];
+                close();
+                onDone?.({ ...r, industry: top && top.key !== '_none' && top.count >= rows.length * 0.6 ? top.key : null });
+            } catch (err) { status(err.message, true); go.disabled = false; }
+        };
+    }
+}
