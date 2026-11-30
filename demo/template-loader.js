@@ -318,7 +318,7 @@ function applyMbar(raw) {
  * cta: soft animation of the main button (hero + menu bar): none | glow | shine | arrow | breathe | ring | tilt (3D, /demo/cta3d.js).
  */
 // Default since 2026-11-30: "Moderne verre"
-const HERO_DEFAULTS = { frame: 'framed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
+const HERO_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
 let HL = { ...HERO_DEFAULTS };
 function applyHeroLook(raw) {
     const h = { ...HERO_DEFAULTS, ...(raw.heroLook || {}) };

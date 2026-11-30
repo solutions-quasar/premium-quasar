@@ -129,7 +129,7 @@ async function cloneFromMaster(lead, master = 'funeral') {
     const cities = String(lead.city || '').split(/\s*[\/;|]\s*/).map(s => s.trim()).filter(Boolean);
     if (cities.length > 1) notes.push(`Plusieurs villes : ${cities.join(', ')}. La démo affiche ${cities[0]}.`);
     const region = String(lead.state || lead.province || '').trim();
-    const us = resolveLeadCountry(lead) === 'US';
+    let us = resolveLeadCountry(lead) === 'US';
 
     let site = null;
     if (lead.website) {
@@ -142,6 +142,11 @@ async function cloneFromMaster(lead, master = 'funeral') {
     const street = String(lead.street_address || '').trim();
     const address = String(lead.address || '').trim() && !/\//.test(lead.address) ? lead.address
         : addressFromJsonLd(site?.jsonLd) || [street, cities[0], [region, lead.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    // A Canadian address (province + postal code) read on the business's own site wins over a guess from the phone
+    if (us && /\b(QC|ON|NB|NS|PE|NL|MB|SK|AB|BC|YT|NT|NU)\b\s+[A-Z]\d[A-Z]\s?\d[A-Z]\d/i.test(address)) {
+        us = false;
+        notes.push('Adresse canadienne trouvée sur le site : démo en version canadienne (CAD, français).');
+    }
     const color = site ? brandColor(site.themeColor, site.colors) : '';
     // Social networks linked from the home page (footer icons)
     const social = {};

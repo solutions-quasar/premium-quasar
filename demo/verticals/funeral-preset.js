@@ -153,7 +153,9 @@ export function funeralPreset({ lang2 = 'fr', currency = 'CAD', name = '' } = {}
         ['Catholique', 'Protestante', 'Orthodoxe', 'Juive', 'Musulmane', 'Hindoue', 'Bouddhiste', 'Cérémonies autochtones', 'Non religieuse'],
         ['Católica', 'Protestante', 'Ortodoxa', 'Judía', 'Musulmana', 'Hindú', 'Budista', 'Ceremonias indígenas', 'No religiosa']));
 
-    const svc = (en, fr, es, den, dfr, des) => ({ ...f('title', L(en, fr, es)), ...f('description', L(den, dfr, des)), price: '', image: '' });
+    // One photo per service, shared by every funeral demo (no image generation per demo)
+    const SVC_IMG = { 'Traditional burial': 'burial', 'Cremation': 'cremation', 'Celebration of life': 'celebration', 'Green burial': 'green', 'Veterans’ honours': 'military', 'Pre-planning': 'preplanning' };
+    const svc = (en, fr, es, den, dfr, des) => ({ ...f('title', L(en, fr, es)), ...f('description', L(den, dfr, des)), price: '', image: SVC_IMG[en] ? `${IMG}/funeral-svc-${SVC_IMG[en]}.webp` : '' });
     const services = [
         svc('Traditional burial', 'Inhumation traditionnelle', 'Entierro tradicional', 'Visitation, funeral service and committal, arranged with care at our chapel or your place of worship.', 'Visites, funérailles et mise en terre, organisées avec soin dans notre chapelle ou votre lieu de culte.', 'Velorio, servicio y sepultura, organizados con cuidado en nuestra capilla o en su lugar de culto.'),
         svc('Cremation', 'Crémation', 'Cremación', 'From simple direct cremation to a full memorial service, always in our own care.', 'De la crémation directe à la cérémonie complète, toujours entre nos mains.', 'Desde la cremación directa hasta un homenaje completo, siempre bajo nuestro cuidado.'),

@@ -8,7 +8,7 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export const HERO_LOOK_DEFAULTS = { frame: 'framed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
+export const HERO_LOOK_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
 const PRESETS = [
     [['Moderne verre', 'Modern glass'], HERO_LOOK_DEFAULTS],
     [['Centré élégant', 'Centred elegant'], { frame: 'framed', align: 'center', proof: 'inside', second: 'glass', shade: 'strong', height: 'full', cue: false }],

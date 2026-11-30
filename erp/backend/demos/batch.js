@@ -50,6 +50,9 @@ function countryOf(r) {
     // Full address only: "123 Main St, Los Angeles, CA 90012" / "…, QC G5L 7C1"
     const tail = String(r.address || '').match(/,\s*([A-Za-z .]+?)\s+(\d{5}(?:-\d{4})?|[A-Z]\d[A-Z] ?\d[A-Z]\d)\s*(?:,\s*[A-Za-z .]+)?$/i);
     if (tail) return /\d{5}/.test(tail[2]) && usState(tail[1]) ? 'US' : (/[A-Z]\d[A-Z]/i.test(tail[2]) ? 'CA' : '');
+    // A toll-free number (800, 888…) says nothing about the country
+    const npa = digits(r.phone).slice(0, 3);
+    if (/^8(00|33|44|55|66|77|88)$/.test(npa)) return '';
     const p = resolve({ phone: r.phone });
     return p === 'US' || p === 'CA' ? p : '';
 }
