@@ -651,6 +651,9 @@ function hero(d, name) {
     </div></section>`;
 }
 
+// Selling points under the hero on phones (when the hero shows them as chips on computers): none (default since
+// 2026-11-30: they repeat the hero badges and the services right below) | list | marquee | cards | chips
+const PROOF_PHONE = 'none';
 function proofItems(d) {
     const hl = pick(COPY, 'highlights');
     const items = (Array.isArray(hl) ? hl : []).filter(Boolean).slice(0, 4);
@@ -661,7 +664,13 @@ function proof(d) {
     if (!items.length) return '';
     // Shown inside the hero on computers (heroLook.proof = 'inside'); the strip stays for phones only
     const phoneOnly = HL.proof === 'inside' && D.style === 'immersive';
-    return `<div class="proof${phoneOnly ? ' proof-phone' : ''}"><div class="wrap"><ul style="--n:${items.length}">${items.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('')}</ul></div></div>`;
+    const lis = items.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('');
+    if (!phoneOnly) return `<div class="proof"><div class="wrap"><ul style="--n:${items.length}">${lis}</ul></div></div>`;
+    // Phones: the selling points under the hero — marquee (a ribbon of pills sliding by), cards (2 × 2 mini cards)
+    // or chips (glass pills over the bottom of the photo, swiped sideways); ?pstyle= previews another one
+    const ps = ['list', 'marquee', 'cards', 'chips'].includes(params.get('pstyle')) ? params.get('pstyle') : PROOF_PHONE;
+    if (ps === 'none') return '';
+    return `<div class="proof proof-phone ps-${ps}"><div class="wrap"><ul class="ps-track" style="--n:${items.length}">${lis}</ul>${ps === 'marquee' ? `<ul class="ps-track" aria-hidden="true">${lis}</ul>` : ''}</div></div>`;
 }
 
 function services(d) {
@@ -696,7 +705,8 @@ function about(d, name, proofShown) {
     const text = pick(d, 'aboutText');
     if (!text) return '';
     const hl = pick(COPY, 'highlights');
-    const checks = proofShown ? [] : (Array.isArray(hl) ? hl : []).filter(Boolean).slice(0, 4);
+    // No second list of the selling points: already in the strip, or as chips in the hero
+    const checks = proofShown || (HL.proof === 'inside' && D.style === 'immersive') ? [] : (Array.isArray(hl) ? hl : []).filter(Boolean).slice(0, 4);
     const lay = d.aboutImage ? AL.layout : 'classic';
     // Badge on the photo: the real Google rating when it is a strength, else where the business is
     const g = d.google, place = placeOf(d.address);
@@ -1006,7 +1016,8 @@ let closeDrawer = () => { };
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.getElementById('lightbox').hidden = true; closeDrawer(); } });
 
-const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp` : '/demo/erp.html', location.origin); if (!d.slug) u.searchParams.set('id', d.id); u.searchParams.set('lang', ES ? 'en' : LANG); if (design) u.searchParams.set('design', String(design + 1)); return u.pathname + u.search; };
+let ERP_LANG = null;   // demo.erpLang (ERP editor › Langue de la démo ERP): the ERP demo's language, else the site's
+const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp` : '/demo/erp.html', location.origin); if (!d.slug) u.searchParams.set('id', d.id); u.searchParams.set('lang', ERP_LANG || (ES ? 'en' : LANG)); if (design) u.searchParams.set('design', String(design + 1)); return u.pathname + u.search; };
 
 function switcher(designs, current, d) {
     const priceBadge = CTA?.formatPrice ? CTA.formatPrice() : null;
@@ -1259,6 +1270,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
     applySvcLook(raw);
     applyAboutLook(raw);
     applyRevLook(raw);
+    ERP_LANG = ['fr', 'en'].includes(raw.erpLang) ? raw.erpLang : null;
     const vb = Math.max(25, Math.min(160, Number(raw.heroVideoBrightness) || 100));
     const vo = Math.max(15, Math.min(100, Number(raw.heroVideoOpacity) || 100));
     document.documentElement.style.setProperty('--hero-vid-filter', `brightness(${vb}%)`);

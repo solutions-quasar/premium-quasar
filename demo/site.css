@@ -2903,3 +2903,42 @@ html.lg-col-auto.lg-tone-mixed .lg img { filter: none !important; }
 html.lg-col-auto.lg-tone-light body.hero-full .site-header:not(.solid) .lg img { filter: none !important; }
 /* The ring and the glow of the main button are soft light effects (nothing moves across the page): they stay on
    even when the device asks for less motion; the 3D tilt, the arrow and the breathing still follow that setting */
+
+/* ---------- Selling points under the hero on phones (.proof-phone.ps-*) ---------- */
+@media (max-width: 680px) {
+    /* Marquee: a ribbon of pills sliding by, fading at both edges */
+    .proof.ps-marquee { border: 0; }
+    .proof.ps-marquee .wrap { display: flex; overflow: hidden; padding-inline: 0; max-width: none;
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+    .proof.ps-marquee .ps-track { display: flex; flex-shrink: 0; gap: 10px; padding: 18px 10px 18px 0; margin: 0; animation: psMarquee 24s linear infinite; }
+    html.rm .proof.ps-marquee .ps-track { animation: none; }
+    html.rm .proof.ps-marquee .wrap { overflow-x: auto; }
+    html.rm .proof.ps-marquee .ps-track[aria-hidden] { display: none; }
+    .proof.ps-marquee li {
+        flex: none; white-space: nowrap; padding: 10px 16px 10px 12px; border-radius: 999px; font-size: .88rem;
+        background: color-mix(in srgb, var(--accent) 9%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
+    }
+    /* Cards: 2 × 2 mini cards, the icon in a round of the brand colour */
+    .proof.ps-cards { border: 0; }
+    .proof.ps-cards .ps-track { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 20px 0 8px; }
+    .proof.ps-cards li {
+        flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 14px 16px; font-size: .88rem; line-height: 1.3;
+        border-radius: var(--r-card); background: var(--tint); box-shadow: inset 0 0 0 1px var(--line);
+    }
+    .proof.ps-cards .material-icons-round {
+        width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px;
+        background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-ink, var(--accent));
+    }
+    /* Chips: glass pills over the bottom of the photo, swiped sideways */
+    .proof.ps-chips { border: 0; position: relative; z-index: 3; margin-top: -58px; }
+    .proof.ps-chips .wrap { padding-inline: 0; }
+    .proof.ps-chips .ps-track { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px 16px; margin: 0; scroll-snap-type: x mandatory; scrollbar-width: none; }
+    .proof.ps-chips .ps-track::-webkit-scrollbar { display: none; }
+    .proof.ps-chips li {
+        flex: none; scroll-snap-align: start; white-space: nowrap; padding: 10px 16px 10px 12px; border-radius: 999px; font-size: .86rem; color: #fff;
+        background: rgba(14, 16, 20, .62); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 8px 20px -10px rgba(0, 0, 0, .5);
+        backdrop-filter: blur(14px) saturate(150%); -webkit-backdrop-filter: blur(14px) saturate(150%);
+    }
+    .proof.ps-chips .material-icons-round { color: #fff; opacity: .9; }
+}
+@keyframes psMarquee { to { transform: translateX(-100%); } }

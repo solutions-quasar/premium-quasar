@@ -534,7 +534,9 @@ async function load() {
 
     const urlLang = params.get('lang');
     // English unless the business is clearly francophone (or ?lang=…)
-    LANG = DEMO.lang2 === 'es' ? 'en' : ['fr', 'en'].includes(urlLang) ? urlLang : demoLang(DEMO);   // Spanish sites: the demo ERP stays in English
+    // Order: ?lang= in the address (the site's ERP button sets it), the language chosen for the ERP demo in the ERP
+    // editor (erpLang), English for Spanish sites, else the site's language
+    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : ['fr', 'en'].includes(DEMO.erpLang) ? DEMO.erpLang : DEMO.lang2 === 'es' ? 'en' : demoLang(DEMO);
     T = TXT[LANG]; document.documentElement.lang = LANG;
     CFG = DEMO.erp?.contacts?.length ? { ...DEMO.erp } : defaultConfig(DEMO);
     CFG.events ||= []; CFG.conversations ||= []; CFG.terms ||= {};
