@@ -37,10 +37,78 @@ async function smsApiFetch(path, options = {}) {
 
 let activeConversationId = null;
 let conversationsCache = [];
-let activeFilter = 'all'; // 'all', 'unread', 'ai_on', 'ai_off'
+// Channel chips toggle (several can be on, none = every channel); status chips are exclusive
+const SMS_CHANNELS = ['sms', 'email', 'facebook', 'instagram', 'whatsapp'];
+const SMS_CHANNEL_LABELS = { sms: 'SMS', email: 'Email', facebook: 'Messenger', instagram: 'Instagram', whatsapp: 'WhatsApp' };
+const DEFAULT_CHANNELS_KEY = 'sms_default_channels';
+
+function loadDefaultChannels() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(DEFAULT_CHANNELS_KEY) || 'null');
+        if (Array.isArray(saved)) return saved.filter(ch => SMS_CHANNELS.includes(ch));
+    } catch (e) { /* bad value: fall back to SMS */ }
+    return ['sms'];
+}
+
+let activeChannels = new Set(loadDefaultChannels());
+let activeFilter = 'all'; // status: 'all', 'replied', 'unread', 'ai_on', 'ai_off'
 let searchQuery = '';
 let unsubscribeSnapshot = null;
 let activeLeadCache = [];
+const replyDrafts = new Map(); // conversationId -> text being typed, survives any re-render
+let threadFrame = { id: null, sig: null }; // what the right pane currently shows
+
+function toMs(v) {
+    if (!v) return 0;
+    if (typeof v.toMillis === 'function') return v.toMillis();
+    if (typeof v.seconds === 'number') return v.seconds * 1000;
+    const n = new Date(v).getTime();
+    return isNaN(n) ? 0 : n;
+}
+
+// Same keywords as the backend opt-out check, plus plain refusals
+const OPT_OUT_RE = /^\s*(stop|stopall|arr[eê]te?r?|unsubscribe|cancel|quit|end|fin|d[eé]sabonn(er|ement|ez)(-moi)?)(\s+(svp|merci|please|thanks))?[\s.!?,]*$/i;
+const REFUSAL_RE = /\b(not|no longer) (really |currently )?interested\b|\bno interest\b|^\s*(no|non|nope)([\s,.]*(thanks?|thank you|merci))?[\s.!]*$|^\s*(no,?\s*(thanks?|thank you)|non,?\s*merci)\b|pas (vraiment )?int[eé]ress|aucun int[eé]r[eê]t|\bremove me\b|take me off|(stop|quit) (texting|messaging|contacting)|(do not|don'?t) (text|contact|message) (me|us)|wrong number|mauvais num[eé]ro|(arr[eê]te[zr]?|cesse[zr]?) de (m'|me |nous )/i;
+
+/**
+ * 0 = the prospect replied, 1 = no reply yet, 2 = refusal / STOP.
+ * A refusal holds until the prospect asks something or opts back in.
+ */
+function classifyConversation(msgs, leadStatus) {
+    let refused = false, optedOut = false, replied = false, lastInboundAt = 0;
+    for (const m of msgs) {
+        if (m.role !== 'user') continue;
+        replied = true;
+        lastInboundAt = Math.max(lastInboundAt, toMs(m.timestamp || m.created_at));
+        const text = String(m.content || '');
+        if (OPT_OUT_RE.test(text)) optedOut = true;
+        else if (/^\s*(start|unstop|recommencer|r[eé]activer|subscribe|reprendre)[\s.!]*$/i.test(text)) optedOut = refused = false;
+        else if (REFUSAL_RE.test(text)) refused = true;
+        else if (/\?|^\s*(yes|oui|start|unstop|ok|sure)\b|\binterested\b|int[eé]ress[eé]/i.test(text)) refused = false;
+    }
+    if (['REJECTED', 'ARCHIVED'].includes(String(leadStatus || '').toUpperCase())) refused = true;
+    return { group: refused || optedOut ? 2 : replied ? 0 : 1, optedOut, lastInboundAt };
+}
+
+function sortConversations(list) {
+    list.forEach(c => {
+        const k = classifyConversation(c.messages || [], c.leadStatus);
+        c._group = c.isTest ? 3 : k.group; // simulated contacts: always apart, at the bottom
+        c._optedOut = k.optedOut;
+        c._sortAt = k.group === 1 ? toMs(c.updatedAt) : (k.lastInboundAt || toMs(c.lastCustomerMessageAt) || toMs(c.updatedAt));
+    });
+    return list.sort((a, b) => a._group - b._group || b._sortAt - a._sortAt);
+}
+
+// Lead (business) name shown as the thread title; '' when no lead is known
+function threadLeadName(conv) {
+    const lead = conv?._leadData;
+    return conv?.companyName || lead?.business_name || lead?.company || conv?.clientName || '';
+}
+
+function frameSignature(c) {
+    return JSON.stringify([c.channel, c.clientName, c._rawCompany, c.phoneNumber, c.subject, c.aiEnabled, c.leadStatus]);
+}
 
 function escapeHtml(text) {
     if (text === null || text === undefined) return '';
@@ -211,11 +279,20 @@ export function formatLeadStatusBadge(status) {
                 bg: 'rgba(96, 165, 250, 0.12)',
                 border: 'rgba(96, 165, 250, 0.35)'
             };
-        case 'INTERESTED':
         case 'REPLIED':
             return {
+                code: 'REPLIED',
+                label: 'Répondu · à qualifier',
+                shortLabel: 'Répondu',
+                icon: 'mark_chat_read',
+                color: '#38BDF8',
+                bg: 'rgba(56, 189, 248, 0.12)',
+                border: 'rgba(56, 189, 248, 0.4)'
+            };
+        case 'INTERESTED':
+            return {
                 code: 'INTERESTED',
-                label: 'Intéressé / Répondu',
+                label: 'Intéressé',
                 shortLabel: 'Intéressé',
                 icon: 'mark_chat_unread',
                 color: '#FB923C',
@@ -261,6 +338,17 @@ export function formatLeadStatusBadge(status) {
                 color: '#34D399',
                 bg: 'rgba(52, 211, 153, 0.12)',
                 border: 'rgba(52, 211, 153, 0.35)'
+            };
+        case 'OPTED_OUT':
+        case 'REFUSED':
+            return {
+                code: s,
+                label: s === 'OPTED_OUT' ? 'STOP (désabonné)' : 'Pas intéressé',
+                shortLabel: s === 'OPTED_OUT' ? 'STOP' : 'Pas intéressé',
+                icon: 'block',
+                color: '#F87171',
+                bg: 'rgba(248, 113, 113, 0.14)',
+                border: 'rgba(248, 113, 113, 0.4)'
             };
         case 'WAITING_REPLY':
             return {
@@ -432,7 +520,7 @@ export function resolveProblemConfig(lead, conv) {
         };
     }
 
-    const auditSummary = lead?.lastAudit?.summary || lead?.audit_notes || '';
+    const auditSummary = lead?.audit_notes || '';
     return {
         category: 'general',
         label: auditSummary ? (auditSummary.length > 30 ? auditSummary.slice(0, 28) + '...' : auditSummary) : 'Audit & Conversion Web',
@@ -460,13 +548,19 @@ export function resolveLeadInfo(conv, leadData = null) {
         } else if (conv?.stalledState === 'BREAKUP_SENT') {
             rawStatus = 'BREAKUP_SENT';
         } else if (conv?.messages && conv.messages.some(m => m.role === 'user')) {
-            rawStatus = 'INTERESTED';
+            rawStatus = 'REPLIED'; // a reply alone is not interest
         } else if (conv?.messages && conv.messages.length > 0) {
             rawStatus = 'CONTACTED';
         } else {
             rawStatus = 'NEW';
         }
     }
+
+    // What the prospect wrote wins over an automatic "interested": STOP always, a refusal unless
+    // the lead already reached a later stage
+    const reply = classifyConversation(conv?.messages || [], null);
+    if (reply.optedOut) rawStatus = 'OPTED_OUT';
+    else if (reply.group === 2 && !['QUALIFIED', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED', 'ARCHIVED'].includes(String(rawStatus).toUpperCase())) rawStatus = 'REFUSED';
 
     const statusConfig = formatLeadStatusBadge(rawStatus);
     const problemConfig = resolveProblemConfig(lead, conv);
@@ -530,6 +624,15 @@ export async function fetchAndRefreshLeadForConversation(conv) {
 
             if (activeConversationId === conv.id) {
                 const refreshed = resolveLeadInfo(conv, matchedLead);
+                const titleEl = document.getElementById('sms-thread-title');
+                const subPhoneEl = document.getElementById('sms-thread-subphone');
+                const freshName = threadLeadName(conv);
+                if (titleEl && freshName) {
+                    const t = (conv.isTest ? 'TEST · ' : '') + freshName;
+                    titleEl.textContent = t;
+                    titleEl.title = t;
+                    if (subPhoneEl && conv.phoneNumber && conv.channel !== 'email') subPhoneEl.textContent = formatPhone(conv.phoneNumber);
+                }
                 const statusBtn = document.getElementById('sms-lead-status-pill');
                 const problemBtn = document.getElementById('sms-lead-problem-pill');
 
@@ -638,6 +741,9 @@ async function preloadLeadsForNewSms() {
  * Render the top-level structural layout of the SMS Module
  */
 function renderSmsModuleLayout(container) {
+    // Each opening starts on the user's default channels
+    activeChannels = new Set(loadDefaultChannels());
+    activeFilter = 'all';
     container.innerHTML = `
         <div id="sms-module-container" class="sms-module-container">
             
@@ -729,16 +835,37 @@ function renderSmsModuleLayout(container) {
                         </div>
                         
                         <!-- Filter Chips -->
-                        <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; -webkit-overflow-scrolling:touch;">
-                            <button class="sms-filter-chip active" data-filter="all">Tous</button>
-                            <button class="sms-filter-chip" data-filter="whatsapp" style="color:#25D366;">🟢 WhatsApp</button>
-                            <button class="sms-filter-chip" data-filter="instagram" style="color:#E1306C;">🟣 Instagram</button>
-                            <button class="sms-filter-chip" data-filter="facebook" style="color:#0084FF;">🔵 Messenger</button>
-                            <button class="sms-filter-chip" data-filter="sms" style="color:var(--gold);">🟡 SMS</button>
-                            <button class="sms-filter-chip" data-filter="email" style="color:#EA4335;">🔴 Email</button>
-                            <button class="sms-filter-chip" data-filter="unread">Non lus</button>
-                            <button class="sms-filter-chip" data-filter="ai_on">🤖 IA</button>
-                            <button class="sms-filter-chip" data-filter="ai_off">👤 Manuel</button>
+                        <div style="display:flex; align-items:center; gap:6px;">
+                            <div style="display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; -webkit-overflow-scrolling:touch; flex:1; min-width:0;">
+                                <button class="sms-filter-chip" data-filter="all">Tous</button>
+                                <button class="sms-filter-chip" data-channel="sms" style="color:var(--gold);">🟡 SMS</button>
+                                <button class="sms-filter-chip" data-channel="email" style="color:#EA4335;">🔴 Email</button>
+                                <button class="sms-filter-chip" data-channel="facebook" style="color:#0084FF;">🔵 Messenger</button>
+                                <button class="sms-filter-chip" data-channel="instagram" style="color:#E1306C;">🟣 Instagram</button>
+                                <button class="sms-filter-chip" data-channel="whatsapp" style="color:#25D366;">🟢 WhatsApp</button>
+                                <button class="sms-filter-chip" data-filter="replied" style="color:#4ADE80;">Ont répondu</button>
+                                <button class="sms-filter-chip" data-filter="unread">Non lus</button>
+                                <button class="sms-filter-chip" data-filter="ai_on">🤖 IA</button>
+                                <button class="sms-filter-chip" data-filter="ai_off">👤 Manuel</button>
+                            </div>
+                            <button type="button" id="btn-sms-default-channels" class="sms-filter-chip" title="Canaux par défaut" style="flex-shrink:0; margin-bottom:4px; padding:4px 6px; display:inline-flex; align-items:center;">
+                                <span class="material-icons" style="font-size:15px;">tune</span>
+                            </button>
+                        </div>
+                        <div id="sms-default-channels-panel" style="display:none; margin-top:6px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:rgba(0,0,0,0.25); font-size:0.8rem;">
+                            <div style="font-weight:700; color:var(--text-main); margin-bottom:2px;">Canaux par défaut</div>
+                            <div class="text-xs text-muted" style="margin-bottom:8px;">Canaux affichés à l'ouverture de Messages. Aucun coché = tous les canaux.</div>
+                            <div style="display:flex; flex-wrap:wrap; gap:6px 14px;">
+                                ${SMS_CHANNELS.map(ch => `
+                                <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; color:var(--text-main);">
+                                    <input type="checkbox" class="sms-default-channel-cb" value="${ch}"> ${SMS_CHANNEL_LABELS[ch]}
+                                </label>`).join('')}
+                            </div>
+                            <div id="sms-default-channels-msg" class="text-xs" style="min-height:14px; margin-top:6px; color:#F87171;"></div>
+                            <div style="display:flex; justify-content:flex-end; gap:6px;">
+                                <button type="button" id="btn-sms-default-channels-cancel" class="sms-filter-chip">Annuler</button>
+                                <button type="button" id="btn-sms-default-channels-save" class="sms-filter-chip active">Enregistrer</button>
+                            </div>
                         </div>
                     </div>
 
@@ -1105,10 +1232,11 @@ function renderSmsModuleLayout(container) {
                 }
 
                 .sms-module-container {
-                    height: calc(100dvh - 4.2rem) !important;
-                    max-height: calc(100dvh - 4.2rem) !important;
-                    gap: 8px;
-                    padding: 0 4px 6px 4px;
+                    height: 100% !important;
+                    max-height: 100% !important;
+                    gap: 6px;
+                    padding: 0 !important;
+                    margin: 0 !important;
                 }
                 .sms-top-bar {
                     padding: 8px 12px;
@@ -1155,6 +1283,15 @@ function renderSmsModuleLayout(container) {
                 }
 
                 /* When inside an active conversation on mobile (.mobile-thread-open) */
+                .sms-module-container.mobile-thread-open {
+                    height: 100vh !important;
+                    height: 100dvh !important;
+                    max-height: 100dvh !important;
+                    gap: 0 !important;
+                    padding: 0 !important;
+                    margin: 0 !important;
+                    border-radius: 0 !important;
+                }
                 .sms-module-container.mobile-thread-open .sms-top-bar {
                     display: none !important;
                 }
@@ -1166,6 +1303,8 @@ function renderSmsModuleLayout(container) {
                     width: 100% !important;
                     max-width: 100% !important;
                     height: 100% !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
                     border-radius: 0 !important;
                     border: none !important;
                 }
@@ -1326,15 +1465,68 @@ function renderSmsModuleLayout(container) {
     }
 
     // Filter Chips
-    const chips = container.querySelectorAll('.sms-filter-chip');
+    const chips = container.querySelectorAll('.sms-filter-chip[data-filter], .sms-filter-chip[data-channel]');
+    const syncChips = () => {
+        chips.forEach(c => {
+            const on = c.dataset.channel
+                ? activeChannels.has(c.dataset.channel)
+                : c.dataset.filter === 'all'
+                    ? activeChannels.size === 0 && activeFilter === 'all'
+                    : activeFilter === c.dataset.filter;
+            c.classList.toggle('active', on);
+        });
+    };
     chips.forEach(chip => {
         chip.onclick = () => {
-            chips.forEach(c => c.classList.remove('active'));
-            chip.classList.add('active');
-            activeFilter = chip.dataset.filter;
+            const ch = chip.dataset.channel;
+            const f = chip.dataset.filter;
+            if (ch) {
+                if (activeChannels.has(ch)) activeChannels.delete(ch);
+                else activeChannels.add(ch);
+            } else if (f === 'all') {
+                activeChannels.clear();
+                activeFilter = 'all';
+            } else {
+                activeFilter = activeFilter === f ? 'all' : f;
+            }
+            syncChips();
             renderConversationsList();
         };
     });
+    syncChips();
+
+    // "Canaux par défaut" panel (saved in localStorage, applied at each opening)
+    const defaultsBtn = container.querySelector('#btn-sms-default-channels');
+    const defaultsPanel = container.querySelector('#sms-default-channels-panel');
+    const defaultsMsg = container.querySelector('#sms-default-channels-msg');
+    const defaultsBoxes = container.querySelectorAll('.sms-default-channel-cb');
+    if (defaultsBtn && defaultsPanel) {
+        defaultsBtn.onclick = () => {
+            const open = defaultsPanel.style.display !== 'none';
+            if (open) { defaultsPanel.style.display = 'none'; return; }
+            const saved = loadDefaultChannels();
+            defaultsBoxes.forEach(cb => { cb.checked = saved.includes(cb.value); });
+            if (defaultsMsg) defaultsMsg.textContent = '';
+            defaultsPanel.style.display = 'block';
+        };
+        container.querySelector('#btn-sms-default-channels-cancel').onclick = () => {
+            defaultsPanel.style.display = 'none';
+        };
+        container.querySelector('#btn-sms-default-channels-save').onclick = () => {
+            const picked = [...defaultsBoxes].filter(cb => cb.checked).map(cb => cb.value);
+            try {
+                localStorage.setItem(DEFAULT_CHANNELS_KEY, JSON.stringify(picked));
+            } catch (e) {
+                if (defaultsMsg) defaultsMsg.textContent = "Impossible d'enregistrer ce choix dans ce navigateur.";
+                return;
+            }
+            activeChannels = new Set(picked);
+            syncChips();
+            renderConversationsList();
+            defaultsPanel.style.display = 'none';
+            if (window.showToast) window.showToast('Canaux par défaut enregistrés', 'success');
+        };
+    }
 
     renderEmptyThreadPane();
 }
@@ -1361,6 +1553,7 @@ function setupRealtimeListener() {
 
     try {
         const q = query(collection(db, 'conversations'));
+        let initialSelectionDone = false;
         unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
             let list = [];
             snapshot.forEach(docSnap => {
@@ -1405,8 +1598,12 @@ function setupRealtimeListener() {
                     subject: data.subject || null,
                     clientName: clientName,
                     companyName: data.companyName || '',
+                    _rawCompany: data.companyName || '',
+                    leadStatus: data.leadStatus || null,
+                    lastCustomerMessageAt: data.lastCustomerMessageAt || null,
                     leadId: data.leadId || null,
                     clientId: data.clientId || null,
+                    isTest: data.isTest === true || docSnap.id.startsWith('sim_'),
                     aiEnabled: data.aiEnabled !== false, // default true
                     unread: data.unread || false,
                     updatedAt: data.updatedAt || (lastMsg ? lastMsg.timestamp : new Date().toISOString()),
@@ -1415,11 +1612,40 @@ function setupRealtimeListener() {
                 });
             });
 
-            // Sort by updatedAt descending
-            list.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
-            conversationsCache = list;
+            // Keep the lead details already loaded for each thread
+            const previous = new Map(conversationsCache.map(c => [c.id, c]));
+            list.forEach(c => {
+                const p = previous.get(c.id);
+                if (!p || !p._leadData) return;
+                c._leadData = p._leadData;
+                if (!c.leadId) c.leadId = p.leadId;
+                if (!c.companyName) c.companyName = p.companyName;
+            });
+
+            conversationsCache = sortConversations(list);
 
             renderConversationsList();
+
+            // Opening a thread is only for the first load. Later snapshots (any message in any
+            // thread) must never rebuild the pane the user is typing in.
+            if (initialSelectionDone) {
+                const onSmsView = (window.location.hash || '').startsWith('#sms');
+                const current = activeConversationId && list.find(c => c.id === activeConversationId);
+                if (!onSmsView || !current) return;
+                if (threadFrame.id !== current.id) {
+                    selectConversation(current.id);
+                    return;
+                }
+                const sig = frameSignature(current);
+                if (threadFrame.sig !== sig) {
+                    renderActiveThreadFrame(current);
+                    fetchAndRefreshLeadForConversation(current);
+                }
+                renderActiveThreadMessages(current);
+                return;
+            }
+            if (list.length > 0) initialSelectionDone = true;
+            if (!(window.location.hash || '').startsWith('#sms')) return;
 
             // Check if deep link from URL or localStorage requests a specific conversation
             const hash = window.location.hash || '';
@@ -1592,6 +1818,11 @@ function listenToActiveConversation(conversationId) {
                 cached.updatedAt = data.updatedAt || new Date().toISOString();
             }
 
+            // The thread is on screen: a new message in it is already read
+            if (data.unread && document.visibilityState === 'visible' && window.location.hash.startsWith('#sms')) {
+                updateDoc(docRef, { unread: false }).catch(() => {});
+            }
+
             // Immediately re-render active messages
             renderActiveThreadMessages({
                 ...data,
@@ -1672,21 +1903,40 @@ async function pollSmsConversationsFallback() {
 /**
  * Render the list of conversations in the left pane based on current search & filter
  */
+const CONV_PAGE_SIZE = 35;
+let convVisibleLimit = CONV_PAGE_SIZE;
+let convLastFilterKey = '';
+let convFilteredTotal = 0;
+
+window.loadMoreSmsConversations = function() {
+    if (convVisibleLimit >= convFilteredTotal) return;
+    convVisibleLimit += CONV_PAGE_SIZE;
+    renderConversationsList();
+};
+
 function renderConversationsList() {
     const listEl = document.getElementById('sms-conversations-list');
     const countLabel = document.getElementById('sms-count-label');
     if (!listEl) return;
 
+    const filterKey = `${activeFilter}|${[...activeChannels].sort().join(',')}|${searchQuery}`;
+    const filterChanged = filterKey !== convLastFilterKey;
+    if (filterChanged) {
+        convLastFilterKey = filterKey;
+        convVisibleLimit = CONV_PAGE_SIZE;
+    }
+
     // Filter
     let filtered = conversationsCache.filter(conv => {
-        // Channel filters
-        if (activeFilter === 'whatsapp' && conv.channel !== 'whatsapp') return false;
-        if (activeFilter === 'instagram' && conv.channel !== 'instagram') return false;
-        if (activeFilter === 'facebook' && conv.channel !== 'facebook' && conv.channel !== 'meta') return false;
-        if (activeFilter === 'sms' && (conv.channel || 'sms') !== 'sms') return false;
-        if (activeFilter === 'email' && conv.channel !== 'email') return false;
+        // Channel filters (none selected = every channel)
+        if (activeChannels.size) {
+            let ch = conv.channel || 'sms';
+            if (ch === 'meta') ch = 'facebook';
+            if (!activeChannels.has(ch)) return false;
+        }
 
         // Status filter
+        if (activeFilter === 'replied' && conv._group !== 0) return false;
         if (activeFilter === 'unread' && !conv.unread) return false;
         if (activeFilter === 'ai_on' && !conv.aiEnabled) return false;
         if (activeFilter === 'ai_off' && conv.aiEnabled) return false;
@@ -1703,6 +1953,8 @@ function renderConversationsList() {
 
         return true;
     });
+
+    convFilteredTotal = filtered.length;
 
     if (countLabel) {
         countLabel.textContent = `${filtered.length} conversation${filtered.length > 1 ? 's' : ''}`;
@@ -1721,36 +1973,47 @@ function renderConversationsList() {
         return;
     }
 
-    listEl.innerHTML = filtered.map(conv => {
+    const groupCounts = [0, 0, 0, 0];
+    filtered.forEach(c => groupCounts[c._group || 0]++);
+    const groupTitles = ['Ont répondu', 'Sans réponse', 'Refus / STOP', 'Tests (simulateur)'];
+    const groupColors = ['#4ADE80', 'var(--text-muted)', '#F87171', '#C084FC'];
+    let currentGroup = -1;
+
+    const visible = filtered.slice(0, convVisibleLimit);
+    const remaining = filtered.length - visible.length;
+
+    const keepScroll = filterChanged ? 0 : listEl.scrollTop;
+    const rowsHtml = visible.map(conv => {
+        const g = conv._group || 0;
+        let groupHeader = '';
+        if (g !== currentGroup) {
+            currentGroup = g;
+            groupHeader = `<div class="sms-group-header" style="position:sticky; top:-6px; z-index:2; display:flex; justify-content:space-between; padding:8px 10px; margin:4px 0; background:var(--bg-card, #12141A); border-bottom:1px solid var(--border); font-size:0.7rem; font-weight:700; letter-spacing:0.5px; text-transform:uppercase; color:${groupColors[g]};"><span>${groupTitles[g]}</span><span>${groupCounts[g]}</span></div>`;
+        }
         const isActive = conv.id === activeConversationId;
         const channelBadge = getChannelBadge(conv.channel);
-        const displayName = conv.clientName || (conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : 'Contact'));
+        // Lead (business) name on top, number underneath; no lead = number once
+        const rowLeadName = threadLeadName(conv);
+        const rowPhone = conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : '');
+        const displayName = rowLeadName || rowPhone || 'Contact';
         const displaySub = conv.channel === 'email'
             ? (conv.subject || conv.senderEmail || 'Email')
-            : conv.companyName 
-            ? `${conv.companyName} • ${conv.phoneNumber ? formatPhone(conv.phoneNumber) : conv.senderId}`
-            : (conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : channelBadge.label));
+            : (rowLeadName ? rowPhone : '');
         const lastSnippet = conv.lastMessage?.content || 'Aucun message pour le moment';
-        const timeAgo = formatTime(conv.updatedAt || conv.lastMessage?.timestamp);
+        const timeAgo = formatTime(conv._sortAt || conv.updatedAt || conv.lastMessage?.timestamp);
         const isUnread = conv.unread;
-        const isAiOn = conv.aiEnabled;
-        const leadInfo = resolveLeadInfo(conv);
-
         // Initials for avatar
         const initials = conv.clientName
             ? conv.clientName.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
             : channelBadge.shortLabel;
 
-        return `
+        return `${groupHeader}
             <div class="sms-conv-item ${isActive ? 'active' : ''}" data-id="${conv.id}" onclick="window.selectSmsConversation('${conv.id}')">
                 <!-- Avatar with Channel Tag -->
                 <div style="position:relative; flex-shrink:0;">
                     <div style="width:40px; height:40px; border-radius:50%; background:${isActive ? 'rgba(223,165,58,0.2)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${isActive ? 'var(--gold)' : 'var(--border)'}; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:0.8rem; color:${isActive ? 'var(--gold)' : 'var(--text-main)'};">
                         ${initials}
                     </div>
-                    <span title="Canal : ${channelBadge.label}" style="position:absolute; bottom:-2px; right:-2px; width:17px; height:17px; border-radius:50%; background:${channelBadge.bg}; border:1px solid ${channelBadge.border}; color:${channelBadge.color}; display:flex; align-items:center; justify-content:center; font-size:9px; box-shadow:0 1px 3px rgba(0,0,0,0.6);">
-                        <span class="material-icons" style="font-size:10px;">${channelBadge.icon}</span>
-                    </span>
                 </div>
 
                 <!-- Info -->
@@ -1768,44 +2031,12 @@ function renderConversationsList() {
                         ${escapeHtml(displaySub)}
                     </div>
 
-                    <!-- Compact Channel, Lead Status & Problem Badges -->
-                    <div style="display:flex; align-items:center; gap:4px; margin-top:3px; flex-wrap:wrap;">
-                        <span class="sms-header-pill" style="padding:1px 6px; font-size:9px; background:${channelBadge.bg}; border-color:${channelBadge.border}; color:${channelBadge.color}; font-weight:700; display:inline-flex; align-items:center; gap:3px;">
-                            <span class="material-icons" style="font-size:10px;">${channelBadge.icon}</span>
-                            ${channelBadge.label}
-                        </span>
-                        <span class="sms-header-pill" style="padding:1px 5px; font-size:9px; background:${leadInfo.status.bg}; border-color:${leadInfo.status.border}; color:${leadInfo.status.color};">
-                            ${leadInfo.status.shortLabel}
-                        </span>
-                        <span class="sms-header-pill" style="padding:1px 5px; font-size:9px; background:${leadInfo.problem.bg}; border-color:${leadInfo.problem.border}; color:${leadInfo.problem.color};">
-                            ${escapeHtml(leadInfo.problem.shortLabel)}
-                        </span>
-                    </div>
-
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:4px;">
                         <span style="font-size:0.78rem; color:${isUnread ? 'var(--text-main)' : 'var(--text-muted)'}; font-weight:${isUnread ? '600' : 'normal'}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;">
                             ${conv.lastMessage?.role === 'assistant' ? '<span style="color:var(--gold);">Vous:</span> ' : ''}${escapeHtml(lastSnippet)}
                         </span>
                         
                         <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
-                            ${(() => {
-                                if (conv.stalledState === 'WAITING_REPLY') {
-                                    return `<span class="badge" title="En attente de réponse (Relance J+2)" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(251,146,60,0.15); color:#FB923C; border:1px solid rgba(251,146,60,0.3);">⏳ Relance J+2</span>`;
-                                } else if (conv.stalledState === 'BUMP_SENT') {
-                                    return `<span class="badge" title="Relance J+2 envoyée, Break-up J+5 si sans réponse" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(234,179,8,0.15); color:#FACC15; border:1px solid rgba(234,179,8,0.3);">⚡ Relance J+2</span>`;
-                                } else if (conv.stalledState === 'BREAKUP_SENT') {
-                                    return `<span class="badge" title="Break-up envoyé (Nurturing J+60)" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(168,85,247,0.15); color:#C084FC; border:1px solid rgba(168,85,247,0.3);">🚪 Break-up</span>`;
-                                } else if (conv.stalledState && conv.stalledState.startsWith('COLD_NURTURE')) {
-                                    return `<span class="badge" title="Cold Nurturing actif" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(16,185,129,0.15); color:#10B981; border:1px solid rgba(16,185,129,0.3);">🌱 Nurturing</span>`;
-                                } else if (conv.stalledState === 'ARCHIVED_INACTIVE') {
-                                    return `<span class="badge" title="Archivé après 6 mois sans réponse (LCAP/CASL)" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(100,116,139,0.15); color:#94A3B8; border:1px solid rgba(100,116,139,0.3);">📁 Archivé 6m</span>`;
-                                }
-                                return '';
-                            })()}
-                            ${isAiOn
-                                ? `<span class="badge" title="IA active" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(33,186,69,0.15); color:#21BA45; border:1px solid rgba(33,186,69,0.3);">🤖 IA</span>`
-                                : `<span class="badge" title="Mode manuel (IA arrêtée)" style="font-size:9px; padding:2px 6px; border-radius:10px; background:rgba(242,192,55,0.15); color:#F2C037; border:1px solid rgba(242,192,55,0.3);">👤 Manuel</span>`
-                            }
                             ${isUnread ? `<span style="width:8px; height:8px; border-radius:50%; background:var(--gold); display:inline-block; box-shadow:0 0 6px var(--gold);"></span>` : ''}
                         </div>
                     </div>
@@ -1813,6 +2044,29 @@ function renderConversationsList() {
             </div>
         `;
     }).join('');
+
+    const footerHtml = remaining > 0
+        ? `<div style="padding:12px 8px 18px; text-align:center;">
+            <button type="button" onclick="window.loadMoreSmsConversations()" style="width:100%; padding:10px 14px; border-radius:10px; border:1px solid rgba(223,165,58,.35); background:rgba(223,165,58,.1); color:var(--gold); font-size:.8rem; font-weight:700; cursor:pointer;">
+                Charger plus (${remaining} restante${remaining > 1 ? 's' : ''}) · ${visible.length}/${filtered.length}
+            </button>
+        </div>`
+        : `<div style="padding:10px 8px 16px; text-align:center; font-size:.72rem; color:var(--text-muted); opacity:.7;">
+            ${filtered.length} conversation${filtered.length > 1 ? 's' : ''} affichée${filtered.length > 1 ? 's' : ''}
+        </div>`;
+
+    listEl.innerHTML = rowsHtml + footerHtml;
+    listEl.scrollTop = keepScroll;
+
+    if (!listEl.dataset.progressiveScrollInit) {
+        listEl.addEventListener('scroll', () => {
+            if (convVisibleLimit >= convFilteredTotal) return;
+            if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 220) {
+                window.loadMoreSmsConversations();
+            }
+        }, { passive: true });
+        listEl.dataset.progressiveScrollInit = 'true';
+    }
 }
 
 window.selectSmsConversation = (id) => selectConversation(id);
@@ -1917,12 +2171,16 @@ function renderActiveThreadFrame(conv) {
     const threadPane = document.getElementById('sms-thread-pane');
     if (!threadPane) return;
 
-    const displayName = conv.clientName || (conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : 'Contact'));
+    const leadInfo = resolveLeadInfo(conv);
+    const leadName = threadLeadName(conv);
+    const displayName = (conv.isTest ? 'TEST · ' : '') + (leadName || (conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : 'Contact')));
     const formattedPhone = conv.channel === 'email'
         ? `${conv.senderEmail || conv.senderId || ''}${conv.subject ? ' • ' + conv.subject : ''}`
         : (conv.phoneNumber ? formatPhone(conv.phoneNumber) : (conv.senderId ? `@${conv.senderId}` : ''));
+    // Without a known lead the number is already the title: show it only once
+    const subPhone = (leadName || conv.channel === 'email') ? formattedPhone : '';
+    const contactPerson = leadName && conv.clientName && conv.clientName !== leadName ? conv.clientName : '';
     const isAiOn = conv.aiEnabled !== false;
-    const leadInfo = resolveLeadInfo(conv);
     const channelBadge = getChannelBadge(conv.channel);
 
     let placeholderText = "Écrire un SMS direct (+1 819 300-2831)...";
@@ -1941,6 +2199,12 @@ function renderActiveThreadFrame(conv) {
         sendBtnText = "Email";
     }
 
+    // Rebuilding the same thread keeps the caret where it was
+    const oldInput = document.getElementById('sms-reply-input');
+    const hadFocus = threadFrame.id === conv.id && oldInput && document.activeElement === oldInput;
+    const caret = hadFocus ? [oldInput.selectionStart, oldInput.selectionEnd] : null;
+    threadFrame = { id: conv.id, sig: frameSignature(conv) };
+
     threadPane.innerHTML = `
         <!-- Thread Header -->
         <div class="sms-thread-header" style="padding:10px 14px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.015); display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -1955,7 +2219,7 @@ function renderActiveThreadFrame(conv) {
                 </div>
                 <div style="min-width:0; flex:1;">
                     <div style="display:flex; align-items:center; gap:6px;">
-                        <h3 class="sms-thread-title truncate" style="margin:0; font-size:0.98rem; font-weight:700; color:var(--text-main);" id="sms-thread-title" title="${escapeHtml(displayName)}">
+                        <h3 class="sms-thread-title truncate" style="margin:0; font-size:0.98rem; font-weight:700; color:#fff;" id="sms-thread-title" title="${escapeHtml(displayName)}">
                             ${escapeHtml(displayName)}
                         </h3>
                         <button class="btn btn-xs sms-desktop-inline" id="btn-edit-contact-name" title="Modifier le nom ou entreprise" style="background:none; border:none; padding:2px; color:var(--text-muted); cursor:pointer;">
@@ -1963,12 +2227,12 @@ function renderActiveThreadFrame(conv) {
                         </button>
                     </div>
                     <div style="display:flex; align-items:center; gap:6px; margin-top:2px; font-size:0.75rem; color:var(--text-muted); flex-wrap:nowrap;">
-                        <span class="truncate">${formattedPhone || channelBadge.label}</span>
+                        <span class="truncate" id="sms-thread-subphone">${subPhone || (formattedPhone ? '' : channelBadge.label)}</span>
                         ${conv.phoneNumber ? `
                         <button class="btn btn-xs sms-desktop-inline" onclick="navigator.clipboard.writeText('${conv.phoneNumber}'); window.showToast('Numéro copié !', 'success');" title="Copier le numéro" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer;">
                             <span class="material-icons" style="font-size:13px;">content_copy</span>
                         </button>` : ''}
-                        ${conv.companyName ? `<span class="truncate sms-desktop-inline" style="max-width:140px;">• <span class="text-gold">${escapeHtml(conv.companyName)}</span></span>` : ''}
+                        ${contactPerson ? `<span class="truncate sms-desktop-inline" style="max-width:140px;">• ${escapeHtml(contactPerson)}</span>` : ''}
                         ${conv.leadId ? `<span class="sms-desktop-inline">•</span> <a href="#leads?id=${conv.leadId}" class="text-xs text-gold sms-desktop-inline" style="text-decoration:none;">Fiche Lead ↗</a>` : ''}
                         <span id="sms-lead-website-slot" style="display:inline-flex; align-items:center;">
                             ${(() => {
@@ -2250,10 +2514,22 @@ function renderActiveThreadFrame(conv) {
     const counterEl = document.getElementById('sms-char-counter');
     if (replyInput && counterEl) {
         replyInput.oninput = () => {
+            if (replyInput.value) replyDrafts.set(conv.id, replyInput.value);
+            else replyDrafts.delete(conv.id);
             const len = replyInput.value.length;
             const segments = Math.max(1, Math.ceil(len / 160));
             counterEl.innerHTML = `${len} / 160 car. <span style="color:${segments > 1 ? 'var(--gold)' : 'inherit'}; font-weight:${segments > 1 ? 'bold' : 'normal'};">(${segments} SMS)</span>`;
         };
+
+        const draft = replyDrafts.get(conv.id);
+        if (draft) {
+            replyInput.value = draft;
+            replyInput.oninput();
+        }
+        if (caret) {
+            replyInput.focus();
+            replyInput.setSelectionRange(caret[0], caret[1]);
+        }
 
         // Enter key (without shift) to send
         replyInput.onkeydown = (e) => {
@@ -2325,6 +2601,12 @@ function renderActiveThreadMessages(conv) {
 
     const msgs = (conv.messages || []).filter(m => m.role !== 'system');
 
+    // Follow the latest message unless the user scrolled up to read
+    const sameThread = messagesEl.dataset.convId === conv.id;
+    const wasAtBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
+    const keepScroll = sameThread && !wasAtBottom ? messagesEl.scrollTop : null;
+    messagesEl.dataset.convId = conv.id;
+
     if (msgs.length === 0) {
         messagesEl.innerHTML = `
             <div style="text-align:center; padding:3rem; color:var(--text-muted); margin:auto;">
@@ -2384,14 +2666,14 @@ function renderActiveThreadMessages(conv) {
         `;
     }).join('');
 
-    // Auto-scroll to bottom
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    messagesEl.scrollTop = keepScroll === null ? messagesEl.scrollHeight : keepScroll;
 }
 
 /**
  * Empty State for Right Pane
  */
 function renderEmptyThreadPane() {
+    threadFrame = { id: null, sig: null };
     const threadPane = document.getElementById('sms-thread-pane');
     if (!threadPane) return;
 
@@ -2461,8 +2743,6 @@ async function handleToggleAi(conversationId, aiEnabled) {
 async function handleSuggestReply(conversationId) {
     const btn = document.getElementById('btn-suggest-reply');
     const label = document.getElementById('btn-suggest-text');
-    const input = document.getElementById('sms-reply-input');
-    const counterEl = document.getElementById('sms-char-counter');
 
     if (!btn || !label) return;
 
@@ -2483,6 +2763,9 @@ async function handleSuggestReply(conversationId) {
         });
         const data = await resp.json();
         if (data.success && data.suggestion) {
+            replyDrafts.set(conversationId, data.suggestion);
+            const input = activeConversationId === conversationId ? document.getElementById('sms-reply-input') : null;
+            const counterEl = document.getElementById('sms-char-counter');
             if (input) {
                 input.value = data.suggestion;
                 input.focus();
@@ -2534,8 +2817,11 @@ async function handleSendReply(conversationId) {
             timestamp: new Date().toISOString()
         });
         renderActiveThreadMessages(conv);
+        const messagesEl = document.getElementById('sms-chat-messages');
+        if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
     }
     input.value = '';
+    replyDrafts.delete(conversationId);
 
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
@@ -2554,12 +2840,18 @@ async function handleSendReply(conversationId) {
                 counterEl.textContent = '0 / 160 car. (1 SMS)';
             }
             const badge = getChannelBadge(data.channel || conv?.channel);
-            window.showToast(`Message transmis avec succès via ${badge.label} !`, "success");
+            window.showToast(data.test ? 'Conversation de test : réponse ajoutée ici, rien n\'a été envoyé.' : `Message transmis avec succès via ${badge.label} !`, data.test ? 'info' : 'success');
         } else {
             throw new Error(data.error || "Échec de l'envoi du message");
         }
     } catch (e) {
         console.error("SMS Send Error:", e);
+        // Not sent: give the text back unless something else was typed meanwhile
+        if (!replyDrafts.has(conversationId)) {
+            replyDrafts.set(conversationId, message);
+            const box = activeConversationId === conversationId ? document.getElementById('sms-reply-input') : null;
+            if (box && !box.value) box.value = message;
+        }
         window.showToast(`Erreur d'envoi : ${e.message}`, "error");
     } finally {
         btnSend.disabled = false;
@@ -3125,7 +3417,8 @@ window.openQuickStatusChangeModal = function(conversationId) {
         { code: 'AUDITED', label: 'Audité IA', desc: 'Diagnostic technologique et audit réalisés', icon: 'auto_awesome', color: '#C084FC', bg: 'rgba(192, 132, 252, 0.15)', border: 'rgba(192, 132, 252, 0.35)' },
         { code: 'APPROVED', label: 'Approuvé', desc: 'Prêt pour le déclenchement de séquences SMS/appels', icon: 'check_circle', color: '#4ADE80', bg: 'rgba(34, 197, 94, 0.15)', border: 'rgba(34, 197, 94, 0.35)' },
         { code: 'CONTACTED', label: 'Contacté', desc: 'Premier message envoyé ou séquence initiée', icon: 'outgoing_mail', color: '#60A5FA', bg: 'rgba(96, 165, 250, 0.15)', border: 'rgba(96, 165, 250, 0.35)' },
-        { code: 'INTERESTED', label: 'Intéressé / Répondu', desc: 'Le prospect a répondu et démontre un intérêt', icon: 'mark_chat_unread', color: '#FB923C', bg: 'rgba(251, 146, 60, 0.15)', border: 'rgba(251, 146, 60, 0.4)' },
+        { code: 'REPLIED', label: 'Répondu · à qualifier', desc: 'Le prospect a répondu, sans intérêt clair confirmé', icon: 'mark_chat_read', color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.12)', border: 'rgba(56, 189, 248, 0.4)' },
+        { code: 'INTERESTED', label: 'Intéressé', desc: 'Intérêt clair confirmé par l’IA ou par vous', icon: 'mark_chat_unread', color: '#FB923C', bg: 'rgba(251, 146, 60, 0.15)', border: 'rgba(251, 146, 60, 0.4)' },
         { code: 'QUALIFIED', label: 'Qualifié', desc: 'Besoin confirmé et décideur prêt pour une offre', icon: 'verified', color: '#22C55E', bg: 'rgba(34, 197, 94, 0.2)', border: 'rgba(34, 197, 94, 0.5)' },
         { code: 'MEETING_SCHEDULED', label: 'RDV Fixé', desc: 'Appel de démo ou consultation planifiée', icon: 'event', color: '#C084FC', bg: 'rgba(192, 132, 252, 0.18)', border: 'rgba(192, 132, 252, 0.45)' },
         { code: 'CLIENT', label: 'Client Actif', desc: 'Contrat signé, mandat ou récurrent en cours', icon: 'star', color: '#10B981', bg: 'rgba(16, 185, 129, 0.2)', border: 'rgba(16, 185, 129, 0.5)' },

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Book a call</title>
+    <link rel="icon" href="data:," id="fav">
+    <style>
+        :root { --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #667085; --line: #e4e7ec; --accent: #1d2330; --accent-text: #ffffff; --soft: #f0f2f5; --ok: #12805c; --err: #b42318; }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        #app[data-loading] { background: transparent; border-color: transparent; text-align: center; }
+        body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+        .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
+        .eyebrow { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 6px; }
+        h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 8px; }
+        .desc { color: var(--muted); margin: 0 0 18px; }
+        .meta { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: .92rem; padding-bottom: 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+        .meta span::before { content: "•"; margin-right: 8px; color: var(--line); }
+        .meta span:first-child::before { content: none; }
+        h2 { font-size: 1rem; margin: 0 0 12px; }
+        .days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 14px; scrollbar-width: thin; }
+        .day { flex: 0 0 auto; min-width: 74px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 8px 10px; text-align: center; cursor: pointer; color: var(--text); font: inherit; }
+        .day small { display: block; color: var(--muted); font-size: .75rem; }
+        .day strong { display: block; font-size: 1.05rem; }
+        .day[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+        .day[aria-pressed="true"] small { color: inherit; opacity: .8; }
+        .times { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+        .time { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 6px; cursor: pointer; font: inherit; font-weight: 600; color: var(--text); }
+        .time:hover, .day:hover { border-color: var(--text); }
+        .tz { color: var(--muted); font-size: .82rem; margin-top: 10px; }
+        form { display: grid; gap: 12px; margin-top: 4px; }
+        label { font-size: .88rem; font-weight: 600; display: grid; gap: 6px; }
+        input, textarea { font: inherit; font-size: 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--text); width: 100%; }
+        input:focus, textarea:focus { outline: 2px solid var(--text); outline-offset: 1px; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .chosen { background: var(--soft); border-radius: 12px; padding: 12px 14px; display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+        .link { background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; font: inherit; padding: 0; }
+        .primary { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 12px; padding: 14px; font: inherit; font-weight: 700; cursor: pointer; }
+        .primary[disabled] { opacity: .6; cursor: wait; }
+        .msg { padding: 12px 14px; border-radius: 10px; font-size: .92rem; }
+        .msg.err { background: #fef3f2; color: var(--err); }
+        .done { text-align: center; padding: 12px 0; }
+        .done .check { width: 56px; height: 56px; border-radius: 50%; background: #ecfdf3; color: var(--ok); display: grid; place-items: center; margin: 0 auto 14px; font-size: 28px; }
+        .hp { position: absolute; left: -9999px; }
+        .who { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+        .who .muted { font-size: .88rem; }
+        .note-toggle { justify-self: start; font-size: .9rem; color: var(--muted); }
+        .primary { margin-top: 4px; font-size: 1.02rem; }
+        .muted { color: var(--muted); }
+        .empty { color: var(--muted); padding: 18px 0; }
+        .brandbar { display: none; }
+        .foot { display: none; }
+
+        /* Solutions Quasar brand (Quasar's own campaigns) */
+        body.quasar { --bg: #0B0D10; --card: #15171C; --text: #F0F2F5; --muted: #A0A5B0; --line: rgba(255,255,255,.09); --accent: #DFA53A; --accent-text: #15120A; --soft: rgba(223,165,58,.08); --ok: #34D399; --err: #FCA5A5;
+            background: radial-gradient(900px 420px at 50% -120px, rgba(223,165,58,.16), transparent 70%), #0B0D10; min-height: 100vh; }
+        .quasar .brandbar { display: flex; align-items: center; gap: 12px; margin: 0 4px 18px; color: var(--text); text-decoration: none; }
+        .quasar .brandbar img { width: 42px; height: 42px; border-radius: 11px; border: 1px solid rgba(223,165,58,.35); box-shadow: 0 0 24px rgba(223,165,58,.18); }
+        .quasar .brandbar b { display: block; font-size: 1.02rem; letter-spacing: .01em; }
+        .quasar .brandbar small { display: block; color: var(--muted); font-size: .78rem; }
+        .quasar .card { border-color: rgba(223,165,58,.18); box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+        .quasar .eyebrow { display: none; }
+        .quasar h1 { font-size: 1.75rem; letter-spacing: -.01em; }
+        .quasar .meta span::before { color: rgba(223,165,58,.6); }
+        .quasar .day, .quasar .time { background: #0F1115; }
+        .quasar .day:hover, .quasar .time:hover { border-color: #DFA53A; color: #F0C468; }
+        .quasar .day[aria-pressed="true"] { background: linear-gradient(135deg, #F0C468, #DFA53A); color: var(--accent-text); border-color: transparent; }
+        .quasar .primary { background: linear-gradient(135deg, #F0C468, #DFA53A); box-shadow: 0 8px 24px rgba(223,165,58,.25); }
+        .quasar input, .quasar textarea { background: #0F1115; color: var(--text); }
+        .quasar input:focus, .quasar textarea:focus { outline-color: #DFA53A; }
+        .quasar .link { color: #F0C468; }
+        .quasar .msg.err { background: rgba(239,68,68,.12); }
+        .quasar .done .check { background: rgba(52,211,153,.12); }
+        .quasar .foot { display: block; text-align: center; color: var(--muted); font-size: .8rem; margin-top: 18px; }
+        .quasar .foot a { color: inherit; }
+
+        @media (max-width: 520px) {
+            main { padding: 12px 8px 32px; }
+            .card { padding: 20px 14px; border-radius: 14px; }
+            h1, .quasar h1 { font-size: 1.4rem; }
+            .row { grid-template-columns: 1fr; }
+            .times { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+            .time { padding: 11px 4px; font-size: .95rem; }
+            .day { min-width: 66px; }
+            .quasar .brandbar { margin: 4px 6px 14px; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <a class="brandbar" href="https://solutionsquasar.ca" target="_blank" rel="noopener"><img src="/logo.png" alt="" width="42" height="42"><span><b>Solutions Quasar</b><small>Websites · AI agents · Business software</small></span></a>
+    <div class="card" id="app" data-loading><p class="muted">Loading…</p></div>
+    <p class="foot">Solutions Quasar Inc. · <a href="https://solutionsquasar.ca" target="_blank" rel="noopener">solutionsquasar.ca</a></p>
+</main>
+<script>
+(function () {
+    const app = document.getElementById('app');
+    const slug = (location.pathname.split('/book/')[1] || '').split(/[/?#]/)[0];
+    const token = new URLSearchParams(location.search).get('t') || '';
+    const API = `/api/campaigns/public/booking/${encodeURIComponent(slug)}`;
+    const visitorTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/New_York';
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: visitorTz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const fmtTime = (d) => d.toLocaleTimeString('en-US', { timeZone: visitorTz, hour: 'numeric', minute: '2-digit' });
+    const fmtFull = (d) => d.toLocaleString('en-US', { timeZone: visitorTz, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    let info = null, slots = [], days = [], activeDay = null, chosen = null;
+
+    const ERR = {
+        slot_taken: 'Sorry, that time was just taken. Please pick another one.',
+        calendar_not_connected: 'Online booking is not available right now. Please reply to the email to set a time.',
+        calendar_error: 'We could not add the call to the calendar. Please try again in a minute.',
+        email: 'Please enter a valid email address.', name: 'Please enter your name.', phone: 'Please enter a phone number we can call.',
+        rate_limit: 'Too many attempts. Please try again later.', not_found: 'This booking page does not exist.'
+    };
+
+    async function load() {
+        try {
+            const r = await fetch(`${API}?t=${encodeURIComponent(token)}`);
+            const d = await r.json();
+            if (!d.success) throw new Error(d.error);
+            if (d.external) { location.replace(d.external); return; }
+            info = d;
+            app.removeAttribute('data-loading');
+            if (d.brand === 'quasar') { document.body.classList.add('quasar'); document.getElementById('fav').href = '/favicon.svg'; }
+            document.title = `${d.title} · ${d.company || ''}`;
+            const s = await (await fetch(`${API}/slots`)).json();
+            if (!s.success) throw new Error(s.error);
+            slots = s.slots.map(x => new Date(x));
+            days = [...new Set(slots.map(dayKey))];
+            activeDay = days[0] || null;
+            render();
+        } catch (e) { app.removeAttribute('data-loading'); app.innerHTML = `<p class="msg err">${esc(ERR[e.message] || 'This page could not be loaded.')}</p>`; }
+    }
+
+    function header() {
+        return `<p class="eyebrow">${esc(info.company || '')}</p><h1>${esc(info.title)}</h1>
+            ${info.description ? `<p class="desc">${esc(info.description)}</p>` : ''}
+            <div class="meta"><span>${esc(info.durationMin)} min</span><span>${info.location === 'phone' ? 'Phone call' : 'Google Meet video call'}</span>${info.host ? `<span>with ${esc(info.host)}</span>` : ''}</div>`;
+    }
+
+    function render() {
+        if (chosen) return renderForm();
+        const dayBtns = days.map(k => {
+            const d = slots.find(s => dayKey(s) === k);
+            return `<button type="button" class="day" data-day="${k}" aria-pressed="${k === activeDay}"><small>${d.toLocaleDateString('en-US', { timeZone: visitorTz, weekday: 'short' })}</small><strong>${d.toLocaleDateString('en-US', { timeZone: visitorTz, day: 'numeric' })}</strong><small>${d.toLocaleDateString('en-US', { timeZone: visitorTz, month: 'short' })}</small></button>`;
+        }).join('');
+        const times = slots.filter(s => dayKey(s) === activeDay).map(s => `<button type="button" class="time" data-t="${s.toISOString()}">${fmtTime(s)}</button>`).join('');
+        app.innerHTML = header() + (days.length
+            ? `<h2>Pick a day and time</h2><div class="days" role="group" aria-label="Days">${dayBtns}</div><div class="times">${times}</div><p class="tz">Times shown in your time zone (${esc(visitorTz.replace(/_/g, ' '))}).</p>`
+            : `<p class="empty">No times are open in the next days. Please reply to the email and we will find a time together.</p>`);
+        app.querySelectorAll('.day').forEach(b => b.onclick = () => { activeDay = b.dataset.day; render(); });
+        app.querySelectorAll('.time').forEach(b => b.onclick = () => { chosen = new Date(b.dataset.t); render(); });
+    }
+
+    // One click when we already know them (link from our email); else only name + email
+    function renderForm(error = '', editing = false) {
+        const p = info.prefill || {};
+        const needPhone = info.location === 'phone';
+        const known = !!p.email && (!needPhone || !!p.phone) && !editing;
+        const who = [p.name, p.company].filter(Boolean).join(' · ');
+        app.innerHTML = header() + `
+            <div class="chosen"><div><strong>${esc(fmtFull(chosen))}</strong><div class="muted" style="font-size:.85rem">${esc(visitorTz.replace(/_/g, ' '))}</div></div><button type="button" class="link" id="change">Change</button></div>
+            ${error ? `<p class="msg err" role="alert">${esc(error)}</p>` : ''}
+            <form id="f" novalidate>
+                ${known
+                    ? `<div class="who"><div>${who ? `<strong>${esc(who)}</strong>` : ''}<div class="muted">Calendar invite goes to ${esc(p.email)}</div></div><button type="button" class="link" id="edit">Edit</button></div>`
+                    : `<div class="row"><label>Your name<input name="name" autocomplete="name" required value="${esc(p.name || '')}"></label>
+                       <label>Email<input name="email" type="email" autocomplete="email" required value="${esc(p.email || '')}"></label></div>
+                       ${needPhone ? `<label>Phone<input name="phone" type="tel" autocomplete="tel" required value="${esc(p.phone || '')}"></label>` : ''}`}
+                <button type="button" class="link note-toggle" id="note">+ Add a note</button>
+                <label id="note-box" hidden>Anything we should know? <textarea name="message" rows="3"></textarea></label>
+                <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+                <button class="primary" type="submit">Confirm the call</button>
+            </form>`;
+        document.getElementById('change').onclick = () => { chosen = null; render(); };
+        const ed = document.getElementById('edit');
+        if (ed) ed.onclick = () => renderForm('', true);
+        document.getElementById('note').onclick = (e) => { e.target.hidden = true; const n = document.getElementById('note-box'); n.hidden = false; n.querySelector('textarea').focus(); };
+        document.getElementById('f').onsubmit = submit;
+    }
+
+    async function submit(e) {
+        e.preventDefault();
+        const f = e.target, btn = f.querySelector('button[type=submit]');
+        const body = Object.fromEntries(new FormData(f).entries());
+        const p = info.prefill || {};
+        for (const k of ['name', 'email', 'phone', 'company']) if (!body[k] && p[k]) body[k] = p[k];
+        Object.assign(body, { start: chosen.toISOString(), tz: visitorTz, t: token });
+        btn.disabled = true; btn.textContent = 'Booking…';
+        try {
+            const r = await fetch(`${API}/book`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const d = await r.json();
+            if (!d.success) throw new Error(d.error);
+            app.innerHTML = `<div class="done"><div class="check">✓</div><h1>You're booked!</h1>
+                <p>${esc(fmtFull(new Date(d.start)))}${d.host ? ` with ${esc(d.host)}` : ''}.</p>
+                <p class="muted">A calendar invitation is on its way to your inbox${d.location === 'meet' ? ' with the Google Meet link' : ''}.</p></div>`;
+        } catch (err) {
+            if (err.message === 'slot_taken') { slots = slots.filter(s => +s !== +chosen); days = [...new Set(slots.map(dayKey))]; }
+            renderForm(ERR[err.message] || 'Something went wrong. Please try again.');
+            if (err.message === 'slot_taken') { chosen = null; setTimeout(render, 2200); }
+        }
+    }
+    load();
+})();
+</script>
+</body>
+</html>

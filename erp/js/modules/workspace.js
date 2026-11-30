@@ -10,6 +10,7 @@ import {
 
 let currentPageId = null;
 let pagesList = [];
+let collapsedPageIds = new Set();
 let autosaveTimer = null;
 let isFullWidth = false;
 let activeSlashBlockId = null;
@@ -94,17 +95,27 @@ export async function initWorkspace() {
                         </div>
                     </div>
                 </div>
+
+                <div class="notion-sidebar-footer" style="padding:10px 12px; border-top:1px solid rgba(255,255,255,0.06); margin-top:auto;">
+                    <button class="notion-quick-btn" id="notion-btn-open-trash" style="width:100%; justify-content:space-between; color:#94A3B8; font-size:0.82rem; padding:8px 10px;">
+                        <span style="display:flex; align-items:center; gap:8px;">
+                            <span class="material-icons" style="font-size:18px; color:#94A3B8;">delete_outline</span>
+                            <span>Corbeille</span>
+                        </span>
+                        <span id="notion-trash-count-badge" style="display:none; background:rgba(239,68,68,0.18); color:#F87171; border:1px solid rgba(239,68,68,0.35); border-radius:999px; padding:1px 8px; font-size:0.72rem; font-weight:700;">0</span>
+                    </button>
+                </div>
             </aside>
 
             <!-- Main Editor Area -->
             <main class="notion-editor-area" id="notion-editor-area">
                 <!-- Top Bar -->
                 <div class="notion-top-bar">
-                    <div style="display:flex; align-items:center; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px; min-width:0; flex:1;">
                         <button class="notion-action-mini-btn" id="notion-open-sidebar" style="display:none;" title="Afficher la barre latérale">
                             <span class="material-icons" style="font-size:20px;">menu</span>
                         </button>
-                        <div class="notion-breadcrumb" id="notion-breadcrumb">
+                        <div class="notion-breadcrumb" id="notion-breadcrumb" style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
                             <span>Notion</span>
                             <span class="material-icons" style="font-size:14px;">chevron_right</span>
                             <span class="crumb-active" id="notion-crumb-title">Page</span>
@@ -119,6 +130,10 @@ export async function initWorkspace() {
                             <span class="material-icons" style="font-size:14px; color:#10B981;">cloud_done</span>
                             <span>En direct</span>
                         </div>
+                        <button class="notion-action-mini-btn" id="notion-btn-add-subpage-top" title="Ajouter une sous-page à l'intérieur de cette page" style="display:inline-flex; align-items:center; gap:4px; padding:4px 8px; font-size:0.75rem; color:var(--gold); border:1px solid rgba(223,165,58,0.3); border-radius:6px; background:rgba(223,165,58,0.08);">
+                            <span class="material-icons" style="font-size:15px;">note_add</span>
+                            <span>+ Sous-page</span>
+                        </button>
                         <button class="notion-action-mini-btn" id="notion-btn-toggle-favorite" title="Épingler aux favoris">
                             <span class="material-icons" id="notion-fav-star" style="font-size:18px;">star_border</span>
                         </button>
@@ -165,6 +180,9 @@ export async function initWorkspace() {
                                 </div>
                                 <div class="notion-progress-pct" id="notion-progress-pct">0%</div>
                             </div>
+
+                            <!-- Sub-pages Container inside the page -->
+                            <div id="notion-subpages-container" style="margin-top:10px;"></div>
                         </div>
 
                         <!-- Blocks List -->
@@ -211,8 +229,20 @@ function bindGlobalWorkspaceEvents() {
     }
 
     // New Page Buttons
-    document.getElementById('notion-btn-new-page').onclick = () => createNewPage();
-    document.getElementById('notion-btn-add-quick').onclick = () => createNewPage();
+    document.getElementById('notion-btn-new-page').onclick = () => createNewPage(null);
+    document.getElementById('notion-btn-add-quick').onclick = () => createNewPage(null);
+
+    const addSubpageTopBtn = document.getElementById('notion-btn-add-subpage-top');
+    if (addSubpageTopBtn) {
+        addSubpageTopBtn.onclick = () => {
+            if (currentPageId) createNewPage(currentPageId);
+        };
+    }
+
+    const openTrashBtn = document.getElementById('notion-btn-open-trash');
+    if (openTrashBtn) {
+        openTrashBtn.onclick = () => openTrashModal();
+    }
 
     // Search input in sidebar
     const searchInput = document.getElementById('notion-search-pages');
@@ -227,7 +257,7 @@ function bindGlobalWorkspaceEvents() {
             const page = getCurrentPage();
             if (page) {
                 page.title = titleInput.value || 'Page sans titre';
-                document.getElementById('notion-crumb-title').innerText = page.title;
+                renderBreadcrumb(page);
                 updateSidebarItemTitle(page.id, page.title);
                 if (window.setERPTitle) {
                     window.setERPTitle(page.title ? `${page.title} · Notion` : 'Notion');
@@ -342,24 +372,29 @@ export function startRealtimeSync() {
                 newPages.push({ id: docSnap.id, ...docSnap.data() });
             });
 
-            // If no pages exist yet, create a clean initial page
-            if (newPages.length === 0) {
-                console.log('[Workspace] No pages found in Firestore. Creating initial page...');
-                createNewPage();
-                return;
-            }
-
             // Keep sorted by order property
             newPages.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
             pagesList = newPages;
 
+            const activePages = getActivePages();
+
+            // If no active pages exist at all (and none in trash), create initial page
+            if (newPages.length === 0) {
+                console.log('[Workspace] No pages found in Firestore. Creating initial page...');
+                createNewPage(null);
+                return;
+            }
+
             // Real-time Sidebar Re-render
             renderSidebar();
 
-            // Select initial page or fallback if active page was deleted remotely
-            if (!currentPageId || !pagesList.some(p => p.id === currentPageId)) {
-                if (pagesList.length > 0) {
-                    selectPage(pagesList[0].id);
+            // Refresh subpages section on canvas if a page is open
+            renderSubpagesSection();
+
+            // Select initial page or fallback if active page was moved to trash/deleted remotely
+            if (!currentPageId || !activePages.some(p => p.id === currentPageId)) {
+                if (activePages.length > 0) {
+                    selectPage(activePages[0].id);
                 }
                 return;
             }
@@ -369,7 +404,7 @@ export function startRealtimeSync() {
                 return;
             }
 
-            const activePage = pagesList.find(p => p.id === currentPageId);
+            const activePage = activePages.find(p => p.id === currentPageId);
             if (!activePage) return;
 
             // If user is actively typing in the canvas, do not disrupt DOM
@@ -389,6 +424,18 @@ export function startRealtimeSync() {
     }
 }
 
+function getActivePages() {
+    return pagesList.filter(p => !p.isDeleted);
+}
+
+function getTrashedPages() {
+    return pagesList.filter(p => Boolean(p.isDeleted));
+}
+
+function getPageChildren(parentId) {
+    return getActivePages().filter(p => (p.parentId || null) === (parentId || null));
+}
+
 /**
  * Syncs the active page canvas when changed by another admin
  */
@@ -399,9 +446,9 @@ function syncActivePageCanvas(activePage) {
     const titleInput = document.getElementById('notion-page-title');
     if (titleInput && titleInput.value !== (activePage.title || '')) {
         titleInput.value = activePage.title || '';
-        const crumb = document.getElementById('notion-crumb-title');
-        if (crumb) crumb.innerText = activePage.title || 'Page sans titre';
     }
+    renderBreadcrumb(activePage);
+    renderSubpagesSection();
 
     // 2. Favorite star
     updateFavoriteStar(activePage.isFavorite);
@@ -431,8 +478,8 @@ function syncActivePageCanvas(activePage) {
 
 function updateHeaderMetadataOnly(activePage) {
     updateFavoriteStar(activePage.isFavorite);
-    const crumb = document.getElementById('notion-crumb-title');
-    if (crumb) crumb.innerText = activePage.title || 'Page sans titre';
+    renderBreadcrumb(activePage);
+    renderSubpagesSection();
 }
 
 function flashSyncBadge(msg) {
@@ -457,44 +504,91 @@ function isUserCurrentlyEditing() {
 }
 
 /**
- * Renders the sidebar navigation tree with reordering support
+ * Renders the sidebar navigation tree with hierarchical sub-pages and reordering support
  */
 function renderSidebar() {
     const allListEl = document.getElementById('notion-all-pages-list');
     const favListEl = document.getElementById('notion-favorites-list');
     const favSection = document.getElementById('notion-favorites-section');
+    const trashBadge = document.getElementById('notion-trash-count-badge');
     if (!allListEl) return;
 
     allListEl.innerHTML = '';
     if (favListEl) favListEl.innerHTML = '';
 
-    const favorites = pagesList.filter(p => p.isFavorite);
+    const activePages = getActivePages();
+    const trashedPages = getTrashedPages();
+
+    if (trashBadge) {
+        if (trashedPages.length > 0) {
+            trashBadge.style.display = 'inline-block';
+            trashBadge.innerText = String(trashedPages.length);
+        } else {
+            trashBadge.style.display = 'none';
+        }
+    }
+
+    const favorites = activePages.filter(p => p.isFavorite);
     if (favSection) {
         favSection.style.display = favorites.length > 0 ? 'block' : 'none';
     }
 
-    pagesList.forEach(page => {
-        const itemHtml = createPageItemHtml(page);
-        allListEl.insertAdjacentHTML('beforeend', itemHtml);
+    favorites.forEach(page => {
+        if (favListEl) {
+            favListEl.insertAdjacentHTML('beforeend', createPageItemHtml(page, true, 0, false));
+        }
+    });
 
-        if (page.isFavorite && favListEl) {
-            favListEl.insertAdjacentHTML('beforeend', createPageItemHtml(page, true));
+    const activeIds = new Set(activePages.map(p => p.id));
+    // Root pages are those without a parentId or whose parentId is not active
+    const rootPages = activePages.filter(p => !p.parentId || !activeIds.has(p.parentId));
+    const visited = new Set();
+
+    function renderTreeLevel(pages, depth = 0) {
+        pages.forEach(page => {
+            if (visited.has(page.id)) return;
+            visited.add(page.id);
+            const children = activePages.filter(c => c.parentId === page.id && !visited.has(c.id));
+            const hasChildren = children.length > 0;
+            const isCollapsed = collapsedPageIds.has(page.id);
+            allListEl.insertAdjacentHTML('beforeend', createPageItemHtml(page, false, depth, hasChildren, isCollapsed));
+            if (hasChildren && !isCollapsed) {
+                renderTreeLevel(children, Math.min(depth + 1, 6));
+            }
+        });
+    }
+
+    renderTreeLevel(rootPages, 0);
+
+    // Safety net for any circular references
+    activePages.forEach(page => {
+        if (!visited.has(page.id)) {
+            allListEl.insertAdjacentHTML('beforeend', createPageItemHtml(page, false, 0, false, false));
         }
     });
 
     bindSidebarItemEvents();
 }
 
-function createPageItemHtml(page, isFav = false) {
+function createPageItemHtml(page, isFav = false, depth = 0, hasChildren = false, isCollapsed = false) {
     const isActive = page.id === currentPageId;
     const prefix = isFav ? 'fav_' : '';
     const dragAttr = isFav ? '' : 'draggable="true"';
+    const indentPx = isFav ? 0 : depth * 14;
+    const toggleHtml = !isFav && hasChildren
+        ? `<button type="button" class="notion-action-mini-btn btn-toggle-subpages" data-id="${page.id}" title="${isCollapsed ? 'Déplier les sous-pages' : 'Replier les sous-pages'}" style="padding:0; width:16px; height:16px; margin-right:2px; color:#94A3B8; display:inline-flex; align-items:center; justify-content:center;"><span class="material-icons" style="font-size:15px;">${isCollapsed ? 'chevron_right' : 'expand_more'}</span></button>`
+        : (!isFav && depth > 0 ? `<span style="width:14px; display:inline-block; color:#475569; font-size:11px; text-align:center; margin-right:2px;">└</span>` : '');
+
     return `
-        <div class="notion-page-item ${isActive ? 'active' : ''}" id="nav_page_${prefix}${page.id}" data-id="${page.id}" ${dragAttr}>
-            <span class="material-icons sidebar-drag-handle" style="font-size:14px; margin-right:4px; color:#64748B; cursor:grab;" title="Glisser pour réorganiser l'ordre">drag_indicator</span>
-            <span class="material-icons" style="font-size:15px; margin-right:6px; color:#64748B;">description</span>
+        <div class="notion-page-item ${isActive ? 'active' : ''}" id="nav_page_${prefix}${page.id}" data-id="${page.id}" data-depth="${depth}" ${dragAttr} style="padding-left:${8 + indentPx}px;">
+            <span class="material-icons sidebar-drag-handle" style="font-size:14px; margin-right:2px; color:#64748B; cursor:grab;" title="Glisser pour réorganiser l'ordre">drag_indicator</span>
+            ${toggleHtml}
+            <span class="material-icons" style="font-size:15px; margin-right:6px; color:${depth > 0 ? 'var(--gold)' : '#64748B'};">${hasChildren ? 'folder_open' : 'description'}</span>
             <span class="page-title">${escapeHtml(page.title || 'Page sans titre')}</span>
-            <div class="page-actions">
+            <div class="page-actions" style="display:flex; align-items:center; gap:2px;">
+                <button class="notion-action-mini-btn btn-add-subpage" data-id="${page.id}" title="Ajouter une sous-page">
+                    <span class="material-icons" style="font-size:14px;">add</span>
+                </button>
                 <button class="notion-action-mini-btn btn-page-opts" data-id="${page.id}" title="Options et réorganisation">
                     <span class="material-icons" style="font-size:14px;">more_horiz</span>
                 </button>
@@ -506,8 +600,26 @@ function createPageItemHtml(page, isFav = false) {
 function bindSidebarItemEvents() {
     document.querySelectorAll('.notion-page-item').forEach(item => {
         item.onclick = (e) => {
-            if (e.target.closest('.btn-page-opts') || e.target.closest('.sidebar-drag-handle')) return;
+            if (e.target.closest('.btn-page-opts') || e.target.closest('.btn-add-subpage') || e.target.closest('.btn-toggle-subpages') || e.target.closest('.sidebar-drag-handle')) return;
             selectPage(item.dataset.id);
+        };
+    });
+
+    document.querySelectorAll('.btn-toggle-subpages').forEach(btn => {
+        btn.onclick = (e) => {
+            e.stopPropagation();
+            const pid = btn.dataset.id;
+            if (collapsedPageIds.has(pid)) collapsedPageIds.delete(pid);
+            else collapsedPageIds.add(pid);
+            renderSidebar();
+        };
+    });
+
+    document.querySelectorAll('.btn-add-subpage').forEach(btn => {
+        btn.onclick = (e) => {
+            e.stopPropagation();
+            collapsedPageIds.delete(btn.dataset.id);
+            createNewPage(btn.dataset.id);
         };
     });
 
@@ -668,9 +780,8 @@ export function selectPage(pageId) {
         el.classList.toggle('active', el.dataset.id === pageId);
     });
 
-    // Update Top bar breadcrumb
-    const crumb = document.getElementById('notion-crumb-title');
-    if (crumb) crumb.innerText = page.title || 'Page sans titre';
+    // Update Top bar breadcrumb (with parent hierarchy)
+    renderBreadcrumb(page);
     updateFavoriteStar(page.isFavorite);
     if (window.setERPTitle) {
         window.setERPTitle(page.title ? `${page.title} · Notion` : 'Notion');
@@ -694,9 +805,100 @@ export function selectPage(pageId) {
         }
     }
 
+    // Render Subpages inside the page header
+    renderSubpagesSection();
+
     // Render Blocks
     renderBlocks(page.blocks || []);
     updateChecklistProgress();
+}
+
+/**
+ * Renders clickable hierarchical breadcrumb in the top bar (Notion > Parent > Subpage)
+ */
+function renderBreadcrumb(page) {
+    const bcEl = document.getElementById('notion-breadcrumb');
+    if (!bcEl || !page) return;
+
+    const chain = [];
+    const seen = new Set();
+    let cur = page;
+    while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        chain.unshift(cur);
+        cur = cur.parentId ? pagesList.find(p => p.id === cur.parentId && !p.isDeleted) : null;
+    }
+
+    let html = `<span style="color:#64748B;">Notion</span>`;
+    chain.forEach((p, idx) => {
+        const isLast = idx === chain.length - 1;
+        html += `<span class="material-icons" style="font-size:14px; color:#64748B;">chevron_right</span>`;
+        if (isLast) {
+            html += `<span class="crumb-active" id="notion-crumb-title" style="font-weight:600; color:#F8FAFC;">${escapeHtml(p.title || 'Page sans titre')}</span>`;
+        } else {
+            html += `<button type="button" class="notion-crumb-link" data-page-id="${p.id}" style="background:none; border:0; color:#94A3B8; cursor:pointer; font:inherit; font-size:0.84rem; padding:2px 5px; border-radius:4px; transition:color .15s, background .15s;">${escapeHtml(p.title || 'Page sans titre')}</button>`;
+        }
+    });
+
+    bcEl.innerHTML = html;
+    bcEl.querySelectorAll('.notion-crumb-link').forEach(btn => {
+        btn.onclick = () => selectPage(btn.dataset.pageId);
+    });
+}
+
+/**
+ * Renders the list of sub-pages inside the current page (below the title / progress bar)
+ */
+function renderSubpagesSection() {
+    const container = document.getElementById('notion-subpages-container');
+    if (!container) return;
+    if (!currentPageId) {
+        container.innerHTML = '';
+        return;
+    }
+
+    const subpages = getPageChildren(currentPageId);
+    if (subpages.length === 0) {
+        container.innerHTML = '';
+        return;
+    }
+
+    container.innerHTML = `
+        <div style="margin:6px 0 12px; padding:10px 12px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="font-size:0.72rem; text-transform:uppercase; letter-spacing:0.06em; color:#94A3B8; font-weight:700; display:flex; align-items:center; gap:5px;">
+                    <span class="material-icons" style="font-size:14px; color:var(--gold);">account_tree</span>
+                    Sous-pages (${subpages.length})
+                </span>
+                <button type="button" id="notion-inline-add-subpage" style="background:none; border:0; color:var(--gold); font-size:0.76rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:3px; padding:2px 6px; border-radius:5px;">
+                    <span class="material-icons" style="font-size:14px;">add</span> Ajouter une sous-page
+                </button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:7px;">
+                ${subpages.map(sp => {
+                    const childCount = getPageChildren(sp.id).length;
+                    return `
+                    <div class="notion-subpage-card" data-subpage-id="${sp.id}" style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:7px; cursor:pointer; transition:border-color .15s, background .15s;">
+                        <div style="display:flex; align-items:center; gap:7px; min-width:0;">
+                            <span class="material-icons" style="font-size:16px; color:var(--gold); flex-shrink:0;">article</span>
+                            <span style="font-size:0.84rem; font-weight:500; color:#F1F5F9; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sp.title || 'Page sans titre')}</span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                            ${childCount > 0 ? `<span style="font-size:0.68rem; color:#94A3B8; background:rgba(255,255,255,0.06); padding:1px 6px; border-radius:999px;">${childCount}</span>` : ''}
+                            <span class="material-icons" style="font-size:14px; color:#64748B;">chevron_right</span>
+                        </div>
+                    </div>`;
+                }).join('')}
+            </div>
+        </div>
+    `;
+
+    container.querySelector('#notion-inline-add-subpage')?.addEventListener('click', () => {
+        createNewPage(currentPageId);
+    });
+    container.querySelectorAll('.notion-subpage-card').forEach(card => {
+        card.onclick = () => selectPage(card.dataset.subpageId);
+    });
 }
 
 /**
@@ -935,6 +1137,19 @@ function createBlockHtml(block, index) {
                 </div>
             `;
             break;
+        case 'subpage': {
+            const subId = block.properties?.pageId || '';
+            const linkedPage = pagesList.find(p => p.id === subId && !p.isDeleted);
+            const subTitle = linkedPage ? (linkedPage.title || 'Page sans titre') : (block.content || 'Sous-page');
+            contentInner = `
+                <div class="notion-inline-subpage-block" data-subpage-id="${escapeHtml(subId)}" data-block-id="${block.id}" style="display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:7px; background:rgba(223,165,58,0.08); border:1px solid rgba(223,165,58,0.3); cursor:pointer; color:#F8FAFC; font-weight:600; font-size:0.9rem; margin:2px 0; transition:background .15s;">
+                    <span class="material-icons" style="font-size:17px; color:var(--gold);">article</span>
+                    <span style="border-bottom:1px solid rgba(223,165,58,0.45);">${escapeHtml(subTitle)}</span>
+                    <span class="material-icons" style="font-size:15px; color:#94A3B8;">north_east</span>
+                </div>
+            `;
+            break;
+        }
         default: // 'text' paragraph
             contentInner = `<div class="notion-block-content" contenteditable="true" data-placeholder="Tapez '/' pour les commandes...">${escapeHtml(block.content)}</div>`;
             break;
@@ -1467,6 +1682,19 @@ function bindBlockEvents() {
                     if (page) renderBlocks(page.blocks);
                     scheduleAutosave();
                 }
+            }
+        };
+    });
+
+    // 8b. Inline Subpage Blocks
+    document.querySelectorAll('.notion-inline-subpage-block').forEach(el => {
+        el.onclick = (e) => {
+            e.stopPropagation();
+            const subId = el.dataset.subpageId;
+            if (subId && pagesList.some(p => p.id === subId && !p.isDeleted)) {
+                selectPage(subId);
+            } else {
+                createNewPage(currentPageId);
             }
         };
     });
@@ -2532,6 +2760,7 @@ function formatFileSize(bytes) {
  */
 const SLASH_COMMANDS = [
     { type: 'text', title: 'Texte', desc: 'Paragraphe standard pour rédiger', icon: 'short_text' },
+    { type: 'subpage', title: 'Sous-page', desc: 'Créer une page à l\'intérieur de cette page', icon: 'note_add' },
     { type: 'to_do', title: 'Liste de tâches (To-Do)', desc: 'Case à cocher avec suivi d\'avancement', icon: 'check_box' },
     { type: 'h1', title: 'Titre 1', desc: 'Grand titre de section', icon: 'format_size' },
     { type: 'h2', title: 'Titre 2', desc: 'Titre de sous-section moyen', icon: 'text_fields' },
@@ -2986,12 +3215,19 @@ function handleWorkspaceWindowMouseUp() {
     }
 }
 
-function convertBlockType(blockId, newType) {
+async function convertBlockType(blockId, newType) {
     const block = findBlockById(blockId);
     if (!block) return;
 
     block.type = newType;
-    if (newType === 'text' && block.content === '/') block.content = '';
+    if ((newType === 'text' || newType === 'subpage') && block.content === '/') block.content = '';
+
+    if (newType === 'subpage') {
+        block.content = block.content || 'Sous-page sans titre';
+        block.properties = block.properties || {};
+        await createNewPage(currentPageId, { title: block.content, linkToBlock: block });
+        return;
+    }
 
     const page = getCurrentPage();
     if (page) renderBlocks(page.blocks);
@@ -3237,9 +3473,13 @@ function duplicateBlock(blockId) {
 /**
  * Page Management (Create, Delete, Templates)
  */
-export async function createNewPage() {
+export async function createNewPage(parentId = null, opts = {}) {
+    const cleanParentId = typeof parentId === 'string' && parentId.trim() ? parentId.trim() : null;
     const newPage = {
-        title: 'Page sans titre',
+        title: opts.title || (cleanParentId ? 'Sous-page sans titre' : 'Page sans titre'),
+        parentId: cleanParentId,
+        isDeleted: false,
+        deletedAt: null,
         coverUrl: COVER_PRESETS[0],
         blocks: [
             { id: `b_${Date.now()}_1`, type: 'text', content: '' }
@@ -3250,40 +3490,59 @@ export async function createNewPage() {
         updatedAt: new Date().toISOString()
     };
 
+    if (cleanParentId) {
+        collapsedPageIds.delete(cleanParentId);
+    }
+
     try {
         const docRef = doc(collection(db, 'workspace_pages'));
         await setDoc(docRef, newPage);
         newPage.id = docRef.id;
-        pagesList.unshift(newPage);
-        renderSidebar();
-        selectPage(newPage.id);
-
-        setTimeout(() => {
-            const titleEl = document.getElementById('notion-page-title');
-            if (titleEl) {
-                titleEl.focus();
-                titleEl.select();
-            }
-        }, 80);
     } catch (e) {
         console.error('Error creating page:', e);
         newPage.id = `local_${Date.now()}`;
-        pagesList.unshift(newPage);
-        renderSidebar();
-        selectPage(newPage.id);
     }
+
+    if (!pagesList.some(p => p.id === newPage.id)) {
+        pagesList.push(newPage);
+    }
+
+    // If this subpage was created from a /subpage block inside the current page, link the block and save parent page
+    if (opts.linkToBlock) {
+        opts.linkToBlock.properties = opts.linkToBlock.properties || {};
+        opts.linkToBlock.properties.pageId = newPage.id;
+        opts.linkToBlock.content = newPage.title;
+        await persistCurrentPage();
+    }
+
+    renderSidebar();
+    selectPage(newPage.id);
+
+    setTimeout(() => {
+        const titleEl = document.getElementById('notion-page-title');
+        if (titleEl) {
+            titleEl.focus();
+            titleEl.select();
+        }
+    }, 80);
+
+    return newPage;
 }
 
 function openMoreOptionsMenu(e) {
     const page = getCurrentPage();
     if (!page) return;
 
+    document.getElementById('notion-more-menu')?.remove();
+
     const menuHtml = `
-        <div id="notion-more-menu" class="card" style="position:fixed; top:${e.clientY + 20}px; right:20px; z-index:3000; width:220px; background:#15171C; border:1px solid rgba(223,165,58,0.3); box-shadow:0 15px 35px rgba(0,0,0,0.8); border-radius:8px; padding:6px; display:flex; flex-direction:column; gap:2px;">
+        <div id="notion-more-menu" class="card" style="position:fixed; top:${e.clientY + 20}px; right:20px; z-index:3000; width:235px; background:#15171C; border:1px solid rgba(223,165,58,0.3); box-shadow:0 15px 35px rgba(0,0,0,0.8); border-radius:8px; padding:6px; display:flex; flex-direction:column; gap:2px;">
+            <button class="notion-quick-btn" id="opt-add-subpage"><span class="material-icons" style="font-size:16px; color:var(--gold);">note_add</span> Ajouter une sous-page</button>
+            <button class="notion-quick-btn" id="opt-move-parent"><span class="material-icons" style="font-size:16px;">drive_file_move</span> Déplacer dans...</button>
             <button class="notion-quick-btn" id="opt-export-md"><span class="material-icons" style="font-size:16px;">download</span> Exporter Markdown</button>
             <button class="notion-quick-btn" id="opt-print"><span class="material-icons" style="font-size:16px;">print</span> Imprimer / PDF</button>
             <div style="height:1px; background:rgba(255,255,255,0.06); margin:4px 0;"></div>
-            <button class="notion-quick-btn" id="opt-del-page" style="color:#EF4444;"><span class="material-icons" style="font-size:16px;">delete</span> Supprimer la page</button>
+            <button class="notion-quick-btn" id="opt-del-page" style="color:#EF4444;"><span class="material-icons" style="font-size:16px;">delete</span> Mettre à la corbeille</button>
         </div>
     `;
     document.body.insertAdjacentHTML('beforeend', menuHtml);
@@ -3291,6 +3550,8 @@ function openMoreOptionsMenu(e) {
     const closeMenu = () => document.getElementById('notion-more-menu')?.remove();
     setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 10);
 
+    document.getElementById('opt-add-subpage').onclick = () => createNewPage(page.id);
+    document.getElementById('opt-move-parent').onclick = () => openMovePageParentModal(page.id);
     document.getElementById('opt-export-md').onclick = () => exportPageToMarkdown(page);
     document.getElementById('opt-print').onclick = () => window.print();
     document.getElementById('opt-del-page').onclick = () => deleteCurrentPage();
@@ -3305,11 +3566,19 @@ function openPageActionMenu(e, pageId) {
     document.getElementById('notion-more-menu')?.remove();
 
     const rect = e.currentTarget.getBoundingClientRect();
-    const topPos = Math.min(rect.bottom + 4, window.innerHeight - 200);
-    const leftPos = Math.min(Math.max(10, rect.left), window.innerWidth - 220);
+    const topPos = Math.min(rect.bottom + 4, window.innerHeight - 250);
+    const leftPos = Math.min(Math.max(10, rect.left), window.innerWidth - 235);
 
     const menuHtml = `
-        <div id="notion-page-action-popup" class="card" style="position:fixed; top:${topPos}px; left:${leftPos}px; z-index:4000; width:220px; background:#15171C; border:1px solid rgba(223,165,58,0.3); box-shadow:0 15px 35px rgba(0,0,0,0.85); border-radius:8px; padding:6px; display:flex; flex-direction:column; gap:2px; font-family:var(--font-main);">
+        <div id="notion-page-action-popup" class="card" style="position:fixed; top:${topPos}px; left:${leftPos}px; z-index:4000; width:235px; background:#15171C; border:1px solid rgba(223,165,58,0.3); box-shadow:0 15px 35px rgba(0,0,0,0.85); border-radius:8px; padding:6px; display:flex; flex-direction:column; gap:2px; font-family:var(--font-main);">
+            <button class="notion-quick-btn" id="pop-add-subpage">
+                <span class="material-icons" style="font-size:16px; color:var(--gold);">note_add</span>
+                <span>Ajouter une sous-page</span>
+            </button>
+            <button class="notion-quick-btn" id="pop-move-parent">
+                <span class="material-icons" style="font-size:16px; color:#94A3B8;">drive_file_move</span>
+                <span>Déplacer dans...</span>
+            </button>
             <button class="notion-quick-btn" id="pop-toggle-fav">
                 <span class="material-icons" style="font-size:16px; color:${page.isFavorite ? 'var(--gold)' : '#94A3B8'};">${page.isFavorite ? 'star' : 'star_border'}</span>
                 <span>${page.isFavorite ? 'Retirer des favoris' : 'Ajouter aux favoris'}</span>
@@ -3333,7 +3602,7 @@ function openPageActionMenu(e, pageId) {
             <div style="height:1px; background:rgba(255,255,255,0.06); margin:4px 0;"></div>
             <button class="notion-quick-btn" id="pop-delete" style="color:#EF4444;">
                 <span class="material-icons" style="font-size:16px; color:#EF4444;">delete</span>
-                <span>Supprimer la page</span>
+                <span>Mettre à la corbeille</span>
             </button>
         </div>
     `;
@@ -3341,6 +3610,16 @@ function openPageActionMenu(e, pageId) {
 
     const closePopup = () => document.getElementById('notion-page-action-popup')?.remove();
     setTimeout(() => document.addEventListener('click', closePopup, { once: true }), 10);
+
+    document.getElementById('pop-add-subpage').onclick = () => {
+        closePopup();
+        createNewPage(page.id);
+    };
+
+    document.getElementById('pop-move-parent').onclick = () => {
+        closePopup();
+        openMovePageParentModal(page.id);
+    };
 
     document.getElementById('pop-toggle-fav').onclick = () => {
         closePopup();
@@ -3377,12 +3656,103 @@ function openPageActionMenu(e, pageId) {
     };
 }
 
+/**
+ * Native modal to move a page inside another page (as a sub-page) or back to root
+ */
+function openMovePageParentModal(pageId) {
+    const page = pagesList.find(p => p.id === pageId);
+    if (!page) return;
+
+    document.getElementById('notion-move-modal')?.remove();
+
+    // Prevent moving a page into itself or into one of its own descendants
+    const descendantIds = new Set([page.id]);
+    let added = true;
+    while (added) {
+        added = false;
+        for (const p of pagesList) {
+            if (p.parentId && descendantIds.has(p.parentId) && !descendantIds.has(p.id)) {
+                descendantIds.add(p.id);
+                added = true;
+            }
+        }
+    }
+
+    const candidates = getActivePages().filter(p => !descendantIds.has(p.id));
+
+    const modalHtml = `
+        <div class="modal-overlay" id="notion-move-modal" style="display:flex; align-items:center; justify-content:center; position:fixed; inset:0; background:rgba(0,0,0,0.82); z-index:4200; backdrop-filter:blur(4px);">
+            <div class="card" style="width:92%; max-width:440px; background:#15171C; border:1px solid rgba(223,165,58,0.38); border-radius:14px; padding:20px; box-shadow:0 20px 60px rgba(0,0,0,0.85);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <div style="font-weight:700; color:#F8FAFC; display:flex; align-items:center; gap:8px;">
+                        <span class="material-icons" style="color:var(--gold); font-size:20px;">drive_file_move</span>
+                        <span>Déplacer « ${escapeHtml(page.title || 'Page sans titre')} »</span>
+                    </div>
+                    <button class="notion-action-mini-btn" id="notion-move-close"><span class="material-icons">close</span></button>
+                </div>
+                <p style="font-size:0.8rem; color:#94A3B8; margin:0 0 12px;">Choisissez la page parente dans laquelle placer cette page (ou placez-la à la racine) :</p>
+                <div style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding-right:2px;">
+                    <button type="button" class="notion-quick-btn move-dest-btn" data-parent-id="" style="justify-content:space-between; padding:9px 12px; border:1px solid ${!page.parentId ? 'var(--gold)' : 'rgba(255,255,255,0.07)'}; background:${!page.parentId ? 'rgba(223,165,58,0.12)' : 'rgba(255,255,255,0.02)'};">
+                        <span style="display:flex; align-items:center; gap:8px;">
+                            <span class="material-icons" style="font-size:17px; color:var(--gold);">home</span>
+                            <span>Racine (Page principale)</span>
+                        </span>
+                        ${!page.parentId ? '<span style="font-size:0.7rem; color:var(--gold); font-weight:700;">Actuel</span>' : ''}
+                    </button>
+                    ${candidates.map(c => {
+                        const isCur = page.parentId === c.id;
+                        return `
+                        <button type="button" class="notion-quick-btn move-dest-btn" data-parent-id="${c.id}" style="justify-content:space-between; padding:9px 12px; border:1px solid ${isCur ? 'var(--gold)' : 'rgba(255,255,255,0.07)'}; background:${isCur ? 'rgba(223,165,58,0.12)' : 'rgba(255,255,255,0.02)'};">
+                            <span style="display:flex; align-items:center; gap:8px; min-width:0;">
+                                <span class="material-icons" style="font-size:16px; color:#94A3B8;">description</span>
+                                <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(c.title || 'Page sans titre')}</span>
+                            </span>
+                            ${isCur ? '<span style="font-size:0.7rem; color:var(--gold); font-weight:700;">Actuel</span>' : ''}
+                        </button>`;
+                    }).join('')}
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    const modalEl = document.getElementById('notion-move-modal');
+    modalEl.querySelector('#notion-move-close').onclick = () => modalEl.remove();
+    modalEl.onclick = (e) => { if (e.target === modalEl) modalEl.remove(); };
+
+    modalEl.querySelectorAll('.move-dest-btn').forEach(btn => {
+        btn.onclick = async () => {
+            const nextParentId = btn.dataset.parentId || null;
+            page.parentId = nextParentId;
+            page.updatedAt = new Date().toISOString();
+            if (nextParentId) collapsedPageIds.delete(nextParentId);
+            modalEl.remove();
+            renderSidebar();
+            const cur = getCurrentPage();
+            if (cur) {
+                renderBreadcrumb(cur);
+                renderSubpagesSection();
+            }
+            try {
+                if (!page.id.startsWith('local_')) {
+                    await setDoc(doc(db, 'workspace_pages', page.id), { parentId: nextParentId, updatedAt: page.updatedAt }, { merge: true });
+                }
+                window.showToast?.(nextParentId ? "Page déplacée en sous-page 📁" : "Page déplacée à la racine 📁", "success");
+            } catch (err) {
+                console.warn('[Workspace] Move page parent error:', err);
+            }
+        };
+    });
+}
+
 async function duplicatePage(pageId) {
     const page = pagesList.find(p => p.id === pageId);
     if (!page) return;
 
     const rawNewPage = {
         title: `${page.title || 'Page sans titre'} (Copie)`,
+        parentId: page.parentId || null,
+        isDeleted: false,
+        deletedAt: null,
         coverUrl: page.coverUrl || '',
         isFavorite: false,
         blocks: JSON.parse(JSON.stringify(page.blocks || [])),
@@ -3408,44 +3778,252 @@ async function duplicatePage(pageId) {
     }
 }
 
+/**
+ * Moves a page (and any of its sub-pages) into the Trash (Soft Delete)
+ */
 async function deletePageById(pageId) {
     const page = pagesList.find(p => p.id === pageId);
     if (!page) return;
 
-    const doDelete = async () => {
-        try {
-            await deleteDoc(doc(db, 'workspace_pages', page.id));
-        } catch (_) { }
-
-        pagesList = pagesList.filter(p => p.id !== page.id);
-        renderSidebar();
-
-        if (currentPageId === page.id) {
-            if (pagesList.length > 0) {
-                selectPage(pagesList[0].id);
-            } else {
-                createNewPage();
+    // Collect this page and all its active descendants so subpages go to trash with their parent
+    const toTrashIds = new Set([page.id]);
+    let added = true;
+    while (added) {
+        added = false;
+        for (const p of pagesList) {
+            if (!p.isDeleted && p.parentId && toTrashIds.has(p.parentId) && !toTrashIds.has(p.id)) {
+                toTrashIds.add(p.id);
+                added = true;
             }
         }
-        window.showToast?.(`Page supprimée`, "info");
-    };
-
-    if (window.showConfirmModal) {
-        window.showConfirmModal({
-            title: 'Supprimer la page',
-            message: `Êtes-vous certain de vouloir supprimer définitivement la page <strong>"${escapeHtml(page.title || 'Page sans titre')}"</strong> ? Cette action est irréversible.`,
-            confirmText: 'Supprimer définitivement',
-            cancelText: 'Annuler',
-            onConfirm: doDelete
-        });
-    } else {
-        doDelete();
     }
+
+    const now = new Date().toISOString();
+    const fallbackParentId = page.parentId && !toTrashIds.has(page.parentId) ? page.parentId : null;
+
+    pagesList.forEach(p => {
+        if (toTrashIds.has(p.id)) {
+            p.isDeleted = true;
+            p.deletedAt = now;
+        }
+    });
+
+    renderSidebar();
+    renderSubpagesSection();
+
+    if (toTrashIds.has(currentPageId)) {
+        const activePages = getActivePages();
+        if (fallbackParentId && activePages.some(p => p.id === fallbackParentId)) {
+            selectPage(fallbackParentId);
+        } else if (activePages.length > 0) {
+            selectPage(activePages[0].id);
+        } else {
+            await createNewPage(null);
+        }
+    }
+
+    try {
+        await Promise.all([...toTrashIds].filter(id => !id.startsWith('local_')).map(id =>
+            setDoc(doc(db, 'workspace_pages', id), { isDeleted: true, deletedAt: now, updatedAt: now }, { merge: true })
+        ));
+    } catch (err) {
+        console.warn('[Workspace] Failed to move page to trash:', err);
+    }
+
+    const subCount = toTrashIds.size - 1;
+    window.showToast?.(
+        subCount > 0
+            ? `Page et ${subCount} sous-page${subCount > 1 ? 's' : ''} déplacées dans la corbeille 🗑️`
+            : `Page "${page.title || 'Page sans titre'}" déplacée dans la corbeille 🗑️`,
+        "info"
+    );
 }
 
 async function deleteCurrentPage() {
     if (currentPageId) {
         deletePageById(currentPageId);
+    }
+}
+
+/**
+ * Opens the Notion Trash Modal (Restore or Permanently Delete pages)
+ */
+function openTrashModal() {
+    document.getElementById('notion-trash-modal')?.remove();
+
+    const modalHtml = `
+        <div class="modal-overlay" id="notion-trash-modal" style="display:flex; align-items:center; justify-content:center; position:fixed; inset:0; background:rgba(0,0,0,0.84); z-index:4200; backdrop-filter:blur(5px);">
+            <div class="card" style="width:94%; max-width:560px; max-height:84vh; display:flex; flex-direction:column; background:#15171C; border:1px solid rgba(223,165,58,0.38); border-radius:14px; padding:20px; box-shadow:0 25px 70px rgba(0,0,0,0.9);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px;">
+                    <div style="font-weight:700; font-size:1.05rem; color:#F8FAFC; display:flex; align-items:center; gap:8px;">
+                        <span class="material-icons" style="color:var(--gold); font-size:22px;">delete_outline</span>
+                        <span>Corbeille Notion</span>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button type="button" class="notion-quick-btn" id="notion-btn-empty-trash" style="color:#EF4444; font-size:0.76rem; padding:5px 10px; border:1px solid rgba(239,68,68,0.3);">
+                            <span class="material-icons" style="font-size:15px;">delete_forever</span>
+                            <span>Vider la corbeille</span>
+                        </button>
+                        <button class="notion-action-mini-btn" id="notion-trash-close"><span class="material-icons">close</span></button>
+                    </div>
+                </div>
+
+                <div style="position:relative; margin-bottom:12px;">
+                    <span class="material-icons" style="position:absolute; left:10px; top:50%; transform:translateY(-50%); font-size:16px; color:#64748B;">search</span>
+                    <input type="text" id="notion-trash-search" placeholder="Rechercher une page supprimée..." style="width:100%; background:#0D0F13; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:8px 10px 8px 34px; font-size:0.84rem; color:#F8FAFC; outline:none;">
+                </div>
+
+                <div id="notion-trash-list" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:7px; min-height:140px; max-height:52vh; padding-right:2px;"></div>
+            </div>
+        </div>
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+
+    const modalEl = document.getElementById('notion-trash-modal');
+    const searchEl = document.getElementById('notion-trash-search');
+    const listEl = document.getElementById('notion-trash-list');
+    const emptyBtn = document.getElementById('notion-btn-empty-trash');
+
+    const renderTrashList = () => {
+        const q = (searchEl?.value || '').toLowerCase().trim();
+        const trashed = getTrashedPages()
+            .filter(p => !q || (p.title || '').toLowerCase().includes(q))
+            .sort((a, b) => String(b.deletedAt || '').localeCompare(String(a.deletedAt || '')));
+
+        if (emptyBtn) {
+            emptyBtn.style.display = getTrashedPages().length > 0 ? 'inline-flex' : 'none';
+        }
+
+        if (trashed.length === 0) {
+            listEl.innerHTML = `
+                <div style="padding:36px 16px; text-align:center; color:#64748B; font-size:0.86rem;">
+                    <span class="material-icons" style="font-size:36px; color:#475569; display:block; margin:0 auto 8px;">auto_delete</span>
+                    ${q ? 'Aucune page supprimée ne correspond à votre recherche.' : 'La corbeille est vide.'}
+                </div>
+            `;
+            return;
+        }
+
+        listEl.innerHTML = trashed.map(p => {
+            const parent = p.parentId ? pagesList.find(x => x.id === p.parentId) : null;
+            const delDate = p.deletedAt ? new Date(p.deletedAt).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+            return `
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.07); border-radius:9px;">
+                    <div style="min-width:0; flex:1;">
+                        <div style="font-weight:600; font-size:0.88rem; color:#F8FAFC; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; align-items:center; gap:6px;">
+                            <span class="material-icons" style="font-size:16px; color:var(--gold);">description</span>
+                            <span>${escapeHtml(p.title || 'Page sans titre')}</span>
+                        </div>
+                        <div style="font-size:0.74rem; color:#64748B; margin-top:2px;">
+                            ${parent ? `Sous-page de : ${escapeHtml(parent.title || 'Page')} · ` : ''}${delDate ? `Supprimée le ${escapeHtml(delDate)}` : ''}
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                        <button type="button" class="notion-quick-btn btn-restore-page" data-id="${p.id}" title="Restaurer la page" style="padding:5px 10px; font-size:0.76rem; color:#4ADE80; border:1px solid rgba(74,222,128,0.3); background:rgba(74,222,128,0.08);">
+                            <span class="material-icons" style="font-size:15px;">restore_from_trash</span>
+                            <span>Restaurer</span>
+                        </button>
+                        <button type="button" class="notion-quick-btn btn-hard-del-page" data-id="${p.id}" title="Supprimer définitivement" style="padding:5px 8px; font-size:0.76rem; color:#F87171; border:1px solid rgba(239,68,68,0.3); background:rgba(239,68,68,0.08);">
+                            <span class="material-icons" style="font-size:15px;">delete_forever</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        listEl.querySelectorAll('.btn-restore-page').forEach(btn => {
+            btn.onclick = async () => {
+                await restorePageFromTrash(btn.dataset.id);
+                renderTrashList();
+            };
+        });
+
+        listEl.querySelectorAll('.btn-hard-del-page').forEach(btn => {
+            btn.onclick = () => {
+                const target = pagesList.find(x => x.id === btn.dataset.id);
+                if (!target) return;
+                window.showConfirmModal?.({
+                    title: 'Supprimer définitivement',
+                    message: `Voulez-vous supprimer définitivement la page <strong>"${escapeHtml(target.title || 'Page sans titre')}"</strong> ? Cette action est irréversible.`,
+                    confirmText: 'Supprimer définitivement',
+                    cancelText: 'Annuler',
+                    onConfirm: async () => {
+                        await permanentlyDeletePage(target.id);
+                        renderTrashList();
+                    }
+                });
+            };
+        });
+    };
+
+    modalEl.querySelector('#notion-trash-close').onclick = () => modalEl.remove();
+    modalEl.onclick = (e) => { if (e.target === modalEl) modalEl.remove(); };
+    searchEl.oninput = renderTrashList;
+
+    emptyBtn.onclick = () => {
+        const trashed = getTrashedPages();
+        if (!trashed.length) return;
+        window.showConfirmModal?.({
+            title: 'Vider la corbeille',
+            message: `Voulez-vous supprimer définitivement les <strong>${trashed.length} page${trashed.length > 1 ? 's' : ''}</strong> de la corbeille ? Cette action est irréversible.`,
+            confirmText: 'Vider définitivement',
+            cancelText: 'Annuler',
+            onConfirm: async () => {
+                await Promise.all(trashed.map(p => permanentlyDeletePage(p.id, true)));
+                renderTrashList();
+                window.showToast?.('Corbeille vidée définitivement', 'info');
+            }
+        });
+    };
+
+    renderTrashList();
+    searchEl?.focus();
+}
+
+async function restorePageFromTrash(pageId) {
+    const page = pagesList.find(p => p.id === pageId);
+    if (!page) return;
+
+    // Also restore any trashed parent if its parent is in trash, OR detach to root if parent was deleted permanently
+    const parentExistsAndActive = page.parentId && pagesList.some(p => p.id === page.parentId && !p.isDeleted);
+    const parentInTrash = page.parentId && pagesList.some(p => p.id === page.parentId && p.isDeleted);
+    if (page.parentId && !parentExistsAndActive && !parentInTrash) {
+        page.parentId = null;
+    }
+
+    page.isDeleted = false;
+    page.deletedAt = null;
+    page.updatedAt = new Date().toISOString();
+
+    renderSidebar();
+    renderSubpagesSection();
+
+    try {
+        if (!page.id.startsWith('local_')) {
+            await setDoc(doc(db, 'workspace_pages', page.id), {
+                isDeleted: false,
+                deletedAt: null,
+                parentId: page.parentId || null,
+                updatedAt: page.updatedAt
+            }, { merge: true });
+        }
+        window.showToast?.(`Page "${page.title || 'Page sans titre'}" restaurée ↩️`, 'success');
+    } catch (err) {
+        console.warn('[Workspace] Failed to restore page:', err);
+    }
+}
+
+async function permanentlyDeletePage(pageId, silent = false) {
+    try {
+        if (!pageId.startsWith('local_')) {
+            await deleteDoc(doc(db, 'workspace_pages', pageId));
+        }
+    } catch (_) { }
+
+    pagesList = pagesList.filter(p => p.id !== pageId);
+    renderSidebar();
+    if (!silent) {
+        window.showToast?.('Page supprimée définitivement', 'info');
     }
 }
 
@@ -3464,6 +4042,7 @@ function exportPageToMarkdown(page) {
             case 'code': md += `\`\`\`\n${b.content}\n\`\`\`\n\n`; break;
             case 'file': md += `📎 [${b.properties?.fileName || 'Document'}](${b.properties?.fileName || 'fichier'})\n\n`; break;
             case 'bookmark': md += `🔗 [${b.properties?.title || b.content}](${b.properties?.url || b.content})\n\n`; break;
+            case 'subpage': md += `📄 [Sous-page : ${b.content || 'Sous-page'}]\n\n`; break;
             default: md += `${b.content}\n\n`; break;
         }
     });
@@ -3540,6 +4119,9 @@ function sanitizePageForFirestore(rawPage) {
 
     const cleanPage = {
         title: String(rawPage.title || 'Page sans titre'),
+        parentId: rawPage.parentId || null,
+        isDeleted: Boolean(rawPage.isDeleted),
+        deletedAt: rawPage.deletedAt || null,
         coverUrl: rawPage.coverUrl || null,
         isFavorite: Boolean(rawPage.isFavorite),
         order: Number(rawPage.order ?? 0),

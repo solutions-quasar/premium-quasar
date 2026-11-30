@@ -35,7 +35,7 @@ async function initMockupERP() {
 
     } catch (error) {
         console.error("Error fetching ERP data:", error);
-        alert("Failed to load ERP mockup.");
+        document.body.insertAdjacentHTML('afterbegin', '<p role="alert" style="margin:0;padding:14px;background:#fef3f2;color:#b42318;text-align:center;">Failed to load the ERP demo. Please refresh.</p>');
     }
 }
 
@@ -204,7 +204,7 @@ function initCalendar(appointments) {
         allDaySlot: false,
         events: events,
         eventClick: function (info) {
-            alert(`Premium Appt Request:\\n\\nPatient: ${info.event.title}\\nTime: ${info.event.start.toLocaleTimeString()}`);
+            console.log('Appointment', info.event.title, info.event.start.toLocaleTimeString());
         }
     });
 

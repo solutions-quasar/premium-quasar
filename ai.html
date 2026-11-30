@@ -8,7 +8,7 @@
     <meta name="description"
         content="Ultra-premium, mobile-first websites for lawyers, accountants, and high-standard firms. Solutions Quasar delivers fast, secure, and converting digital assets.">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=6">
+    <link rel="stylesheet" href="styles.css?v=7">
 
     <!-- Open Graph -->
     <meta property="og:title" content="Solutions Quasar | Premium Web Development">
@@ -17,8 +17,8 @@
     <meta property="og:image" content="hero-desktop.png">
     <meta property="og:type" content="website">
 
-    <script src="script.js?v=11" defer></script>
-    <script src="pricing.js?v=1" defer></script>
+    <script src="script.js?v=14" defer></script>
+    <script src="offer.js?v=10" defer></script>
 </head>
 
 <body id="top">
@@ -167,9 +167,18 @@
             </div>
         </section>
 
-        <!-- Pricing (prices come from the ERP public price list, see pricing.js) -->
-        <section id="pricing">
-            <div class="container" id="pricing-root"></div>
+        <!-- Offer (texts and prices: offer.js) -->
+        <section class="of-section" id="pricing">
+            <div class="container">
+                <div class="of-head">
+                    <span class="uppercase text-gold" data-fr="Notre offre">Our offer</span>
+                    <h2 data-fr="Des assistants IA pour vos visiteurs et votre équipe.">AI assistants for your visitors and your team.</h2>
+                    
+                </div>
+                <div data-offer="chat_site voice_site assist_booking chat_internal voice_internal"></div>
+                <p class="of-fine" data-offer-fine></p>
+                <p class="of-all"><a href="/pricing" data-offer-all></a></p>
+            </div>
         </section>
 
         <!-- Contact -->

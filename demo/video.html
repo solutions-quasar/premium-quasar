@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex">
+    <title>Your demo video | Solutions Quasar</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #08090b; --card: #111318; --line: #262a32; --gold: #DFA53A; --gold2: #F0C468; --text: #F0F2F5; --dim: #9aa1ad; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+        body { min-height: 100svh; background: radial-gradient(60% 50% at 100% 0%, rgba(223,165,58,.16), transparent 60%), radial-gradient(40% 40% at 0% 100%, rgba(223,165,58,.07), transparent 60%), var(--bg); }
+        header { max-width: 1120px; margin: 0 auto; padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; letter-spacing: -.3px; font-size: 1.05rem; }
+        .brand i { width: 30px; height: 30px; background: url('/logo.png') center/contain no-repeat; mix-blend-mode: lighten; }
+        .brand span { color: var(--gold); }
+        .lang { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: #0e1014; }
+        .lang button { border: 0; background: none; color: var(--dim); padding: 6px 12px; border-radius: 999px; cursor: pointer; font: inherit; font-size: .82rem; font-weight: 600; }
+        .lang button.on { background: var(--gold); color: #0b0d10; }
+        main { max-width: 1120px; margin: 0 auto; padding: 10px 20px 60px; }
+        .eye { font-size: .74rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 700; display: flex; align-items: center; gap: 10px; }
+        .eye::before { content: ''; width: 26px; height: 2px; background: var(--gold); }
+        h1 { font-size: clamp(1.7rem, 4.4vw, 3rem); line-height: 1.06; letter-spacing: -.04em; font-weight: 650; margin: 14px 0 0; max-width: 860px; }
+        .lead { color: #c9cdd4; font-size: 1.05rem; line-height: 1.6; max-width: 760px; margin: 14px 0 26px; }
+        #app { display: flex; flex-direction: column; }
+        .player { position: relative; border-radius: 22px; overflow: hidden; border: 1px solid rgba(223,165,58,.35); background: #000; box-shadow: 0 40px 100px -40px rgba(0,0,0,.9); aspect-ratio: var(--ar, 16 / 9); margin: 0 auto; width: 100%; max-width: calc(78svh * var(--arn, 1.7778)); }
+        .player video { width: 100%; height: 100%; display: block; background: #000; object-fit: contain; }
+        .sticky { display: none; }
+        .player video::cue { background: rgba(8,9,11,.82); color: #fff; font-family: 'Geist', system-ui, sans-serif; font-size: 1.05rem; line-height: 1.35; }
+        .cta { margin-top: 22px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 22px 24px; border-radius: 20px; background: radial-gradient(70% 120% at 100% 0%, rgba(223,165,58,.18), transparent 60%), var(--card); border: 1px solid rgba(223,165,58,.3); }
+        .cta b { font-size: 1.25rem; letter-spacing: -.02em; display: block; }
+        .cta p { margin: 6px 0 0; color: var(--dim); line-height: 1.5; }
+        .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 999px; padding: 14px 22px; font-weight: 700; font-size: .98rem; text-decoration: none; white-space: nowrap; }
+        .btn.gold { background: linear-gradient(135deg, var(--gold), var(--gold2)); color: #0b0d10; box-shadow: 0 16px 40px -18px rgba(223,165,58,.8); }
+        .btn.ghost { color: var(--text); border: 1px solid var(--line); background: rgba(255,255,255,.03); }
+        .btn svg { width: 18px; height: 18px; }
+        .perks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .perks span { font-size: .72rem; font-weight: 600; color: var(--gold2); border: 1px solid rgba(223,165,58,.35); background: rgba(223,165,58,.07); border-radius: 999px; padding: 3px 9px; }
+        .msg { text-align: center; padding: 80px 20px; color: var(--dim); }
+        footer { text-align: center; color: #6b7280; font-size: .75rem; padding: 0 20px 30px; }
+        @media (max-width: 760px) { .cta { grid-template-columns: 1fr; } .acts .btn { flex: 1; } .player { border-radius: 14px; } }
+        /* Phones: the video first, nearly edge to edge; the booking button always at hand */
+        @media (max-width: 600px) {
+            header { padding: 12px 14px; }
+            .brand { font-size: .98rem; } .brand i { width: 26px; height: 26px; }
+            main { padding: 4px 6px calc(96px + env(safe-area-inset-bottom)); }
+            .eye { order: 0; padding: 0 8px; font-size: .68rem; }
+            .player { order: 1; margin-top: 12px; border-radius: 12px; box-shadow: 0 24px 60px -30px rgba(0,0,0,.9); max-width: calc(72svh * var(--arn, 1.7778)); }
+            .player video::cue { font-size: .82rem; }
+            h1 { order: 2; font-size: 1.42rem; margin-top: 18px; padding: 0 8px; }
+            .lead { order: 3; font-size: .95rem; margin: 10px 0 18px; padding: 0 8px; }
+            .cta { order: 4; padding: 18px 16px; border-radius: 16px; margin: 0 2px; }
+            .cta b { font-size: 1.1rem; }
+            .acts { flex-direction: column; } .acts .btn { width: 100%; }
+            .sticky { transition: opacity .25s; display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(8,9,11,0), rgba(8,9,11,.92) 30%); }
+            .sticky .btn { flex: 1; padding: 15px 18px; font-size: 1rem; }
+            footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="brand" href="/"><i></i>Solutions <span>Quasar</span></a>
+        <div class="lang" role="group" aria-label="Language / Langue"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
+    </header>
+    <main id="app"><div class="msg">…</div></main>
+    <footer>Solutions Quasar Inc. · <a href="/privacy.html" style="color:#6b7280">Privacy / Confidentialité</a></footer>
+    <script type="module">
+        // Absolute path: this page is served at /d/<slug>/video, where "../erp/…" would point to /d/erp/… (an HTML page)
+        import { db } from '/erp/js/firebase-config.js';
+        import { collection, query, where, limit, getDocs, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        import { startVisit, trackVideo, sendRef } from '/demo/track.js?v=2';
+        const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port === '8765' ? 'http://localhost:5000' : '';
+        const qs = new URLSearchParams(location.search);
+        const slug = (location.pathname.match(/^\/d\/([^/]+)\/video/) || [])[1] || '';
+        let lang = ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : 'en';
+        const app = document.getElementById('app');
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const L = (en, fr) => (lang === 'fr' ? fr : en);
+        const CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>';
+        const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+        let d = null, visit = null;
+
+        async function find() {
+            if (qs.get('id')) { const s = await getDoc(doc(db, 'demos', qs.get('id'))); return s.exists() ? { id: s.id, ...s.data() } : null; }
+            const s = await getDocs(query(collection(db, 'demos'), where('slug', '==', slug), limit(1)));
+            return s.empty ? null : { id: s.docs[0].id, ...s.docs[0].data() };
+        }
+        function render() {
+            document.documentElement.lang = lang;
+            document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+            const v = d?.video;
+            if (!v || v.status !== 'done' || !v.url) {
+                app.innerHTML = `<div class="msg">${L('This video is not available yet.', 'Cette vidéo n\'est pas encore disponible.')}</div>`; return;
+            }
+            const name = d.clinicName || '';
+            const book = `/rdv/demo?demo=${encodeURIComponent(d.id)}&lang=${lang}`;
+            const r = sendRef(d.id);
+            const site = `/d/${encodeURIComponent(d.slug)}?lang=${lang}${r ? `&r=${encodeURIComponent(r)}` : ''}`;
+            document.title = `${L('Your demo video', 'Votre vidéo de démo')} · ${name} | Solutions Quasar`;
+            const playing = app.querySelector('video');
+            const t = playing ? playing.currentTime : 0;
+            // 30 % by default; the viewer's own setting is kept when the language changes
+            const vol = playing ? playing.volume : 0.3;
+            app.innerHTML = `
+                <div class="eye">${L('Prepared for', 'Préparé pour')} ${esc(name)}</div>
+                <h1>${L('Your new website and business software, in a few minutes.', 'Votre nouveau site et votre logiciel de gestion, en quelques minutes.')}</h1>
+                <p class="lead">${L('We built this demo around your business. Watch the walkthrough, then explore it yourself.', 'Nous avons conçu cette démo autour de votre entreprise. Regardez la présentation, puis explorez-la vous-même.')}${lang === 'fr' ? ' <span style="color:var(--dim)">(Vidéo en anglais.)</span>' : ''}</p>
+                <div class="player"><video controls playsinline preload="metadata" poster="${esc(v.thumb || '')}" src="${esc(v.url)}">${v.captions ? `<track kind="captions" srclang="en" label="English" src="${API}/api/demos/${encodeURIComponent(d.id)}/video/captions.vtt?v=${encodeURIComponent(v.jobId || '')}" default>` : ''}</video></div>
+                <div class="cta">
+                    <div><b>${L('Like what you see? Let\'s talk.', 'Ça vous plaît ? Parlons-en.')}</b>
+                        <p>${L('Pick the time that suits you: we walk you through it and shape it to the way you work.', 'Choisissez le moment qui vous convient : on vous la présente et on l\'adapte à votre façon de travailler.')}</p>
+                        <div class="perks"><span>${L('Free', 'Gratuit')}</span><span>${L('No commitment', 'Sans engagement')}</span><span>${L('100% custom', '100 % sur mesure')}</span></div></div>
+                    <div class="acts"><a class="btn gold" href="${book}">${CAL}${L('Book my call', 'Réserver mon appel')}</a><a class="btn ghost" href="${site}" target="_blank" rel="noopener">${EYE}${L('Explore the demo', 'Explorer la démo')}</a></div>
+                </div>
+                <div class="sticky"><a class="btn gold" href="${book}">${CAL}${L('Book my free call', 'Réserver mon appel gratuit')}</a></div>`;
+            const vid = app.querySelector('video');
+            if (t) vid.currentTime = t;
+            vid.volume = vol;
+            const shape = () => { if (vid.videoWidth && vid.videoHeight) { const p = vid.closest('.player'); p.style.setProperty('--ar', `${vid.videoWidth} / ${vid.videoHeight}`); p.style.setProperty('--arn', String(vid.videoWidth / vid.videoHeight)); } };
+            vid.addEventListener('loadedmetadata', shape); shape();
+            // Phones: the fixed booking button steps aside while the booking card itself is on screen
+            const sticky = app.querySelector('.sticky'), card = app.querySelector('.cta');
+            const stickyFit = () => { if (!sticky || !card) return; const r = card.getBoundingClientRect(); const shown = r.top < innerHeight - 90 && r.bottom > 0; sticky.style.opacity = shown ? '0' : '1'; sticky.style.pointerEvents = shown ? 'none' : ''; };
+            if (!window.__stickyOn) { window.__stickyOn = true; addEventListener('scroll', () => window.__stickyFit?.(), { passive: true }); addEventListener('resize', () => window.__stickyFit?.()); }
+            window.__stickyFit = stickyFit; stickyFit();
+            // What the prospect watches and clicks (not the team) — see /demo/track.js
+            if (!visit) visit = startVisit(d.id, 'video', API);
+            trackVideo(visit, vid);
+            app.querySelectorAll(`a[href^="/rdv/"]`).forEach(a => a.addEventListener('click', () => visit.beacon('cta')));
+        }
+        document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => { lang = b.dataset.lang; render(); }));
+        try { d = await find(); } catch (_) { d = null; }
+        render();
+    </script>
+</body>
+</html>

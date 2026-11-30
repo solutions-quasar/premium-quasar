@@ -380,7 +380,13 @@ const STYLES = `
 #mp-root .mp-conv:hover { background:rgba(255,255,255,.03); }
 #mp-root .mp-conv.active { background:rgba(223,165,58,.1); box-shadow:inset 3px 0 0 var(--gold); }
 #mp-root details.mp-tech summary { cursor:pointer; color:var(--text-muted); font-size:.8rem; }
-#mp-root .mp-inbox { display:flex; gap:14px; height:100%; min-height:420px; }
+#mp-root .mp-inbox { display:flex; gap:14px; height:100%; min-height:420px; width:100%; box-sizing:border-box; }
+#mp-root .mp-pane-thread { min-width:0; }
+#mp-root .mp-typing { display:inline-flex; gap:4px; align-items:center; padding:12px 14px; border-radius:14px 14px 4px 14px; background:rgba(223,165,58,.16); border:1px solid rgba(223,165,58,.35); }
+#mp-root .mp-typing i { width:7px; height:7px; border-radius:50%; background:var(--gold); opacity:.35; animation:mpTyping 1.2s infinite ease-in-out; }
+#mp-root .mp-typing i:nth-child(2) { animation-delay:.2s; }
+#mp-root .mp-typing i:nth-child(3) { animation-delay:.4s; }
+@keyframes mpTyping { 0%, 80%, 100% { opacity:.35; transform:translateY(0); } 40% { opacity:1; transform:translateY(-3px); } }
 #mp-root .mp-pane-list { width:340px; flex-shrink:0; }
 #mp-root .mp-back { display:none; }
 @media (max-width: 760px) {
@@ -400,7 +406,7 @@ const STYLES = `
  */
 export function renderProjectMessaging(container, opts) {
     const state = {
-        ...opts, tab: opts.initialTab || 'inbox', conversations: [], channels: [], activeConvId: null, poll: null,
+        ...opts, tab: opts.initialTab || 'inbox', conversations: [], channels: [], activeConvId: opts.initialConvId || null, poll: null,
         filter: 'all', wizard: null // { step: 'type'|'form'|'done', type, editing, saved }
     };
 
@@ -409,9 +415,11 @@ export function renderProjectMessaging(container, opts) {
         const res = await fetch(`${state.apiBase}/api/mp/projects/${state.projectId}${path}`, {
             method,
             headers: { 'Authorization': `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-            body: body ? JSON.stringify(body) : undefined
+            body: body ? JSON.stringify(body) : undefined,
+            cache: 'no-store' // never reuse an old answer (e.g. a 404 kept after a conversation was deleted then recreated)
         });
         const data = await res.json().catch(() => ({}));
+        if (data.code === 'embed_expired') throw new Error(L('Session expirée : rechargez la page.', 'Session expired: reload the page.'));
         if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
         return data;
     };
@@ -420,6 +428,7 @@ export function renderProjectMessaging(container, opts) {
     const stopIfDetached = () => {
         if (!document.body.contains(container) || !container.querySelector('#mp-root')) {
             clearInterval(state.poll);
+            stopRealtime?.();
             return true;
         }
         return false;
@@ -456,10 +465,22 @@ export function renderProjectMessaging(container, opts) {
 
     // ---------- New message (business-initiated) ----------
     async function openNewMessage() {
-        try { if (!state.channels.length) await loadChannels(); } catch (_) { }
-        const order = { whatsapp: 0, sms: 1, email: 2 };
+        try {
+            if (!state.channels.length) {
+                // Portal clients read their channels from the self-service list (no provider tokens)
+                if (state.isStaff) await loadChannels();
+                else state.channels = (await api('/connect')).channels || [];
+            }
+        } catch (_) { }
+        // Clients start conversations on WhatsApp only (approved templates)
+        const order = state.isStaff ? { whatsapp: 0, sms: 1, email: 2 } : { whatsapp: 0 };
         const usable = state.channels.filter(c => c.type in order && c.active).sort((a, b) => order[a.type] - order[b.type]);
-        if (!usable.length) { toast(L('Aucun canal WhatsApp, SMS ou courriel actif dans ce projet.', 'No active WhatsApp, SMS or email channel in this project.'), 'error'); return; }
+        if (!usable.length) {
+            toast(state.isStaff
+                ? L('Aucun canal WhatsApp, SMS ou courriel actif dans ce projet.', 'No active WhatsApp, SMS or email channel in this project.')
+                : L('Connectez d\'abord WhatsApp dans Connect pour écrire en premier à un client.', 'Connect WhatsApp in Connect first to message a customer first.'), 'error');
+            return;
+        }
         const m = openModal(L('Nouveau message', 'New message'), 'edit_square', `
             <div style="font-size:.8rem; font-weight:600; margin-bottom:6px;">${L('Envoyer par', 'Send via')}</div>
             <input type="hidden" data-f="channel" value="${esc(usable[0].id)}">
@@ -926,7 +947,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 <div class="mp-pane-list" style="display:flex; flex-direction:column; border:1px solid var(--border); border-radius:12px; overflow:hidden; background:var(--bg-dark);">
                     <div style="padding:10px; border-bottom:1px solid var(--border); display:flex; gap:8px;">
                         <input id="mp-search" class="form-input" placeholder="${L('Rechercher un contact ou un message…', 'Search a contact or a message…')}" style="flex:1; min-width:0;">
-                        ${state.isStaff ? `<button class="mp-iconbtn" id="mp-new-msg" title="${L('Nouveau message', 'New message')}" style="width:40px; height:40px; color:var(--gold); border-color:var(--gold);"><span class="material-icons">edit_square</span></button>` : ''}
+                        ${state.isStaff || opts.canCompose ? `<button class="mp-iconbtn" id="mp-new-msg" title="${L('Nouveau message', 'New message')}" style="width:40px; height:40px; color:var(--gold); border-color:var(--gold);"><span class="material-icons">edit_square</span></button>` : ''}
                     </div>
                     <div class="mp-filters" id="mp-filters"></div>
                     <div id="mp-conv-list" style="flex:1; overflow-y:auto;"><div class="mp-muted" style="padding:1rem; font-size:.85rem;">${L('Chargement…', 'Loading…')}</div></div>
@@ -939,11 +960,57 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         body.querySelector('#mp-new-msg')?.addEventListener('click', openNewMessage);
         await loadConversations();
         if (state.activeConvId) openConversation(state.activeConvId);
-        state.poll = setInterval(async () => {
-            if (stopIfDetached() || state.tab !== 'inbox') return;
-            await loadConversations(true);
-            if (state.activeConvId) openConversation(state.activeConvId, true);
-        }, 10000);
+        clearInterval(state.poll);
+        // Real time when the page has Firestore (portal, ERP): listeners trigger a refresh as soon as
+        // a conversation changes. Polling stays as a safety net (slow), or fast for the embedded widget.
+        const live = startRealtime();
+        state.poll = setInterval(refreshInbox, live ? 30000 : 4000);
+    }
+
+    async function refreshInbox() {
+        if (stopIfDetached() || state.tab !== 'inbox') return stopRealtime();
+        await loadConversations(true);
+        if (state.activeConvId) openConversation(state.activeConvId, true);
+    }
+
+    // ---------- Real-time (Firestore listeners; optional) ----------
+    // opts.realtime = { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } }
+    let rtTimer = null;
+    const rtRefresh = () => { clearTimeout(rtTimer); rtTimer = setTimeout(refreshInbox, 200); };
+    const listen = (target, onChange) => {
+        let first = true;
+        return state.realtime.fs.onSnapshot(target, () => { if (first) { first = false; return; } onChange(); }, () => { /* blocked or offline: polling covers it */ });
+    };
+    function startRealtime() {
+        stopRealtime();
+        const rt = state.realtime;
+        if (!rt?.db || !rt.fs?.onSnapshot) return false;
+        try {
+            const col = rt.fs.collection(rt.db, 'ai_projects', state.projectId, 'mp_conversations');
+            // Newest conversation changed (new message, AI typing…)
+            state.rtList = listen(rt.fs.query(col, rt.fs.orderBy('lastMessageAt', 'desc'), rt.fs.limit(1)), rtRefresh);
+            watchActiveConversation();
+            return true;
+        } catch (e) {
+            console.warn('[MP] Real-time unavailable, polling instead:', e.message);
+            return false;
+        }
+    }
+    function watchActiveConversation() {
+        state.rtConv?.();
+        state.rtConv = null;
+        const rt = state.realtime;
+        if (!state.rtList || !state.activeConvId) return;
+        try {
+            state.rtConvId = state.activeConvId;
+            state.rtConv = listen(rt.fs.doc(rt.db, 'ai_projects', state.projectId, 'mp_conversations', state.activeConvId), rtRefresh);
+        } catch (_) { /* polling covers it */ }
+    }
+    function stopRealtime() {
+        state.rtList?.();
+        state.rtConv?.();
+        state.rtList = state.rtConv = null;
+        state.rtConvId = null;
     }
 
     function emptyThread() {
@@ -969,14 +1036,18 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     function renderFilters() {
         const el = container.querySelector('#mp-filters');
         if (!el) return;
-        const counts = state.conversations.reduce((a, c) => { a[c.channel] = (a[c.channel] || 0) + 1; return a; }, {});
+        const visible = state.conversations.filter(c => !c.archived);
+        const archived = state.conversations.length - visible.length;
+        if (!archived && state.filter === 'archived') state.filter = 'all';
+        const counts = visible.reduce((a, c) => { a[c.channel] = (a[c.channel] || 0) + 1; return a; }, {});
         const types = [...Object.keys(CHANNELS), 'voice'].filter(t => counts[t]);
-        if (!types.length) { el.style.display = 'none'; return; }
+        if (!types.length && !archived) { el.style.display = 'none'; return; }
         el.style.display = '';
         el.innerHTML = [
-            `<button data-f="all" class="${state.filter === 'all' ? 'on' : ''}">${L('Tous', 'All')} · ${state.conversations.length}</button>`,
+            `<button data-f="all" class="${state.filter === 'all' ? 'on' : ''}">${L('Tous', 'All')} · ${visible.length}</button>`,
             ...types.map(t => { const m = chMeta(t); return `<button data-f="${t}" class="${state.filter === t ? 'on' : ''}" style="${state.filter === t ? `border-color:${m.color}; color:${m.color}; background:${m.color}1a;` : ''}"><span class="material-icons" style="color:${m.color};">${m.icon}</span>${m.label} · ${counts[t]}</button>`; }),
-            `<button data-f="unread" class="${state.filter === 'unread' ? 'on' : ''}">${L('Non lus', 'Unread')}</button>`
+            `<button data-f="unread" class="${state.filter === 'unread' ? 'on' : ''}">${L('Non lus', 'Unread')}</button>`,
+            archived ? `<button data-f="archived" class="${state.filter === 'archived' ? 'on' : ''}"><span class="material-icons">inventory_2</span>${L('Archivées', 'Archived')} · ${archived}</button>` : ''
         ].join('');
         el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.f; renderFilters(); renderConvList(); }));
     }
@@ -985,8 +1056,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const list = container.querySelector('#mp-conv-list');
         if (!list) return;
         const q = (container.querySelector('#mp-search')?.value || '').toLowerCase();
+        // Archived conversations only show under the "Archived" filter (a new message brings them back)
         const items = state.conversations.filter(c =>
-            (state.filter === 'all' || (state.filter === 'unread' ? c.unread : c.channel === state.filter)) &&
+            (state.filter === 'archived' ? c.archived : !c.archived) &&
+            (state.filter === 'all' || state.filter === 'archived' || (state.filter === 'unread' ? c.unread : c.channel === state.filter)) &&
             (!q || `${c.contactName || ''} ${c.contactId} ${c.lastMessage || ''}`.toLowerCase().includes(q)));
         if (!items.length) {
             list.innerHTML = state.conversations.length
@@ -1024,13 +1097,22 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     }
 
     async function openConversation(convId, silent = false) {
+        if (!silent && state.activeConvId !== convId) state.onConversation?.(convId);
         state.activeConvId = convId;
+        if (state.rtList && state.rtConvId !== convId) watchActiveConversation();
         const thread = container.querySelector('#mp-thread');
         if (!thread) return;
         let conv;
         try {
             conv = (await api(`/conversations/${encodeURIComponent(convId)}`)).conversation;
         } catch (e) {
+            // The conversation was deleted meanwhile: go back to the empty state instead of a stuck error
+            if (/introuvable|not found|404/i.test(e.message)) {
+                if (state.activeConvId === convId) { state.activeConvId = null; state.onConversation?.(null); }
+                thread.innerHTML = emptyThread();
+                container.querySelector('.mp-inbox')?.classList.remove('has-thread');
+                return;
+            }
             if (!silent) thread.innerHTML = `<div class="text-danger" style="padding:1rem;">${esc(e.message)}</div>`;
             return;
         }
@@ -1054,9 +1136,11 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const aiOn = aiChannelOn && conv.aiEnabled !== false && !conv.optedOut;
         const whereToEnable = state.isStaff ? L('dans l\'onglet Canaux', 'in the Channels tab') : L('dans l\'onglet Connect', 'in the Connect tab');
         const aiReason = conv.optedOut ? L('Ce contact s\'est désabonné (STOP) : aucun message automatique.', 'This contact unsubscribed (STOP): no automatic messages.')
+            : conv.ai?.reason === 'subscription_inactive' ? (state.isStaff ? L('L\x27abonnement de ce client est arrêté : l\x27IA est en pause sur tous ses canaux. Elle reprend dès que l\x27abonnement est réactivé.', 'This client\x27s subscription has stopped: the AI is paused on all channels. It resumes as soon as the subscription is active again.') : L('Votre abonnement est arrêté : l\x27assistant IA est en pause. Réactivez-le dans Abonnement.', 'Your subscription has stopped: the AI assistant is paused. Reactivate it in Subscription.'))
             : conv.ai?.reason === 'no_agent' ? (state.isStaff ? L('Aucun agent n\'est assigné à ce canal : choisissez-en un dans l\'onglet Canaux.', 'No agent is assigned to this channel: pick one in the Channels tab.') : L('Aucun assistant IA n\'est encore configuré pour ce canal. L\'équipe Quasar s\'en occupe.', 'No AI assistant is set up for this channel yet. The Quasar team takes care of it.'))
             : conv.ai?.reason === 'channel_off' ? L(`Les réponses IA sont désactivées pour tout le canal ${ch.label}. Activez-les ${whereToEnable}.`, `AI replies are turned off for the whole ${ch.label} channel. Turn them on ${whereToEnable}.`)
-            : L('Vous avez désactivé l\'IA pour ce contact : vous répondez vous-même.', 'You turned AI off for this contact: you reply yourself.');
+            : L('IA en pause pour ce contact seulement : vous lui répondez vous-même. Le canal garde l\'IA active pour les autres contacts.', 'AI paused for this contact only: you reply to them yourself. The channel keeps AI on for other contacts.');
+        const contactPaused = aiChannelOn && conv.aiEnabled === false && !conv.optedOut;
         const replyHelp = {
             facebook: L('Répondez librement dans les 24 h qui suivent le dernier message du client. Après 24 h, Meta bloque les messages libres.', 'Reply freely within 24 h of the customer\'s last message. After 24 h, Meta blocks free-form messages.'),
             instagram: L('Répondez librement dans les 24 h qui suivent le dernier message du client. Après 24 h, Meta bloque les messages libres.', 'Reply freely within 24 h of the customer\'s last message. After 24 h, Meta blocks free-form messages.'),
@@ -1065,6 +1149,15 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             email: L('La réponse part de votre adresse Gmail, dans le même fil de discussion.', 'The reply is sent from your Gmail address, in the same thread.')
         }[conv.channel] || '';
 
+        // WhatsApp delivery: ✓ sent, ✓✓ delivered, ✓✓ (blue) read, ⚠ not delivered + the reason
+        const deliveryHtml = (m) => {
+            if (m.status === 'failed') {
+                const why = m.error?.reason || [m.error?.title, m.error?.details].filter(Boolean).join(' : ') || L('raison inconnue', 'unknown reason');
+                return `<div style="margin:4px 4px 0; font-size:.72rem; color:#fca5a5; text-align:right; line-height:1.4;">⚠ ${L('Non livré', 'Not delivered')}${m.error?.code ? ` (${esc(m.error.code)})` : ''} · ${esc(why)}</div>`;
+            }
+            const label = { sent: L('Envoyé', 'Sent'), delivered: L('Livré', 'Delivered'), read: L('Lu', 'Read') }[m.status];
+            return label ? `<div style="margin:3px 4px 0; font-size:.7rem; text-align:right; color:${m.status === 'read' ? '#38bdf8' : 'var(--text-muted)'};">${m.status === 'sent' ? '✓' : '✓✓'} ${label}</div>` : '';
+        };
         const msgs = (conv.messages || []).map(m => {
             if (m.role === 'system') return `<div style="text-align:center; margin:10px 0;"><span class="mp-chip warn">${esc(m.content)}</span></div>`;
             const mine = m.role === 'assistant';
@@ -1074,26 +1167,41 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <div style="max-width:72%;">
                         <div class="mp-muted" style="font-size:.7rem; margin:0 4px 3px; text-align:${mine ? 'right' : 'left'};">${esc(who)} · ${fmtTime(m.timestamp)}</div>
                         <div style="padding:9px 13px; border-radius:${mine ? '14px 14px 4px 14px' : '14px 14px 14px 4px'}; background:${mine ? (m.author === 'ai' ? 'rgba(223,165,58,.16)' : 'rgba(62,207,142,.12)') : 'var(--bg-card)'}; border:1px solid ${mine ? (m.author === 'ai' ? 'rgba(223,165,58,.35)' : 'rgba(62,207,142,.3)') : 'var(--border)'}; white-space:pre-wrap; word-break:break-word; ${m.dryRun ? 'border-style:dashed;' : ''}">${esc(m.content)}</div>
+                        ${mine && m.status ? deliveryHtml(m) : ''}
                     </div>
                 </div>`;
         }).join('');
+        // The AI is writing a reply right now (flag set by the server, cleared with the reply; stale after 90 s)
+        const aiTyping = conv.aiTyping && Date.now() - Date.parse(conv.aiTyping) < 90000;
+        const typingHtml = aiTyping ? `
+                <div style="display:flex; justify-content:flex-end; margin:8px 0;">
+                    <div>
+                        <div class="mp-muted" style="font-size:.7rem; margin:0 4px 3px; text-align:right;">🤖 ${L('L\'IA écrit…', 'AI is typing…')}</div>
+                        <div class="mp-typing"><i></i><i></i><i></i></div>
+                    </div>
+                </div>` : '';
 
         thread.innerHTML = `
             <div data-tip-host style="padding:12px 16px; border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                 <button class="mp-iconbtn mp-back" id="mp-back" title="${L('Retour aux conversations', 'Back to conversations')}"><span class="material-icons">arrow_back</span></button>
                 <div class="mp-avatar" style="border:2px solid ${ch.color}; background:${ch.color}1f;">${esc(initials(name))}<span class="mp-dot" style="background:${ch.color};"><span class="material-icons">${ch.icon}</span></span></div>
-                <div style="flex:1; min-width:0;">
+                <div style="flex:1 1 180px; min-width:0;">
                     <div style="font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(name)}</div>
                     <div style="display:flex; align-items:center; gap:6px; margin-top:2px; min-width:0;">${channelPill(conv.channel)}<span class="mp-muted" style="font-size:.72rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(conv.contactId)}</span></div>
                 </div>
                 ${conv.optedOut ? `<span class="mp-chip warn"><span class="material-icons">block</span>${L('Désabonné (STOP)', 'Unsubscribed (STOP)')}</span>` : ''}
-                ${isCall ? `<a class="btn btn-sm" href="tel:${esc(conv.contactId)}" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; border:1px solid ${ch.color}; color:${ch.color};"><span class="material-icons" style="font-size:1rem;">call</span>${L('Rappeler', 'Call back')}</a>` : ''}
-                <div style="display:${isCall ? 'none' : 'flex'}; align-items:center; gap:8px;">
-                    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;">
-                        <span class="mp-muted">${L('Réponse IA', 'AI reply')}</span>
-                        <span class="mp-switch"><input type="checkbox" id="mp-ai-toggle" ${conv.aiEnabled !== false && aiChannelOn ? 'checked' : ''} ${conv.optedOut || !aiChannelOn ? 'disabled' : ''}><span></span></span>
-                    </label>
-                    ${tip(L('Activé : votre assistant IA répond automatiquement aux nouveaux messages de ce contact. Désactivé : vous répondez vous-même. Vous pouvez reprendre la main à tout moment.', 'On: your AI assistant automatically replies to new messages from this contact. Off: you reply yourself. You can take over at any time.'))}
+                <!-- Actions stay together: on a narrow screen they move as one row under the name -->
+                <div style="display:flex; align-items:center; gap:8px; margin-left:auto; flex-wrap:wrap; justify-content:flex-end;">
+                    ${isCall ? `<a class="btn btn-sm" href="tel:${esc(conv.contactId)}" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none; border:1px solid ${ch.color}; color:${ch.color};"><span class="material-icons" style="font-size:1rem;">call</span>${L('Rappeler', 'Call back')}</a>` : ''}
+                    <div style="display:${isCall ? 'none' : 'flex'}; align-items:center; gap:8px;">
+                        <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;">
+                            <span class="mp-muted">${L('IA pour ce contact', 'AI for this contact')}</span>
+                            <span class="mp-switch"><input type="checkbox" id="mp-ai-toggle" ${conv.aiEnabled !== false && aiChannelOn ? 'checked' : ''} ${conv.optedOut || !aiChannelOn ? 'disabled' : ''}><span></span></span>
+                        </label>
+                        ${tip(L('Activé : votre assistant IA répond automatiquement aux nouveaux messages de ce contact. Désactivé : vous répondez vous-même. Ce réglage ne concerne que ce contact : l\'IA du canal reste active pour les autres.', 'On: your AI assistant automatically replies to new messages from this contact. Off: you reply yourself. This only affects this contact: the channel\'s AI stays on for everyone else.'))}
+                    </div>
+                    <button class="mp-iconbtn" id="mp-archive" title="${conv.archived ? L('Désarchiver', 'Unarchive') : L('Archiver (masquée jusqu\'au prochain message)', 'Archive (hidden until the next message)')}"><span class="material-icons">${conv.archived ? 'unarchive' : 'archive'}</span></button>
+                    <button class="mp-iconbtn danger" id="mp-delete" title="${L('Supprimer la conversation', 'Delete the conversation')}"><span class="material-icons">delete</span></button>
                 </div>
             </div>
             ${isCall ? `
@@ -1101,11 +1209,12 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 <span class="material-icons" style="font-size:1rem;">support_agent</span>
                 <span style="flex:1;">${L('Appels répondus par votre assistant téléphonique : un résumé par appel.', 'Calls answered by your phone assistant: one summary per call.')}</span>
             </div>` : `
-            <div style="display:flex; align-items:center; gap:8px; padding:8px 16px; font-size:.78rem; border-bottom:1px solid var(--border); background:${aiOn ? 'rgba(62,207,142,.07)' : 'rgba(245,165,36,.08)'}; color:${aiOn ? '#3ecf8e' : '#f5a524'};">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 16px; font-size:.78rem; border-bottom:1px solid var(--border); background:${aiOn ? 'rgba(62,207,142,.07)' : 'rgba(245,165,36,.08)'}; color:${aiOn ? '#3ecf8e' : '#f5a524'};">
                 <span class="material-icons" style="font-size:1rem;">${aiOn ? 'smart_toy' : 'person'}</span>
-                <span style="flex:1;">${aiOn ? L('L\'assistant IA répond automatiquement à ce contact.', 'The AI assistant replies to this contact automatically.') : `<strong>${L('IA désactivée', 'AI is off')}</strong> · ${esc(aiReason)}`}</span>
+                <span style="flex:1 1 220px; min-width:0;">${aiOn ? L('L\'assistant IA répond automatiquement à ce contact.', 'The AI assistant replies to this contact automatically.') : `<strong>${contactPaused ? L('IA en pause', 'AI paused') : L('IA désactivée', 'AI is off')}</strong> · ${esc(aiReason)}`}</span>
+                ${contactPaused ? `<button class="btn btn-sm" id="mp-ai-resume" style="border:1px solid #f5a524; color:#f5a524; background:transparent; white-space:nowrap; display:inline-flex; align-items:center; gap:4px;"><span class="material-icons" style="font-size:.95rem;">smart_toy</span>${L('Réactiver l\'IA', 'Turn AI back on')}</button>` : ''}
             </div>`}
-            <div id="mp-msgs" style="flex:1; overflow-y:auto; padding:14px 18px;">${msgs || `<div class="mp-muted" style="font-size:.85rem;">${L('Aucun message.', 'No messages.')}</div>`}</div>
+            <div id="mp-msgs" style="flex:1; overflow-y:auto; padding:14px 18px;">${msgs || (aiTyping ? '' : `<div class="mp-muted" style="font-size:.85rem;">${L('Aucun message.', 'No messages.')}</div>`)}${typingHtml}</div>
             <div data-tip-host style="padding:10px 12px; border-top:1px solid var(--border); display:${isCall ? 'none' : 'flex'}; gap:8px; align-items:flex-end;">
                 ${replyHelp ? `<div style="align-self:center;">${tip(replyHelp)}</div>` : ''}
                 <textarea id="mp-reply" class="form-input" rows="2" style="flex:1; resize:none;" placeholder="${conv.optedOut ? L('Ce contact s\'est désabonné', 'This contact has unsubscribed') : `${L('Répondre via', 'Reply via')} ${ch.label}…`}" ${conv.optedOut ? 'disabled' : ''}></textarea>
@@ -1113,11 +1222,48 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             </div>`;
 
         container.querySelector('.mp-inbox')?.classList.add('has-thread');
-        thread.querySelector('#mp-back').addEventListener('click', () => {
+        const closeThread = () => {
             state.activeConvId = null;
+            state.onConversation?.(null);
             container.querySelector('.mp-inbox')?.classList.remove('has-thread');
             thread.innerHTML = emptyThread();
             renderConvList();
+        };
+        thread.querySelector('#mp-back').addEventListener('click', closeThread);
+
+        thread.querySelector('#mp-archive').addEventListener('click', async () => {
+            const archive = !conv.archived;
+            try {
+                await api(`/conversations/${encodeURIComponent(convId)}`, { method: 'PATCH', body: { archived: archive } });
+                const c = state.conversations.find(x => x.id === convId);
+                if (c) c.archived = archive;
+                renderFilters();
+                if (archive) closeThread(); else openConversation(convId, true);
+                toast(archive ? L('Conversation archivée. Elle reviendra si le contact écrit de nouveau.', 'Conversation archived. It comes back if the contact writes again.') : L('Conversation désarchivée.', 'Conversation unarchived.'), 'success');
+            } catch (err) { toast(err.message, 'error'); }
+        });
+
+        thread.querySelector('#mp-delete').addEventListener('click', () => {
+            const m = openModal(L('Supprimer la conversation', 'Delete the conversation'), 'delete', `
+                <p style="margin:0 0 10px; line-height:1.5;">${L(`Tout l'historique avec <strong>${esc(name)}</strong> sera supprimé définitivement de la boîte. Le contact garde ses messages de son côté (${esc(ch.label)}).`, `The whole history with <strong>${esc(name)}</strong> will be permanently deleted from the inbox. The contact keeps their own messages (${esc(ch.label)}).`)}</p>
+                <p class="mp-muted" style="margin:0 0 16px; font-size:.85rem;">${L('Pour simplement la ranger, utilisez plutôt Archiver.', 'To just put it away, use Archive instead.')}</p>
+                <div style="display:flex; gap:8px; justify-content:flex-end;">
+                    <button class="btn" data-x>${L('Annuler', 'Cancel')}</button>
+                    <button class="btn" id="mp-del-ok" style="background:#ef4444; border-color:#ef4444; color:#fff;">${L('Supprimer définitivement', 'Delete permanently')}</button>
+                </div>`, 460);
+            m.body.querySelector('[data-x]').addEventListener('click', m.close);
+            m.body.querySelector('#mp-del-ok').addEventListener('click', async (ev) => {
+                const btn = ev.currentTarget;
+                btn.disabled = true;
+                try {
+                    await api(`/conversations/${encodeURIComponent(convId)}`, { method: 'DELETE' });
+                    m.close();
+                    state.conversations = state.conversations.filter(x => x.id !== convId);
+                    renderFilters();
+                    closeThread();
+                    toast(L('Conversation supprimée.', 'Conversation deleted.'), 'success');
+                } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
+            });
         });
 
         bindTips(thread);
@@ -1127,6 +1273,14 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         else if (prevBox) box.scrollTop = prevBox.scrollTop;
         const reply = thread.querySelector('#mp-reply');
         reply.value = draft;
+
+        // "Turn AI back on" in the banner = the contact switch
+        thread.querySelector('#mp-ai-resume')?.addEventListener('click', () => {
+            const t = thread.querySelector('#mp-ai-toggle');
+            if (!t || t.disabled) return;
+            t.checked = true;
+            t.dispatchEvent(new Event('change'));
+        });
 
         thread.querySelector('#mp-ai-toggle').addEventListener('change', async (e) => {
             try {
@@ -1172,6 +1326,9 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         body.innerHTML = `<div class="mp-muted">${L('Chargement des canaux…', 'Loading channels…')}</div>`;
         try { await loadChannels(); }
         catch (e) { body.innerHTML = `<div class="text-danger">${esc(e.message)}</div>`; return; }
+        // Contacts with AI paused, per channel (shown under the channel switch)
+        if (!state.conversations.length) await loadConversations(true).catch(() => { });
+        const pausedOn = (c) => state.conversations.filter(v => v.aiEnabled === false && !v.optedOut && (v.channelId === c.id || (!v.channelId && v.channel === c.type))).length;
 
         if (!state.channels.length) {
             body.innerHTML = `
@@ -1190,8 +1347,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
         const cards = state.channels.map(c => {
             const ch = CHANNELS[c.type];
             const agent = agentName(c.agentId);
-            const credOk = c.type === 'sms' ? true : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken);
-            const credLabel = c.type === 'sms' ? (c.hasTwilioCredentials ? L('Twilio du client', 'Client\'s Twilio') : 'Twilio Quasar')
+            // SMS: is the Twilio number sending its messages to this channel? (checked by the server on each load)
+            const wh = c.type === 'sms' ? c.webhook?.status : null;
+            const credOk = c.type === 'sms' ? (!wh || wh === 'ok' || wh === 'fixed') : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken);
+            const credLabel = c.type === 'sms' ? `${c.hasTwilioCredentials ? L('Twilio du client', 'Client\'s Twilio') : 'Twilio Quasar'}${wh === 'ok' || wh === 'fixed' ? ` · ${L('relié', 'linked')}` : wh === 'mismatch' ? ` · ${L('mauvaise adresse', 'wrong address')}` : wh === 'not_found' ? ` · ${L('numéro introuvable', 'number not found')}` : wh === 'error' ? ` · ${L('à vérifier', 'check needed')}` : ''}`
                 : c.type === 'email' ? (!c.hasToken ? L('À reconnecter', 'Reconnect needed') : (c.lastError ? L('Erreur de synchro', 'Sync error') : L('Gmail connecté', 'Gmail connected')))
                 : (c.hasToken ? L('Jeton enregistré', 'Token saved') : L('Jeton manquant', 'Token missing'));
             const smsUrl = c.type === 'sms' ? smsWebhookUrl(c) : '';
@@ -1206,11 +1365,11 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                             </div>
                         </div>
                         <div class="mp-col-opt"><span class="mp-chip ${agent ? 'ok' : 'warn'}"><span class="material-icons">smart_toy</span>${agent ? esc(agent) : L('Aucun agent', 'No agent')}</span></div>
-                        <div class="mp-col-opt"><span class="mp-chip ${credOk ? 'ok' : 'warn'}"><span class="material-icons">${credOk ? 'key' : 'key_off'}</span>${credLabel}</span></div>
+                        <div class="mp-col-opt"><span class="mp-chip ${credOk ? 'ok' : 'warn'}" ${c.webhook?.message ? `title="${esc(c.webhook.message)}"` : ''}><span class="material-icons">${credOk ? 'key' : 'key_off'}</span>${credLabel}</span></div>
                         <div class="mp-col-opt"><span class="mp-chip ${c.active ? 'ok' : 'off'}">${c.active ? L('Actif', 'Active') : L('En pause', 'Paused')}</span></div>
                         <label class="mp-col-opt" style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:.8rem;" title="${L('L\'agent répond automatiquement aux messages de ce canal', 'The agent automatically replies to messages on this channel')}">
                             <span class="mp-switch"><input type="checkbox" class="mp-quick-ai" ${c.aiEnabled ? 'checked' : ''} ${agent ? '' : 'disabled'}><span></span></span>
-                            <span class="mp-muted">${c.aiEnabled ? L('Activée', 'On') : L('Désactivée', 'Off')}</span>
+                            <span class="mp-muted">${c.aiEnabled ? L('Activée', 'On') : L('Désactivée', 'Off')}${c.aiEnabled && pausedOn(c) ? `<br><span style="color:#f5a524; font-size:.72rem;" title="${L('Contacts pour qui l\'IA est en pause dans la boîte de réception', 'Contacts with AI paused in the inbox')}">${pausedOn(c)} ${L('contact(s) en pause', 'contact(s) paused')}</span>` : ''}</span>
                         </label>
                         <div class="mp-actions">
                             ${smsUrl ? `<button class="mp-iconbtn mp-copy-btn" data-copy="${esc(smsUrl)}" title="${L('Copier le webhook Twilio (« A message comes in », HTTP POST)', 'Copy the Twilio webhook ("A message comes in", HTTP POST)')}"><span class="material-icons">link</span></button>` : ''}
@@ -1218,7 +1377,8 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                             ${agent ? `<button class="mp-iconbtn mp-prompt" title="${L('Voir le prompt final de l\'agent sur ce canal', 'View the agent\'s final prompt on this channel')}"><span class="material-icons">visibility</span></button>` : ''}
                             <button class="mp-iconbtn mp-sim" title="${L('Simuler un message entrant', 'Simulate an incoming message')}"><span class="material-icons">play_arrow</span></button>
                             ${c.type === 'email' ? `<button class="mp-iconbtn mp-test" title="${L('Synchroniser Gmail maintenant', 'Sync Gmail now')}"><span class="material-icons">sync</span></button>`
-                                : c.type !== 'sms' ? `<button class="mp-iconbtn mp-test" title="${L('Vérifier le jeton', 'Check the token')}"><span class="material-icons">verified</span></button>` : ''}
+                                : c.type === 'sms' ? `<button class="mp-iconbtn mp-test" title="${L('Vérifier le lien avec Twilio (et le réparer au besoin)', 'Check the Twilio link (and repair it if needed)')}"><span class="material-icons">verified</span></button>`
+                                : `<button class="mp-iconbtn mp-test" title="${L('Vérifier le jeton', 'Check the token')}"><span class="material-icons">verified</span></button>`}
                             <button class="mp-iconbtn mp-edit" title="${L('Modifier', 'Edit')}"><span class="material-icons">edit</span></button>
                             <button class="mp-iconbtn danger mp-del" title="${L('Supprimer', 'Delete')}"><span class="material-icons">delete_outline</span></button>
                         </div>
@@ -1236,7 +1396,7 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <button class="btn btn-primary" id="mp-add"><span class="material-icons" style="font-size:1.1rem; vertical-align:text-bottom;">add</span> ${L('Connecter un canal', 'Connect a channel')}</button>
                 </div>
                 <div class="mp-list">
-                    <div class="mp-list-head"><div>${L('Canal', 'Channel')}</div><div>Agent</div><div>${L('Connexion', 'Connection')}</div><div>${L('Statut', 'Status')}</div><div>${L('Réponses IA', 'AI replies')}</div><div style="text-align:right;">Actions</div></div>
+                    <div class="mp-list-head"><div>${L('Canal', 'Channel')}</div><div>Agent</div><div>${L('Connexion', 'Connection')}</div><div>${L('Statut', 'Status')}</div><div>${L('IA du canal', 'Channel AI')}</div><div style="text-align:right;">Actions</div></div>
                     ${cards}
                 </div>
                 <details class="mp-tech" style="margin-top:20px;">
@@ -1287,10 +1447,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                 try {
                     const r = await api(`/channels/${encodeURIComponent(c.id)}/test`, { method: 'POST' });
                     toast(r.account ? `${L('Jeton valide', 'Valid token')} · ${r.account.name || ''}` : (r.info || 'OK'), 'success');
-                    if (c.type === 'email') renderChannels();
+                    if (c.type === 'email' || c.type === 'sms') renderChannels();
                 } catch (err) {
-                    toast(`${c.type === 'email' ? L('Synchronisation impossible', 'Sync failed') : L('Jeton invalide', 'Invalid token')} : ${err.message}`, 'error');
-                    if (c.type === 'email') renderChannels();
+                    toast(`${c.type === 'email' ? L('Synchronisation impossible', 'Sync failed') : c.type === 'sms' ? 'Twilio' : L('Jeton invalide', 'Invalid token')} : ${err.message}`, 'error');
+                    if (c.type === 'email' || c.type === 'sms') renderChannels();
                 }
                 finally { btn.disabled = false; }
             });
@@ -1401,8 +1561,14 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
                     <div style="font-size:1.1rem; font-weight:700;">${ch.label} ${ed ? L('mis à jour', 'updated') : L('connecté', 'connected')}</div>
                     <div class="mp-muted" style="font-size:.85rem; margin-top:4px;">${esc(c.label || c.externalId)}</div>
                 </div>
-                ${url ? `
+                ${url && ['ok', 'fixed'].includes(c.webhook?.status) ? `
+                <div class="mp-panel" style="margin-top:14px; display:flex; gap:10px; align-items:flex-start;">
+                    <span class="material-icons" style="color:#3ecf8e;">link</span>
+                    <div><div style="font-weight:700; margin-bottom:4px;">${L('Numéro relié automatiquement dans Twilio', 'Number linked automatically in Twilio')}</div>
+                    <div class="mp-muted" style="font-size:.8rem;">${L('Les SMS reçus au', 'Texts received at')} ${esc(c.externalId)} ${L('arrivent dans cette boîte de réception. Rien à faire dans Twilio.', 'land in this inbox. Nothing to do in Twilio.')}</div></div>
+                </div>` : url ? `
                 <div class="mp-panel" style="margin-top:14px;">
+                    ${c.webhook?.message ? `<div style="color:#f5a524; font-size:.8rem; margin-bottom:8px;">${esc(c.webhook.message)}</div>` : ''}
                     <div style="font-weight:700; margin-bottom:4px;">${L('Dernière étape : brancher le numéro dans Twilio', 'Last step: connect the number in Twilio')}</div>
                     <div class="mp-muted" style="font-size:.8rem; margin-bottom:10px;">Twilio › Phone Numbers › ${esc(c.externalId)} › Messaging › "A message comes in" › Webhook, ${L('méthode HTTP POST', 'HTTP POST method')}.</div>
                     <div class="mp-copy"><code>${esc(url)}</code><button class="mp-iconbtn mp-copy-btn" data-copy="${esc(url)}" title="${L('Copier', 'Copy')}"><span class="material-icons">content_copy</span></button></div>
@@ -1560,9 +1726,30 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
     const onLang = () => {
         window.removeEventListener('languageChanged', onLang);
         clearInterval(state.poll);
+        stopRealtime();
         if (document.body.contains(container) && container.querySelector('#mp-root')) {
-            renderProjectMessaging(container, { ...opts, initialTab: state.tab });
+            renderProjectMessaging(container, { ...opts, initialTab: state.tab, initialConvId: state.activeConvId });
         }
     };
     window.addEventListener('languageChanged', onLang);
+    // Controller for the host page (deep links: open a conversation from the address bar or a notification)
+    return {
+        /** WhatsApp templates of a channel (portal Connect screen). */
+        openTemplates(channel) { if (channel?.id) openTemplates(channel); },
+        open(convId) {
+            if (!convId) return;
+            if (state.tab !== 'inbox') { state.activeConvId = convId; state.tab = 'inbox'; render(); }
+            else if (state.activeConvId !== convId || !container.querySelector('.mp-inbox.has-thread, #mp-thread #mp-reply')) openConversation(convId);
+        },
+        /** Back to the list (browser Back to #messages): closes the open conversation without touching the address. */
+        close() {
+            if (!state.activeConvId) return;
+            state.activeConvId = null;
+            if (state.rtList) { watchActiveConversation(); state.rtConvId = null; }
+            container.querySelector('.mp-inbox')?.classList.remove('has-thread');
+            const thread = container.querySelector('#mp-thread');
+            if (thread) thread.innerHTML = emptyThread();
+            renderConvList();
+        }
+    };
 }

@@ -38,7 +38,7 @@
             a.classList.toggle('on', a.dataset.lang === window.MP_LANG);
             a.addEventListener('click', (e) => { e.preventDefault(); params.set('lang', a.dataset.lang); location.search = params.toString(); });
         });
-        const { renderProposal } = await import('/erp/js/modules/billing_ui.js?v=20261112');
+        const { renderProposal } = await import('/erp/js/modules/billing_ui.js?v=20261112t');
         // In local development the API runs on port 5000 (same rule as the ERP)
         const apiBase = /^(localhost|127.0.0.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
         renderProposal(document.getElementById('offer'), { apiBase, proposalId: params.get('p') || '' });

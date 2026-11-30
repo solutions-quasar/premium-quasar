@@ -56,7 +56,26 @@ const STYLES = `
 .mpc-note.ok { background:#3ecf8e14; border:1px solid #3ecf8e55; }
 .mpc-note.err { background:#ef444414; border:1px solid #ef444455; }
 .mpc-note.info { background:rgba(223,165,58,.08); border:1px solid rgba(223,165,58,.3); }
+.mpc-progress { padding:14px 16px; border-radius:12px; background:rgba(37,211,102,.06); border:1px solid rgba(37,211,102,.35); }
+.mpc-progress .hd { display:flex; align-items:center; gap:10px; font-weight:700; font-size:.92rem; margin-bottom:10px; }
+.mpc-progress .hd small { display:block; font-weight:500; color:var(--text-dim, #94a3b8); font-size:.76rem; margin-top:2px; }
+.mpc-spin { width:22px; height:22px; border-radius:50%; border:3px solid rgba(37,211,102,.25); border-top-color:#25d366; animation:mpcSpin .8s linear infinite; flex-shrink:0; }
+@keyframes mpcSpin { to { transform:rotate(360deg); } }
+.mpc-steps { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px; }
+.mpc-steps li { display:flex; align-items:center; gap:9px; font-size:.83rem; color:var(--text-dim, #94a3b8); }
+.mpc-steps li .material-icons { font-size:1.05rem; }
+.mpc-steps li.done { color:var(--text-main, #fff); }
+.mpc-steps li.done .material-icons { color:#25d366; }
+.mpc-steps li.now { color:var(--text-main, #fff); font-weight:600; }
+.mpc-steps li.now .mpc-dot { width:10px; height:10px; margin:0 4px; border-radius:50%; background:#25d366; animation:mpcPulse 1s ease-in-out infinite; }
+.mpc-steps li.fail { color:#ef4444; }
+@keyframes mpcPulse { 0%,100% { opacity:.3; transform:scale(.8); } 50% { opacity:1; transform:scale(1.15); } }
 .mpc-modal { position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.8); display:flex; align-items:center; justify-content:center; padding:20px; }
+.mpc-wa-steps { margin:12px 0 0; padding:0; list-style:none; counter-reset:wa; display:flex; flex-direction:column; gap:10px; }
+.mpc-wa-steps li { counter-increment:wa; display:flex; gap:10px; font-size:.86rem; line-height:1.45; }
+.mpc-wa-steps li::before { content:counter(wa); flex-shrink:0; width:24px; height:24px; border-radius:50%; background:rgba(37,211,102,.15); color:#25d366; font-weight:800; font-size:.8rem; display:flex; align-items:center; justify-content:center; }
+.mpc-wa-key { margin-top:14px; padding:12px 14px; border-radius:12px; background:rgba(24,119,242,.1); border:1px solid rgba(24,119,242,.45); font-size:.86rem; line-height:1.45; }
+.mpc-wa-key .fake-btn { display:inline-block; margin-top:8px; padding:7px 14px; border-radius:6px; background:#1877f2; color:#fff; font-weight:700; font-size:.82rem; }
 .mpc-modal > div { width:min(520px, 100%); max-height:90vh; overflow-y:auto; background:var(--bg-card, #121418); border:1px solid rgba(223,165,58,.4); border-radius:14px; padding:18px; }
 .mpc-check { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--border, #2d3139); cursor:pointer; }
 `;
@@ -103,6 +122,30 @@ export function renderChannelConnect(container, opts) {
         const el = container.querySelector('#mpc-notice');
         if (!el) return;
         el.innerHTML = html ? `<div class="mpc-note ${type}"><span class="material-icons" style="font-size:1.1rem;">${type === 'ok' ? 'check_circle' : type === 'err' ? 'error' : 'info'}</span><div>${html}</div></div>` : '';
+    };
+
+    // Step-by-step progress of the WhatsApp connection (Meta window, then our server talking to Meta)
+    const WA_STEPS = () => [
+        L('Fenêtre Meta : terminez l\x27inscription', 'Meta window: finish the signup'),
+        L('Réception des informations de Meta', 'Receiving the details from Meta'),
+        L('Sécurisation de l\x27accès à votre compte WhatsApp', 'Securing access to your WhatsApp account'),
+        L('Branchement des messages sur votre portail', 'Routing your messages to your portal'),
+        L('Activation du numéro chez Meta', 'Activating the number at Meta')
+    ];
+    const waProgress = (current, { failed = false, sub = '' } = {}) => {
+        const el = container.querySelector('#mpc-notice');
+        if (!el) return;
+        const steps = WA_STEPS();
+        el.innerHTML = `<div class="mpc-progress" role="status" aria-live="polite">
+            <div class="hd">${failed ? '<span class="material-icons" style="color:#ef4444;">error</span>' : '<span class="mpc-spin"></span>'}
+                <div>${failed ? L('La connexion WhatsApp n\x27a pas abouti', 'The WhatsApp connection did not finish') : L('Connexion de WhatsApp en cours…', 'Connecting WhatsApp…')}
+                <small>${sub || L('Cela prend quelques secondes : Meta prépare votre numéro. Ne fermez pas cette page.', 'This takes a few seconds: Meta is preparing your number. Keep this page open.')}</small></div></div>
+            <ul class="mpc-steps">${steps.map((t, i) => {
+                const cls = i < current ? 'done' : i === current ? (failed ? 'fail' : 'now') : '';
+                const icon = i < current ? '<span class="material-icons">check_circle</span>' : i === current ? (failed ? '<span class="material-icons">cancel</span>' : '<span class="mpc-dot"></span>') : '<span class="material-icons">radio_button_unchecked</span>';
+                return `<li class="${cls}">${icon}${esc(t)}</li>`;
+            }).join('')}</ul></div>`;
+        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
 
     // Back from Google (Gmail): the callback adds ?gmail=connected|error to the portal URL
@@ -156,14 +199,15 @@ export function renderChannelConnect(container, opts) {
                 c.waConfigId ? `<button class="mpc-btn" id="mpc-wa" style="background:#25d366; color:#000;"><span class="material-icons" style="font-size:1.1rem;">forum</span> ${L('Connecter WhatsApp', 'Connect WhatsApp')}</button>` : soon,
                 L('Prévoyez un numéro de téléphone qui n\'est pas déjà utilisé dans l\'application WhatsApp. Meta vous envoie un code par SMS ou par appel pour le vérifier. Comptez environ 5 minutes.', 'Have a phone number that is not already used in the WhatsApp app. Meta sends you a code by text or call to verify it. It takes about 5 minutes.')),
             tile('email', 'Gmail', L('Votre boîte Gmail ou Google Workspace', 'Your Gmail or Google Workspace inbox'),
-                `<button class="mpc-btn" id="mpc-gmail" style="background:#fff; color:#000;"><span class="material-icons" style="font-size:1.1rem; color:#ea4335;">mail</span> ${L('Connecter Gmail', 'Connect Gmail')}</button>`,
-                L('Google vous demande l\'autorisation de lire et d\'envoyer des courriels. Seuls les nouveaux courriels sont importés (pas l\'historique), toutes les 2 minutes. Les promotions et notifications sont ignorées.', 'Google asks for permission to read and send emails. Only new emails are imported (no history), every 2 minutes. Promotions and notifications are ignored.')),
+                // Gmail stays off for clients until Google's restricted-scope review (CASA) is done
+                soon,
+                L('La connexion de votre boîte courriel arrive bientôt.', 'Connecting your email inbox is coming soon.')),
             tile('sms', L('Texto (SMS)', 'Text messages (SMS)'), L('Un numéro texto dédié, fourni par notre équipe', 'A dedicated texting number, set up by our team'),
                 `<a class="mpc-btn ghost" style="text-decoration:none;" href="mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(L('Demande de numéro texto', 'Texting number request'))}"><span class="material-icons" style="font-size:1.1rem;">sms</span> ${L('Demander un numéro', 'Request a number')}</a>`,
                 L('Notre équipe réserve un numéro local pour vous et l\'enregistre auprès des opérateurs. Comptez quelques jours. Vos clients pourront ensuite vous texter.', 'Our team reserves a local number for you and registers it with the carriers. It takes a few days. Your customers can then text you.'))
         ].join('');
         container.querySelector('#mpc-fb')?.addEventListener('click', connectFacebook);
-        container.querySelector('#mpc-wa')?.addEventListener('click', connectWhatsApp);
+        container.querySelector('#mpc-wa')?.addEventListener('click', explainWhatsApp);
         container.querySelector('#mpc-gmail')?.addEventListener('click', connectGmail);
     }
 
@@ -195,12 +239,17 @@ export function renderChannelConnect(container, opts) {
                             ${hasAgent
                                 ? `<label class="mpc-ai" title="${L('Réponses IA sur ce canal', 'AI replies on this channel')}"><span class="mpc-switch"><input type="checkbox" data-ai="${esc(ch.id)}" ${aiOn ? 'checked' : ''}><span></span></span><span style="color:${aiOn ? '#3ecf8e' : 'var(--text-dim, #94a3b8)'}; font-weight:600;">${aiOn ? L('IA activée', 'AI on') : L('IA désactivée', 'AI off')}</span></label>`
                                 : `<span class="mpc-chip off">🤖 ${L('Aucun assistant', 'No assistant')}</span>`}
+                            ${ch.type === 'whatsapp' && opts.onTemplates ? `<button class="mpc-btn ghost" data-tpl="${esc(ch.id)}" style="padding:6px 10px;" title="${L('Modèles WhatsApp', 'WhatsApp templates')}"><span class="material-icons" style="font-size:1.05rem;">description</span> ${L('Modèles', 'Templates')}</button>` : ''}
                             <button class="mpc-btn ghost" data-del="${esc(ch.id)}" style="padding:6px 10px; ${confirming ? 'color:#ef4444; border-color:#ef4444;' : ''}" title="${L('Déconnecter', 'Disconnect')}">
                                 ${confirming ? L('Confirmer', 'Confirm') : '<span class="material-icons" style="font-size:1.05rem;">link_off</span>'}
                             </button>
                         </div>
                     </div>`;
             }).join('')}</div>`;
+        el.querySelectorAll('[data-tpl]').forEach(b => b.addEventListener('click', () => {
+            const ch = state.channels.find(c => c.id === b.dataset.tpl);
+            if (ch) opts.onTemplates(ch);
+        }));
         el.querySelectorAll('[data-ai]').forEach(input => input.addEventListener('change', async () => {
             input.disabled = true;
             try {
@@ -314,6 +363,44 @@ export function renderChannelConnect(container, opts) {
     }
 
     // ---------- WhatsApp Embedded Signup ----------
+    // What happens in Meta's window, shown before opening it (the last blue button is the one people miss)
+    function explainWhatsApp() {
+        const ov = document.createElement('div');
+        ov.className = 'mpc-modal';
+        ov.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="mpc-wa-title">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span class="material-icons" style="color:#25d366; font-size:1.6rem;">forum</span>
+                <div class="mpc-title" id="mpc-wa-title" style="flex:1;">${L('Connecter WhatsApp : ce qui va se passer', 'Connect WhatsApp: what happens next')}</div>
+            </div>
+            <div class="mpc-dim" style="margin-top:6px;">${L('Une fenêtre de Meta (Facebook) va s\'ouvrir. Comptez 3 à 5 minutes.', 'A Meta (Facebook) window will open. Allow 3 to 5 minutes.')}</div>
+            <ol class="mpc-wa-steps">
+                <li><span>${L('Connectez-vous avec le compte Facebook qui gère votre entreprise.', 'Sign in with the Facebook account that manages your business.')}</span></li>
+                <li><span>${L('Choisissez votre portefeuille d\'entreprise (ou créez-en un), puis votre compte WhatsApp Business, ou laissez Meta en créer un.', 'Pick your business portfolio (or create one), then your WhatsApp Business account, or let Meta create one.')}</span></li>
+                <li><span>${L('Entrez le numéro de téléphone de l\'entreprise et le code reçu par texto ou par appel. Ce numéro ne doit pas être utilisé dans l\'app WhatsApp.', 'Enter the business phone number and the code you get by text or call. This number must not be in use in the WhatsApp app.')}</span></li>
+                <li><span>${L('Sur le dernier écran, deux cases « Améliorez votre expérience » sont déjà cochées. Elles servent seulement à la publicité de Meta et ne changent rien à votre portail : vous pouvez les décocher, sauf si vous faites des publicités « clic vers WhatsApp ».', 'On the last screen, two "Improve your experience" boxes are already checked. They are only for Meta\'s advertising and change nothing in your portal: you can uncheck them, unless you run "click to WhatsApp" ads.')}</span></li>
+            </ol>
+            <div class="mpc-wa-key">
+                <strong>${L('Important : à la fin, cliquez sur le bouton bleu de Meta', 'Important: at the end, click Meta\'s blue button')}</strong><br>
+                ${L('Sur le dernier écran (« compte créé »), ne fermez pas la fenêtre avec la croix : cliquez sur le grand bouton bleu, par exemple :', 'On the last screen ("account created"), do not close the window with the X: click the big blue button, for example:')}<br>
+                <span class="fake-btn">${L('Continuer vers la configuration de la fonctionnalité', 'Continue to feature setup')}</span>
+                <span class="mpc-dim" style="display:block; margin-top:8px;">${L('C\'est ce clic qui renvoie la connexion à votre portail. Si Meta ouvre ensuite une page « WhatsApp Manager » dans un nouvel onglet, fermez-la simplement et revenez ici.', 'That click sends the connection back to your portal. If Meta then opens a "WhatsApp Manager" page in a new tab, just close it and come back here.')}</span>
+            </div>
+            <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:16px; flex-wrap:wrap;">
+                <button class="mpc-btn ghost" data-cancel>${L('Annuler', 'Cancel')}</button>
+                <button class="mpc-btn" data-ok style="background:#25d366; color:#000;"><span class="material-icons" style="font-size:1.1rem;">open_in_new</span> ${L('J\'ai compris, ouvrir la fenêtre Meta', 'Got it, open the Meta window')}</button>
+            </div>
+        </div>`;
+        // On <body>: inside the portal card, a transformed ancestor would trap the fixed overlay
+        document.querySelectorAll('.mpc-modal').forEach(m => m.remove());
+        document.body.appendChild(ov);
+        const close = () => ov.remove();
+        ov.addEventListener('click', (ev) => { if (ev.target === ov) close(); });
+        ov.querySelector('[data-cancel]').addEventListener('click', close);
+        // Opened straight from this click, so the browser does not block Meta's pop-up
+        ov.querySelector('[data-ok]').addEventListener('click', () => { close(); connectWhatsApp(); });
+        ov.querySelector('[data-ok]').focus();
+    }
+
     function connectWhatsApp() {
         if (!state.fb) { notice('info', L('Facebook se charge encore, réessayez dans un instant.', 'Facebook is still loading, try again in a moment.')); return; }
         notice('', '');
@@ -328,6 +415,7 @@ export function renderChannelConnect(container, opts) {
             } catch (_) { /* other Facebook messages */ }
         };
         window.addEventListener('message', onMessage);
+        waProgress(0, { sub: L('Suivez les étapes dans la fenêtre Meta qui vient de s\x27ouvrir.', 'Follow the steps in the Meta window that just opened.') });
         state.fb.login((resp) => {
             const code = resp?.authResponse?.code;
             if (!code) {
@@ -345,19 +433,31 @@ export function renderChannelConnect(container, opts) {
     }
 
     async function finishWhatsApp(code, getSession) {
-        notice('info', L('Finalisation de la connexion WhatsApp…', 'Finishing the WhatsApp connection…'));
+        waProgress(1);
         // The session message (WABA + number ids) can arrive just after the login callback
         for (let i = 0; i < 20 && !getSession()?.data?.phone_number_id; i++) await new Promise(r => setTimeout(r, 250));
         const data = getSession()?.data || {};
         if (!data.phone_number_id || !data.waba_id) {
+            waProgress(1, { failed: true, sub: L('Meta n\x27a pas transmis le numéro.', 'Meta did not return the number.') });
+            await new Promise(r => setTimeout(r, 2500));
             notice('err', L('Meta n\'a pas transmis le numéro WhatsApp. Recommencez et allez jusqu\'au bout de la fenêtre Meta.', 'Meta did not return the WhatsApp number. Start again and complete every step of Meta\'s window.'));
             return;
         }
+        // One server call does steps 2 to 4 with Meta; the list moves on while it works
+        let step = 2;
+        waProgress(step);
+        const tick = setInterval(() => { if (step < 4) waProgress(++step); }, 1800);
         try {
             const r = await api('/whatsapp', { method: 'POST', body: { code, wabaId: data.waba_id, phoneNumberId: data.phone_number_id } });
-            notice('ok', `${L('WhatsApp connecté', 'WhatsApp connected')} : <strong>${esc(r.channel?.label || data.phone_number_id)}</strong>`);
+            clearInterval(tick);
+            waProgress(5);
+            await new Promise(res => setTimeout(res, 600));
+            notice('ok', `${L('WhatsApp connecté', 'WhatsApp connected')} : <strong>${esc(r.channel?.label || data.phone_number_id)}</strong>${r.registerWarning ? `<br><span style="opacity:.8;">${esc(r.registerWarning)}</span>` : ''}`);
             await load();
-        } catch (e) { notice('err', esc(e.message)); }
+        } catch (e) {
+            clearInterval(tick);
+            waProgress(step, { failed: true, sub: esc(e.message) });
+        }
     }
 
     // ---------- Gmail ----------

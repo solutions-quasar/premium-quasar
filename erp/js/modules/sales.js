@@ -2,6 +2,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, addDoc, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm } from '../services/uiService.js';
+import './quote_opens.js?v=1';
 
 // Global State
 let currentTab = 'quotes'; // 'quotes' | 'invoices'
@@ -81,7 +82,32 @@ export async function initSales() {
     }
 
     container.innerHTML = `
-        <div class="top-actions" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
+        <style>
+            /* Phones: less margin, compact title and button, tabs scroll sideways instead of being cut */
+            @media (max-width:600px){
+                #view-sales{margin:-14px -14px 0;width:calc(100% + 28px)}
+                #view-sales .sl-top{gap:10px;margin-bottom:12px!important}
+                #view-sales .sl-top .text-h{font-size:1.2rem!important;gap:8px!important;min-width:0}
+                #view-sales .sl-top .text-h .material-icons{font-size:1.4rem!important}
+                #view-sales .sl-top .btn{padding:0 14px;height:40px;font-size:.82rem;white-space:nowrap}
+                #view-sales .sl-tabs{gap:4px!important;margin-bottom:12px!important;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+                #view-sales .sl-tabs::-webkit-scrollbar{display:none}
+                #view-sales .sl-tabs .tab-btn{flex-shrink:0;white-space:nowrap;padding:10px 12px;font-size:.88rem}
+                #sales-list-container .card{border-radius:12px}
+            }
+            /* Phones: the document editor stacks (settings, then lines), the actions become a bar at the bottom */
+            @media (max-width:820px){
+                #sales-editor-root{flex-direction:column!important;overflow-y:auto!important;gap:0!important;height:100dvh!important;padding-bottom:84px}
+                #sales-editor-root>.se-side{width:100%!important;border-radius:0!important;flex-shrink:0}
+                #sales-editor-root>.se-side>div:last-child{overflow:visible!important;padding:14px 12px!important}
+                #sales-editor-root>.se-side>div:first-child{padding:14px 12px!important}
+                #sales-editor-root>.se-main{padding:0 10px!important;flex:none!important}
+                #sales-editor-root>.se-main>div:first-child{padding:12px 0!important;flex-wrap:wrap;gap:8px}
+                .se-actions{left:0!important;right:0!important;bottom:0!important;gap:8px!important;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg-dark) 92%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--border)}
+                .se-actions .btn{flex:1;justify-content:center;padding:12px 10px!important;font-size:.95rem!important;box-shadow:none!important}
+            }
+        </style>
+        <div class="top-actions sl-top" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
             <div class="text-h text-gold" style="font-size: 1.5rem; display:flex; align-items:center; gap:10px;">
                 <span class="material-icons" style="font-size: 1.8rem;">receipt_long</span> <span data-i18n="sales_title">Sales & Billing</span>
             </div>
@@ -92,10 +118,11 @@ export async function initSales() {
             </div>
         </div>
 
-        <div class="tabs-container" style="display:flex; gap:1rem; margin-bottom:1.5rem; border-bottom: 1px solid var(--border);">
+        <div class="tabs-container sl-tabs" style="display:flex; gap:1rem; margin-bottom:1.5rem; border-bottom: 1px solid var(--border);">
             <button class="tab-btn ${currentTab === 'quotes' ? 'active' : ''}" id="tab-quotes" onclick="switchSalesTab('quotes')">${t('sales_quotes')}</button>
             <button class="tab-btn ${currentTab === 'invoices' ? 'active' : ''}" id="tab-invoices" onclick="switchSalesTab('invoices')">${t('sales_invoices')}</button>
             <button class="tab-btn ${currentTab === 'subscriptions' ? 'active' : ''}" id="tab-subscriptions" onclick="switchSalesTab('subscriptions')">Subscriptions</button>
+            <button class="tab-btn ${currentTab === 'catalog' ? 'active' : ''}" id="tab-catalog" onclick="switchSalesTab('catalog')">${QL('Catalogue de prix', 'Price catalog')}</button>
             <button class="tab-btn ${currentTab === 'settings' ? 'active' : ''}" id="tab-settings" onclick="switchSalesTab('settings')">${t('sales_settings')}</button>
         </div>
 
@@ -109,8 +136,10 @@ export async function initSales() {
     // Load Settings First (Async but don't block render of list)
     loadSalesSettings().then(() => {
         if (currentTab === 'settings') renderSalesSettings();
+        else if (currentTab === 'catalog') renderPriceCatalog();
         else if (currentTab === 'subscriptions') loadSubscriptionsList();
         else loadSalesList();
+        reopenLastQuote();
     });
 
     // Check for payment redirect feedback
@@ -125,6 +154,19 @@ export async function initSales() {
         window.showToast("Subscription setup cancelled.", "normal");
         window.location.hash = window.location.hash.split('?')[0];
     }
+}
+
+/** After a page refresh, reopen the quote that was open in the editor (sessionStorage, set by quote_editor.js). */
+async function reopenLastQuote() {
+    try {
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261125a');
+        const last = lastOpenQuote();
+        if (!last?.id || last.view !== '#sales' || document.querySelector('.qe')) return;
+        const snap = await getDoc(doc(db, 'quotes', last.id));
+        if (!snap.exists()) return;
+        if (currentTab !== 'quotes') window.switchSalesTab('quotes');
+        window.openSalesEditor(encodeURIComponent(JSON.stringify({ ...snap.data(), id: last.id })).replace(/'/g, '%27'));
+    } catch (e) { console.warn('[Sales] Reopen quote failed:', e.message); }
 }
 
 // Global Settings State
@@ -147,7 +189,7 @@ window.switchSalesTab = (tab) => {
             actionBtn.innerHTML = '<span class="material-icons">add_card</span> New Subscription';
             actionBtn.onclick = () => window.openNewSubscriptionModal();
             actionBtn.style.display = 'flex';
-        } else if (tab === 'settings') {
+        } else if (tab === 'settings' || tab === 'catalog') {
             actionBtn.style.display = 'none';
         } else {
             actionBtn.innerHTML = `<span class="material-icons">add</span> ${tab === 'quotes' ? t('sales_new_quote') : 'New Invoice'}`;
@@ -158,6 +200,8 @@ window.switchSalesTab = (tab) => {
 
     if (tab === 'settings') {
         renderSalesSettings();
+    } else if (tab === 'catalog') {
+        renderPriceCatalog();
     } else if (tab === 'subscriptions') {
         loadSubscriptionsList();
     } else {
@@ -226,6 +270,13 @@ window.applyProvinceTaxes = (locationString, forceProvince = null) => {
         window.showToast(`Applied tax rules for ${matchedRule.province}`, "info");
     }
 };
+
+/** Price catalog tab: every feature à la carte + pack rules, used by the quote AI (quote_catalog_admin.js). */
+function renderPriceCatalog() {
+    const container = document.getElementById('sales-list-container');
+    container.innerHTML = '<div id="quote-catalog-card"></div>';
+    import('./quote_catalog_admin.js?v=4').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
+}
 
 function renderSalesSettings() {
     const container = document.getElementById('sales-list-container');
@@ -445,7 +496,7 @@ async function loadSalesList() {
             const itemJson = encodeURIComponent(JSON.stringify({ ...data, id })).replace(/'/g, "%27");
 
             // Format Currency
-            const total = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(data.total || 0);
+            const total = new Intl.NumberFormat('en-CA', { style: 'currency', currency: data.currency === 'USD' ? 'USD' : 'CAD' }).format(data.total || 0);
             const date = data.createdAt ? new Date(data.createdAt).toLocaleDateString() : 'N/A';
 
             html += `
@@ -462,7 +513,20 @@ async function loadSalesList() {
                     
                     <div style="text-align:right;">
                         <div class="text-gold" style="font-weight:bold; font-size:1.1rem; margin-bottom:4px;">${total}</div>
-                        <span class="badge-status status-${data.status.toLowerCase()}">${data.status}</span>
+                        ${currentTab === 'quotes' ? (() => {
+                            // Where the quote stands, from the online page tracking
+                            const [cls, label] = data.declined ? ['rejected', QL('Refusée', 'Declined')]
+                                : data.depositPaidAt ? ['paid', QL('Acompte payé', 'Deposit paid')]
+                                : data.acceptance || data.status === 'Accepted' ? ['accepted', QL('Acceptée', 'Accepted')]
+                                : data.views?.count ? ['sent', QL(`Ouverte ${data.views.count}×`, `Opened ${data.views.count}×`)]
+                                : data.sentAt || data.status === 'Sent' ? ['sent', QL('Envoyée', 'Sent')]
+                                : data.status === 'Rejected' ? ['rejected', QL('Refusée', 'Declined')]
+                                : data.status === 'Paid' ? ['paid', QL('Payée', 'Paid')]
+                                : ['draft', QL('Brouillon', 'Draft')];
+                            // Sent quotes: the badge opens "who opened it" (device, time spent, team opens not counted)
+                            const who = data.sentAt ? ` onclick="event.stopPropagation(); openQuoteOpens('${id}', { title: this.dataset.qoTitle, onChange: () => window.switchSalesTab && window.switchSalesTab('quotes') })" data-qo-title="${esc(`#${data.number || ''} · ${data.clientName || ''}`)}" title="${QL('Qui a ouvert la soumission', 'Who opened the quote')}" style="cursor:pointer;"` : '';
+                            return `<span class="badge-status status-${cls}"${who}>${label}${data.sentAt ? ' <span class="material-icons" style="font-size:.85rem;vertical-align:-2px;">visibility</span>' : ''}</span>`;
+                        })() : `<span class="badge-status status-${String(data.status || 'Draft').toLowerCase()}">${data.status || 'Draft'}</span>`}
                     </div>
                 </div>
             `;
@@ -607,6 +671,24 @@ window.applySnippet = (index, key) => {
 
 
 window.openSalesEditor = (data) => {
+    // Quotes: the new editor (document view + AI assistant + online sending). Invoices keep the editor below.
+    if (currentTab === 'quotes') {
+        let host = document.getElementById('global-sales-modal-host');
+        if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
+        const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
+        import('./quote_editor.js?v=20261125a').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+            host,
+            onClose: () => { host.innerHTML = ''; loadSalesList(); },
+            onOpenInvoice: async (inv) => {
+                host.innerHTML = '';
+                window.switchSalesTab('invoices');
+                let data = inv;
+                if (!inv.number) { const snap = await getDoc(doc(db, 'invoices', inv.id)); if (!snap.exists()) return; data = { ...snap.data(), id: inv.id }; }
+                window.openSalesEditor(encodeURIComponent(JSON.stringify(data)).replace(/'/g, "%27"));
+            }
+        }));
+        return;
+    }
     let item = {};
     const isNew = data === 'new';
 
@@ -643,14 +725,17 @@ window.openSalesEditor = (data) => {
 
     // Store globally for easy access by toolbar functions
     window.currentSalesItemData = item;
+    // AI assistant state kept with the quote (chat, market analysis, conversation id)
+    window.currentQuoteExtras = { aiChat: item.aiChat || [], analysis: item.analysis || null, ai: item.ai || {} };
+    window.salesCloseAssistant?.();
 
     // Split View Layout
     host.innerHTML = `
         <div style="position: fixed; inset: 0; z-index: 10000; background: var(--bg-dark); display: flex; align-items: center; justify-content: center;">
-            <div style="width: 100vw; height: 100vh; background: var(--bg-dark); display: flex; overflow: hidden; gap: 12px;">
+            <div id="sales-editor-root" style="width: 100vw; height: 100vh; background: var(--bg-dark); display: flex; overflow: hidden; gap: 12px;">
                 
                 <!-- LEFT SIDEBAR: Client & Settings -->
-                <div style="width: 350px; background: var(--bg-card); display: flex; flex-direction: column; flex-shrink: 0; border-radius: 0 12px 12px 0; border-right: none;">
+                <div class="se-side" style="width: 350px; background: var(--bg-card); display: flex; flex-direction: column; flex-shrink: 0; border-radius: 0 12px 12px 0; border-right: none;">
                     
                     <!-- Sidebar Header -->
                     <div style="padding: 1.5rem; border-bottom: 1px solid var(--border);">
@@ -730,13 +815,23 @@ window.openSalesEditor = (data) => {
                                     <option value="Rejected" ${item.status === 'Rejected' ? 'selected' : ''}>${t('sales_status_rejected')}</option>
                                 </select>
                             </div>
+
+                            <div class="form-group">
+                                <label class="form-label text-xs">${QL('Langue du document', 'Document language')}</label>
+                                <select id="sales-lang" class="form-input">
+                                    <option value="fr" ${(item.clientLanguage || 'fr') !== 'en' ? 'selected' : ''}>Français</option>
+                                    <option value="en" ${item.clientLanguage === 'en' ? 'selected' : ''}>English</option>
+                                </select>
+                            </div>
                         </div>
+
+                        ${currentTab === 'quotes' ? quoteClientPageSection(item) : ''}
 
                     </div>
                 </div>
 
                 <!-- RIGHT MAIN: Editor Area -->
-                <div style="flex: 1; display: flex; flex-direction: column; background: var(--bg-dark); padding-right: 12px;">
+                <div class="se-main" style="flex: 1; display: flex; flex-direction: column; background: var(--bg-dark); padding-right: 12px;">
                     
                     <!-- Top Toolbar -->
                     <div style="padding: 1rem 2rem 1rem 0; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: var(--bg-dark);">
@@ -745,6 +840,14 @@ window.openSalesEditor = (data) => {
                             ${new Date().toLocaleDateString()}
                         </div>
                         <div style="display:flex; gap:10px;">
+                            ${currentTab === 'quotes' ? `
+                                <button class="btn btn-sm" onclick="salesOpenAssistant()" title="${QL('Concevoir la soumission avec l\'IA', 'Design the quote with AI')}" style="background:linear-gradient(135deg, rgba(223,165,58,.25), rgba(223,165,58,.08)); border:1px solid rgba(223,165,58,.6); color:var(--gold);">
+                                    <span class="material-icons">auto_awesome</span> ${QL('Assistant IA', 'AI assistant')}
+                                </button>
+                                <button class="btn btn-sm btn-primary" onclick="salesSendQuoteLink(event)" title="${QL('Courriel au client avec le lien pour consulter, accepter et payer l\'acompte en ligne', 'Email the client a link to view, accept and pay the deposit online')}" style="background:var(--gold); color:#000; border:none;">
+                                    <span class="material-icons">forward_to_inbox</span> ${QL('Envoyer au client', 'Send to client')}
+                                </button>
+                            ` : ''}
                             ${!isNew ? `
                                 <button class="btn btn-sm" onclick="salesGeneratePDF()" title="Preview Document">
                                     <span class="material-icons">visibility</span> ${t('sales_pdf')}
@@ -759,7 +862,7 @@ window.openSalesEditor = (data) => {
                                 ` : ''}
                                 <div style="display:flex; flex-direction:column; align-items:center; position:relative;">
                                     <button class="btn btn-sm btn-email" onclick="salesSendEmail(event)" title="Email">
-                                        <span class="material-icons">send</span> ${t('sales_send')}
+                                        <span class="material-icons">${currentTab === 'quotes' ? 'attach_email' : 'send'}</span> ${currentTab === 'quotes' ? QL('PDF par courriel', 'Email PDF') : t('sales_send')}
                                     </button>
                                     <div class="email-status-text" style="font-size: 0.65rem; color: var(--text-muted); margin-top: 4px; text-align: center; line-height: 1.1;">
                                         ${item.lastEmailedAt ? `<span style="color:var(--success)">${t('sales_last_sent')}</span><br>${new Date(item.lastEmailedAt).toLocaleDateString()} ${new Date(item.lastEmailedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}
@@ -813,6 +916,13 @@ window.openSalesEditor = (data) => {
                                 <div>
                                     <label class="form-label text-xs uppercase font-bold text-muted">${t('sales_doc_notes')}</label>
                                     <textarea id="sales-notes" class="form-input" rows="4" placeholder="${t('sales_doc_notes')}...">${item.notes || ''}</textarea>
+                                    ${currentTab === 'quotes' ? `
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px;">
+                                        <div><label class="form-label text-xs uppercase font-bold text-muted">${QL('Inclus', 'Included')}</label><textarea id="sales-scope-included" class="form-input" rows="3">${esc(item.scope?.included || '')}</textarea></div>
+                                        <div><label class="form-label text-xs uppercase font-bold text-muted">${QL('Non inclus', 'Not included')}</label><textarea id="sales-scope-excluded" class="form-input" rows="3">${esc(item.scope?.excluded || '')}</textarea></div>
+                                        <div><label class="form-label text-xs uppercase font-bold text-muted">${QL('Hypothèses', 'Assumptions')}</label><textarea id="sales-scope-assumptions" class="form-input" rows="3">${esc(item.scope?.assumptions || '')}</textarea></div>
+                                        <div><label class="form-label text-xs uppercase font-bold text-muted">${QL('Échéancier', 'Timeline')}</label><textarea id="sales-timeline" class="form-input" rows="3">${esc(item.timeline || '')}</textarea></div>
+                                    </div>` : ''}
                                 </div>
                                 <div style="text-align: right;">
                                     <div style="display:flex; justify-content:space-between; margin-bottom:10px; font-size:1.1rem;">
@@ -830,7 +940,7 @@ window.openSalesEditor = (data) => {
                                         <span id="sales-total-display">$0.00</span>
                                     </div>
                                     
-                                    <div style="position: fixed; bottom: 30px; right: 30px; display: flex; gap: 15px; z-index: 10001;">
+                                    <div class="se-actions" style="position: fixed; bottom: 30px; right: 30px; display: flex; gap: 15px; z-index: 10001;">
                                         <button class="btn btn-secondary" onclick="document.getElementById('global-sales-modal-host').innerHTML=''" style="padding: 10px 30px; border-radius: 30px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); display:flex; align-items:center;">
                                             <span class="material-icons" style="margin-right:8px;">close</span> 
                                             ${t('btn_cancel') || (localStorage.getItem('erp_lang') === 'fr' ? 'Fermer' : 'Close')}
@@ -973,6 +1083,142 @@ window.openSalesEditor = (data) => {
     });
 }
 
+// --- QUOTES: client page, AI assistant, online sending ---
+
+const QL = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString(QL('fr-CA', 'en-CA'), { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+const authToken = async () => (auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken'));
+
+/** Left sidebar: what the client sees online + tracking (sent, opened, accepted, deposit). */
+function quoteClientPageSection(item) {
+    const fmt = (n) => new Intl.NumberFormat(QL('fr-CA', 'en-CA'), { style: 'currency', currency: item.currency === 'USD' ? 'USD' : 'CAD' }).format(n || 0);
+    const track = [];
+    if (item.sentAt) track.push(`<div>📨 ${QL('Envoyée le', 'Sent on')} ${fmtDate(item.sentAt)}${item.validUntil ? ` · ${QL('valide jusqu\'au', 'valid until')} ${fmtDate(item.validUntil + 'T12:00:00')}` : ''}</div>`);
+    if (item.views?.count) track.push(`<div>👀 ${QL(`Ouverte ${item.views.count} fois`, `Opened ${item.views.count} times`)} · ${QL('dernière fois le', 'last on')} ${fmtDate(item.views.lastAt)}</div>`);
+    if (item.sentAt && item.id) track.push(`<a href="#" onclick="event.preventDefault(); openQuoteOpens('${item.id}', { title: this.dataset.qoTitle })" data-qo-title="${esc(`#${item.number || ''} · ${item.clientName || ''}`)}" style="color:var(--gold);">${QL('Qui l\'a ouverte ?', 'Who opened it?')}</a>`);
+    if (item.acceptance) track.push(`<div style="color:var(--success);">✅ ${QL('Acceptée par', 'Accepted by')} ${esc(item.acceptance.name)} ${QL('le', 'on')} ${fmtDate(item.acceptance.at)} · ${fmt(item.acceptance.total)}</div>`);
+    if (item.depositPaidAt) track.push(`<div style="color:var(--success);">💳 ${QL('Acompte payé', 'Deposit paid')} : ${fmt(item.depositAmount)}</div>`);
+    if (item.declined) track.push(`<div style="color:var(--danger);">❌ ${QL('Refusée', 'Declined')} ${fmtDate(item.declined.at)}${item.declined.reason ? ` : « ${esc(item.declined.reason)} »` : ''}</div>`);
+    if (item.followupsSent?.length) track.push(`<div>🔁 ${QL(`${item.followupsSent.length} relance(s) envoyée(s)`, `${item.followupsSent.length} follow-up(s) sent`)}</div>`);
+    return `
+        <div style="height:1px; background:var(--border); margin: 0 -1.5rem;"></div>
+        <div>
+            <div class="text-xs text-muted uppercase font-bold mb-3">${QL('Page client en ligne', 'Online client page')}</div>
+            ${track.length ? `<div style="font-size:.78rem; line-height:1.6; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px;">${track.join('')}${item.number || item.publicToken ? `<a href="/q/${item.number || item.publicToken}?preview=1" target="_blank" rel="noopener" style="color:var(--gold); display:inline-block; margin-top:4px;">${QL('Voir la page du client', 'View the client page')} ↗</a>` : ''}</div>` : ''}
+            <div class="form-group">
+                <label class="form-label text-xs">${QL('Message au client (haut de la page)', 'Message to the client (top of the page)')}</label>
+                <textarea id="sales-intro" class="form-input" rows="4">${esc(item.intro || '')}</textarea>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label class="form-label text-xs">${QL('Acompte (%)', 'Deposit (%)')}</label>
+                    <input type="number" id="sales-deposit" class="form-input" min="0" max="100" step="5" value="${item.depositPercent ?? 30}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label text-xs">${QL('Validité (jours)', 'Valid for (days)')}</label>
+                    <input type="number" id="sales-valid-days" class="form-input" min="1" max="180" value="${item.validDays ?? 30}">
+                </div>
+            </div>
+            <label style="display:flex; align-items:flex-start; gap:8px; font-size:.8rem; cursor:pointer;">
+                <input type="checkbox" id="sales-followups" ${item.followupsEnabled === false ? '' : 'checked'} style="margin-top:2px;">
+                <span>${QL('Relances automatiques au client (après 3 et 7 jours sans réponse)', 'Automatic follow-ups to the client (after 3 and 7 days without answer)')}</span>
+            </label>
+        </div>`;
+}
+
+/** Quote-only fields saved with the document. */
+window.salesQuoteExtras = () => {
+    const v = (id) => document.getElementById(id)?.value ?? '';
+    const x = window.currentQuoteExtras || {};
+    return {
+        intro: v('sales-intro'),
+        scope: { included: v('sales-scope-included'), excluded: v('sales-scope-excluded'), assumptions: v('sales-scope-assumptions') },
+        timeline: v('sales-timeline'),
+        depositPercent: Math.min(100, Math.max(0, Number(v('sales-deposit')) || 0)),
+        validDays: Math.min(180, Math.max(1, Math.round(Number(v('sales-valid-days')) || 30))),
+        followupsEnabled: document.getElementById('sales-followups') ? document.getElementById('sales-followups').checked : true,
+        aiChat: (x.aiChat || []).slice(-60),
+        analysis: x.analysis || null,
+        ai: x.ai || {}
+    };
+};
+
+/** The quote as currently shown in the editor (sent to the AI with each message). */
+function currentQuoteState() {
+    const v = (id) => document.getElementById(id)?.value ?? '';
+    return {
+        clientName: v('sales-client'), clientCompany: v('sales-company'), clientEmail: v('sales-email'), clientCity: v('sales-city'),
+        clientLanguage: v('sales-lang') || 'fr', number: v('sales-number'), notes: v('sales-notes'),
+        items: window.currentSalesItems || [], taxes: window.currentSalesTaxes || [],
+        ...window.salesQuoteExtras()
+    };
+}
+
+/** Applies what the AI changed (update_quote) to the editor. */
+function applyAiPatch(p) {
+    const set = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
+    if (p.items) { window.currentSalesItems = p.items.map(i => ({ desc: i.desc, qty: i.qty, price: i.price, ...(i.optional ? { optional: true } : {}) })); renderSalesItems(); }
+    if ('notes' in p) set('sales-notes', p.notes);
+    if ('intro' in p) set('sales-intro', p.intro);
+    if ('timeline' in p) set('sales-timeline', p.timeline);
+    if (p.scope) { set('sales-scope-included', p.scope.included); set('sales-scope-excluded', p.scope.excluded); set('sales-scope-assumptions', p.scope.assumptions); }
+    if ('depositPercent' in p) set('sales-deposit', p.depositPercent);
+    if ('validDays' in p) set('sales-valid-days', p.validDays);
+    if (p.client) {
+        const c = p.client;
+        if (c.name) set('sales-client', c.name);
+        if (c.company) set('sales-company', c.company);
+        if (c.email) set('sales-email', c.email);
+        if (c.phone) set('sales-phone', c.phone);
+        if (c.city) set('sales-city', c.city);
+        if (c.language) { set('sales-lang', c.language); window.currentClientPreferredLanguage = c.language; }
+        if (c.province && (window.salesSettings?.taxRules || []).some(r => r.province === c.province)) {
+            applyProvinceTaxes('', c.province);
+            set('sales-tax-province', c.province);
+        }
+    }
+}
+
+window.salesOpenAssistant = async () => {
+    const { openQuoteAssistant, closeQuoteAssistant } = await import('./quote_assistant.js?v=20261112q');
+    window.salesCloseAssistant = closeQuoteAssistant;
+    openQuoteAssistant({
+        host: document.getElementById('sales-editor-root'),
+        apiBase: API_BASE,
+        getToken: authToken,
+        getQuote: currentQuoteState,
+        applyPatch: applyAiPatch,
+        state: window.currentQuoteExtras
+    });
+};
+
+window.salesSendQuoteLink = async (event) => {
+    const btn = event?.target.closest('button');
+    const email = document.getElementById('sales-email')?.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email || '')) return window.showToast(QL('Ajoutez le courriel du client.', 'Add the client email.'), 'error');
+    if (!(window.currentSalesItems || []).length) return window.showToast(QL('La soumission est vide.', 'The quote is empty.'), 'error');
+    const total = document.getElementById('sales-total-display')?.innerText || '';
+    if (!await erpConfirm(QL(`Envoyer la soumission à ${email} ?\n\nLe client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne et payer l'acompte. Total actuel : ${total}.`, `Send the quote to ${email}?\n\nThe client gets an email with a link to view it, pick options, accept it online and pay the deposit. Current total: ${total}.`))) return;
+    const original = btn?.innerHTML;
+    if (btn) { btn.disabled = true; btn.innerHTML = `<span class="material-icons rotating">refresh</span> ${QL('Envoi…', 'Sending…')}`; }
+    try {
+        const id = await window.salesPersistOpenItem();
+        if (!id) throw new Error(QL('Enregistrement impossible.', 'Could not save.'));
+        const res = await fetch(`${API_BASE}/api/quotes/${id}/send`, { method: 'POST', headers: { Authorization: `Bearer ${await authToken()}` } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
+        window.showToast(QL('Soumission envoyée au client.', 'Quote sent to the client.'), 'success');
+        const sel = document.getElementById('sales-status');
+        if (sel) sel.value = 'Sent';
+        Object.assign(window.currentSalesItemData, { status: 'Sent', sentAt: data.sentAt, validUntil: data.validUntil, publicToken: data.url.split('q=')[1] });
+        await navigator.clipboard?.writeText(data.url).catch(() => { });
+    } catch (e) {
+        window.showToast(e.message, 'error');
+    }
+    if (btn) { btn.disabled = false; btn.innerHTML = original; }
+};
+
 // --- HELPERS ---
 function getLevenshteinDistance(a, b) {
     if (a.length === 0) return b.length;
@@ -1003,7 +1249,7 @@ window.renderSalesItems = (shouldFocusIndex = -1, focusField = '') => {
 
     window.currentSalesItems.forEach((line, index) => {
         const lineTotal = (parseFloat(line.qty) || 0) * (parseFloat(line.price) || 0);
-        total += lineTotal;
+        if (!line.optional) total += lineTotal; // optional lines: the client adds them on the quote page
 
         html += `
             <div style="display:grid; grid-template-columns: 50px 4fr 1fr 1.5fr 1.5fr 40px; gap:10px; align-items:start; margin-bottom:10px; padding-bottom:10px; border-bottom:1px solid rgba(255,255,255,0.1);">
@@ -1018,6 +1264,7 @@ window.renderSalesItems = (shouldFocusIndex = -1, focusField = '') => {
                 <div class="form-group" style="margin:0;">
                     <label class="form-label text-xs">${t('sales_item_qty')}</label>
                     <input type="number" class="form-input item-qty-input" data-index="${index}" value="${line.qty}" step="1" oninput="updateLineItem(${index}, 'qty', this.value, true)">
+                    ${currentTab === 'quotes' ? `<label title="${localStorage.getItem('erp_lang') === 'en' ? 'Optional: not in the total, the client can add it on the quote page' : 'Option : hors du total, le client peut l\'ajouter sur la page de la soumission'}" style="display:flex; align-items:center; gap:5px; margin-top:8px; font-size:0.72rem; color:${line.optional ? 'var(--gold)' : 'var(--text-muted)'}; cursor:pointer;"><input type="checkbox" ${line.optional ? 'checked' : ''} onchange="updateLineItem(${index}, 'optional', this.checked, false); renderSalesItems();"> Option</label>` : ''}
                 </div>
                 <div class="form-group" style="margin:0;">
                      <label class="form-label text-xs">${t('sales_item_price')} ($)</label>
@@ -1055,7 +1302,7 @@ window.renderSalesTaxes = () => {
     let html = '';
     let subtotal = 0;
     window.currentSalesItems.forEach(line => {
-        subtotal += (parseFloat(line.qty) || 0) * (parseFloat(line.price) || 0);
+        if (!line.optional) subtotal += (parseFloat(line.qty) || 0) * (parseFloat(line.price) || 0);
     });
 
     window.currentSalesTaxes.forEach((tax, index) => {
@@ -1083,7 +1330,7 @@ window.renderSalesTaxes = () => {
 window.updateTotalDisplay = () => {
     let subtotal = 0;
     window.currentSalesItems.forEach(line => {
-        subtotal += (parseFloat(line.qty) || 0) * (parseFloat(line.price) || 0);
+        if (!line.optional) subtotal += (parseFloat(line.qty) || 0) * (parseFloat(line.price) || 0);
     });
 
     // Calculate Taxes
@@ -1156,7 +1403,44 @@ window.salesDeleteItem = async (id) => {
     }
 }
 
+/** Saves the open document without closing the editor (used before sending the quote link). Returns its id. */
+window.salesPersistOpenItem = async () => {
+    const payload = window.salesBuildPayload();
+    if (!payload) return null;
+    const current = window.currentSalesItemData || {};
+    if (current.id) {
+        await updateDoc(doc(db, currentTab, current.id), payload);
+    } else {
+        payload.createdAt = new Date().toISOString();
+        const ref = await addDoc(collection(db, currentTab), payload);
+        current.id = ref.id;
+    }
+    Object.assign(current, payload);
+    window.currentSalesItemData = current;
+    return current.id;
+};
+
 window.salesSaveItem = async (id) => {
+    const payload = window.salesBuildPayload();
+    if (!payload) return;
+    id = id || window.currentSalesItemData?.id || '';
+    try {
+        if (id) {
+            await updateDoc(doc(db, currentTab, id), payload);
+        } else {
+            payload.createdAt = new Date().toISOString();
+            await addDoc(collection(db, currentTab), payload);
+        }
+        document.getElementById('global-sales-modal-host').innerHTML = '';
+        window.showToast('Saved Successfully', 'success');
+        loadSalesList();
+    } catch (e) {
+        window.showToast(e.message, 'error');
+        console.error(e);
+    }
+}
+
+window.salesBuildPayload = () => {
     const clientName = document.getElementById('sales-client').value;
     const clientCompany = document.getElementById('sales-company').value;
     const clientEmail = document.getElementById('sales-email').value;
@@ -1167,11 +1451,11 @@ window.salesSaveItem = async (id) => {
     const status = document.getElementById('sales-status').value;
     const notes = document.getElementById('sales-notes').value;
 
-    if (!clientName) return window.showToast("Client Name is required", "error");
+    if (!clientName) { window.showToast("Client Name is required", "error"); return null; }
 
     let subtotal = 0;
     window.currentSalesItems.forEach(i => {
-        subtotal += (parseFloat(i.qty) || 0) * (parseFloat(i.price) || 0);
+        if (!i.optional) subtotal += (parseFloat(i.qty) || 0) * (parseFloat(i.price) || 0);
     });
 
     let totalTax = 0;
@@ -1194,24 +1478,11 @@ window.salesSaveItem = async (id) => {
         taxes: window.currentSalesTaxes,
         subtotal,
         total,
-        clientLanguage: window.currentClientPreferredLanguage || (item && item.clientLanguage) || 'fr',
+        clientLanguage: document.getElementById('sales-lang')?.value || window.currentClientPreferredLanguage || window.currentSalesItemData?.clientLanguage || 'fr',
+        ...(currentTab === 'quotes' ? window.salesQuoteExtras() : {}),
         updatedAt: new Date().toISOString()
     };
-
-    try {
-        if (id) {
-            await updateDoc(doc(db, currentTab, id), payload);
-        } else {
-            payload.createdAt = new Date().toISOString();
-            await addDoc(collection(db, currentTab), payload);
-        }
-        document.getElementById('global-sales-modal-host').innerHTML = '';
-        window.showToast('Saved Successfully', 'success');
-        loadSalesList();
-    } catch (e) {
-        window.showToast(e.message, 'error');
-        console.error(e);
-    }
+    return payload;
 }
 
 window.salesSendEmail = async (event) => {
@@ -1357,7 +1628,7 @@ window.salesSendEmail = async (event) => {
             const buildTempDocument = () => {
                 const salesItems = window.currentSalesItems || [];
                 const salesTaxes = window.currentSalesTaxes || [];
-                const subtotal = salesItems.reduce((sum, i) => sum + ((parseFloat(i.qty) || 0) * (parseFloat(i.price) || 0)), 0);
+                const subtotal = salesItems.filter(i => !i.optional).reduce((sum, i) => sum + ((parseFloat(i.qty) || 0) * (parseFloat(i.price) || 0)), 0);
 
                 // Build tax rows + collect tax IDs
                 let taxRowsHtml = '';
@@ -1419,7 +1690,7 @@ window.salesSendEmail = async (event) => {
                             ${salesItems.map(i => `
                             <tr>
                                 <td style="padding:10px; border-bottom:1px solid #eee;">
-                                    <strong>${i.desc || ''}</strong>
+                                    <strong style="white-space:pre-line;">${i.desc || ''}</strong>${i.optional ? ` <em style="color:#b7791f; font-size:11px;">(${isFr ? 'option, non incluse dans le total' : 'optional, not in the total'})</em>` : ''}
                                     ${i.notes ? `<div style="font-size:12px; color:#666; margin-top:5px;">${i.notes}</div>` : ''}
                                 </td>
                                 <td style="padding:10px; border-bottom:1px solid #eee; text-align:right;">${i.qty}</td>

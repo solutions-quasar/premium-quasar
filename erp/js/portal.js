@@ -1,5 +1,5 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getFirestore, collection, query, where, getDocs, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { getFirestore, collection, query, where, getDocs, doc, getDoc, onSnapshot, orderBy, limit, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import { erpAlert } from './services/uiService.js';
 
@@ -59,6 +59,12 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 const showLoginOrSetup = async () => {
+    // Signed out: a clean address. A screen asked for (link from an email or a notification) is kept
+    // for after sign-in.
+    if (location.hash.length > 1) {
+        try { sessionStorage.setItem('portal_after_login', location.hash); } catch (_) { }
+        history.replaceState(null, '', location.pathname + location.search);
+    }
     const urlParams = new URLSearchParams(window.location.search);
     const inviteToken = urlParams.get('invite');
 
@@ -303,17 +309,23 @@ const showDashboard = async () => {
 
     document.getElementById('project-name').innerText = projectData.name;
 
-    // Update Google Status
-    const gcalStatus = document.getElementById('gcal-status');
-    if (projectData.googleTokens) {
-        gcalStatus.innerHTML = '<span class="status-badge status-client">Connected</span>';
-    }
-
     loadAgents();
     refreshUnreadBadge();
-    // Back from Google after connecting Gmail: open the Connect tab; back from Stripe: the Subscription tab
-    if (new URLSearchParams(window.location.search).has('gmail')) window.switchTab('integrations');
-    if (new URLSearchParams(window.location.search).has('billing')) window.switchTab('subscription');
+    // Back from Google after connecting Gmail: the Connect screen; back from Stripe: Subscription.
+    // Otherwise the address decides (#messages, #connect, #subscription, #messages/<conversation>).
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.has('gmail')) history.replaceState(null, '', '#connect');
+    else if (qs.has('billing')) history.replaceState(null, '', '#subscription');
+    else if (qs.has('google') && location.hash.length <= 1) history.replaceState(null, '', `${location.search}#agenda`);
+    // Back to the screen asked for before sign-in, if any
+    try {
+        const wanted = sessionStorage.getItem('portal_after_login');
+        sessionStorage.removeItem('portal_after_login');
+        if (wanted && location.hash.length <= 1) history.replaceState(null, '', wanted);
+    } catch (_) { }
+    applyRoute();
+    startNotifications();
+    savePortalLang();
     clearInterval(badgeTimer);
     badgeTimer = setInterval(refreshUnreadBadge, 60000);
 };
@@ -324,43 +336,144 @@ const mountMessages = async () => {
     const el = document.getElementById('tab-messages');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261111');
-        renderProjectMessaging(el, {
+        const { renderProjectMessaging } = await import('./modules/mp_inbox.js?v=20261118a');
+        inbox = renderProjectMessaging(el, {
             projectId: currentProjectId,
             apiBase,
             getToken: () => auth.currentUser.getIdToken(),
             agents: [],
-            isStaff: false
+            isStaff: false,
+            // The client can start a WhatsApp conversation with an approved template
+            canCompose: true,
+            initialConvId: pendingConv,
+            // Keep the open conversation in the address (refresh and links land on it)
+            onConversation: (id) => {
+                viewingConv = id;
+                // Opening a conversation marks it read: update the count right after
+                if (id) setTimeout(refreshUnreadBadge, 900);
+                // Each conversation opened = one step in the browser history (Back returns to the previous one, then the list)
+                const r = id ? `messages/${encodeURIComponent(id)}` : 'messages';
+                if (decodeURIComponent(location.hash.slice(1)) === decodeURIComponent(r)) return;
+                if (id) history.pushState({ portalConv: id }, '', `#${r}`);
+                else if (history.state?.portalConv) history.back(); // closed from the screen: same as Back
+                else history.replaceState(null, '', `#${r}`);
+                lastRoute = location.hash;
+            },
+            // Real-time: new messages and "AI is typing" show up instantly
+            realtime: { db, fs: { onSnapshot, collection, doc, query, orderBy, limit } }
         });
         messagesMounted = true;
+        pendingConv = null;
     } catch (e) {
         console.error('[Portal] Messages load error:', e);
         el.innerHTML = '<div class="portal-card" style="text-align:center;">Impossible de charger les messages.</div>';
     }
 };
 
-// Unread badge on the Messages tab (refreshed every minute)
+// Unread conversations: one number for all channels, shown on "Messages", in the tab title and on the tab icon.
+// Refreshed right away on a new message or when a conversation is read, and every minute as a safety net.
+const portalLang = () => { try { return (localStorage.getItem('erp_lang') || 'en') === 'fr' ? 'fr' : 'en'; } catch (_) { return 'en'; } };
+const FAVICON_URL = '/erp/favicon.svg';
+let faviconImg = null;
+function setTabIcon(n) {
+    const link = document.querySelector('link[rel="icon"]');
+    if (!link) return;
+    if (!n) { link.type = 'image/svg+xml'; link.href = FAVICON_URL; return; }
+    const draw = () => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(faviconImg, 0, 0, 64, 64);
+        // Gold dot with the count, top right (like Gmail or Slack)
+        const label = n > 9 ? '9+' : String(n);
+        ctx.beginPath();
+        ctx.arc(44, 20, 20, 0, Math.PI * 2);
+        ctx.fillStyle = '#dfa53a';
+        ctx.fill();
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#0b0c10';
+        ctx.stroke();
+        ctx.fillStyle = '#000';
+        ctx.font = `bold ${label.length > 1 ? 22 : 28}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, 44, 22);
+        link.type = 'image/png';
+        link.href = c.toDataURL('image/png');
+    };
+    if (faviconImg?.complete) return draw();
+    faviconImg = new Image();
+    faviconImg.onload = draw;
+    faviconImg.src = FAVICON_URL;
+}
+let badgeRefreshing = null;
 const refreshUnreadBadge = async () => {
     const badge = document.getElementById('nav-msg-badge');
     if (!badge || !auth.currentUser || !currentProjectId) return;
-    try {
-        const token = await auth.currentUser.getIdToken();
-        const res = await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/conversations`, { headers: { Authorization: `Bearer ${token}` } });
-        const data = await res.json();
-        const n = (data.conversations || []).filter(c => c.unread).length;
-        badge.textContent = n;
-        badge.style.display = n ? '' : 'none';
-        document.getElementById('menu-fab')?.classList.toggle('has-unread', n > 0);
-    } catch (_) { /* badge is optional */ }
+    if (badgeRefreshing) return badgeRefreshing; // one request at a time
+    badgeRefreshing = (async () => {
+        try {
+            const token = await auth.currentUser.getIdToken();
+            const res = await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/conversations`, { headers: { Authorization: `Bearer ${token}` } });
+            const data = await res.json();
+            // One count for all channels (archived conversations excluded)
+            const n = (data.conversations || []).filter(c => c.unread && !c.archived).length;
+            badge.textContent = n > 99 ? '99+' : n;
+            badge.style.display = n ? '' : 'none';
+            const fr = portalLang() === 'fr';
+            document.title = n ? `(${n}) Messages · Quasar` : (fr ? 'Quasar · Portail client' : 'Quasar · Client portal');
+            setTabIcon(n);
+            document.getElementById('menu-fab')?.classList.toggle('has-unread', n > 0);
+        } catch (_) { /* badge is optional */ }
+        finally { badgeRefreshing = null; }
+    })();
+    return badgeRefreshing;
 };
 let badgeTimer = null;
+
+// Notifications: live event feed (pop-up + bell), new-message pop-ups, browser notifications
+let notifyStarted = false;
+const startNotifications = async () => {
+    if (notifyStarted || !currentProjectId) return;
+    notifyStarted = true;
+    try {
+        const { initPortalNotify } = await import('./modules/portal_notify.js?v=20261112c');
+        initPortalNotify({
+            db, fs: { onSnapshot, collection, query, orderBy, limit, getDocs, updateDoc, doc },
+            projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
+            go: (route) => { location.hash = route; },
+            isViewing: (id) => currentTab === 'messages' && viewingConv === id && !document.hidden,
+            onMessage: () => refreshUnreadBadge(),
+            onChange: () => refreshUnreadBadge(),
+            onEvent: refreshAfterEvent
+        });
+    } catch (e) {
+        notifyStarted = false;
+        console.warn('[Portal] Notifications unavailable:', e);
+    }
+};
+// An event changed something: refresh the screens that show it, without reloading the page
+function refreshAfterEvent(e) {
+    loadAgents();
+    if (/^channel_/.test(e.type) && connectMounted) mountConnect();
+    if (/^(subscription|payment)/.test(e.type) && currentTab === 'subscription') mountBilling();
+}
+// Language of the client's emails and notifications = the one the portal shows
+const savePortalLang = async () => {
+    try {
+        const lang = (localStorage.getItem('erp_lang') || 'en') === 'fr' ? 'fr' : 'en';
+        await fetch(`${apiBase}/api/mp/projects/${currentProjectId}/portal/prefs`, {
+            method: 'POST', headers: { Authorization: `Bearer ${await auth.currentUser.getIdToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ lang })
+        });
+    } catch (_) { /* optional */ }
+};
 
 // Subscription tab: plan, usage, add-ons, invoices (Stripe)
 const mountBilling = async () => {
     const el = document.getElementById('billing-root');
     if (!el || !currentProjectId) return;
     try {
-        const { renderProjectBilling } = await import('./modules/billing_ui.js?v=20261111');
+        const { renderProjectBilling } = await import('./modules/billing_ui.js?v=20261112t');
         renderProjectBilling(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
     } catch (e) {
         console.error('[Portal] Billing load error:', e);
@@ -374,20 +487,47 @@ const mountConnect = async () => {
     if (!el || !currentProjectId) return;
     connectMounted = true;
     try {
-        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261111');
-        renderChannelConnect(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken() });
+        const { renderChannelConnect } = await import('./modules/mp_connect.js?v=20261114a');
+        renderChannelConnect(el, {
+            projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
+            // WhatsApp templates: the inbox module holds the template manager
+            onTemplates: async (ch) => {
+                if (!inbox) await mountMessages();
+                inbox?.openTemplates(ch);
+            }
+        });
     } catch (e) {
         connectMounted = false;
         console.error('[Portal] Connect load error:', e);
     }
-    // Phone assistant (voice agent): number, alerts, booking hours, recent calls
-    const voiceEl = document.getElementById('voice-root');
-    if (voiceEl) {
-        try {
-            const { renderVoice } = await import('./modules/voice_ui.js?v=20261111');
-            renderVoice(voiceEl, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false });
-        } catch (e) { console.error('[Portal] Voice load error:', e); }
-    }
+};
+
+// Phone screen: number, alerts, recent calls (booking hours are on the Calendar screen)
+let phoneMounted = false;
+const mountPhone = async () => {
+    const el = document.getElementById('voice-root');
+    if (!el || !currentProjectId) return;
+    phoneMounted = true;
+    try {
+        const { renderVoice } = await import('./modules/voice_ui.js?v=20261113b');
+        renderVoice(el, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false, booking: false, onAgenda: () => window.switchTab('agenda') });
+    } catch (e) { phoneMounted = false; console.error('[Portal] Phone load error:', e); }
+};
+
+// Calendar screen: Google Calendar read live (nothing stored), booking hours, reminders
+let agenda = null;
+const mountAgenda = async () => {
+    const el = document.getElementById('agenda-root');
+    if (!el || !currentProjectId) return;
+    if (agenda) return agenda.refresh(); // fresh events each time the screen opens
+    try {
+        const { renderAgenda } = await import('./modules/agenda_ui.js?v=20261118');
+        const { renderReminders } = await import('./modules/reminders_ui.js?v=20261112');
+        agenda = renderAgenda(el, {
+            projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(),
+            renderReminders: (box) => renderReminders(box, { projectId: currentProjectId, apiBase, getToken: () => auth.currentUser.getIdToken(), isStaff: false })
+        });
+    } catch (e) { agenda = null; console.error('[Portal] Calendar load error:', e); }
 };
 
 // Side menu: floating burger toggles it; closes on navigation, overlay tap or Escape
@@ -401,7 +541,43 @@ window.togglePortalMenu = (open) => {
 };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.togglePortalMenu(false); });
 
+// ---------- Navigation: each screen has its own address, so refresh, Back/Forward and links work ----------
+const ROUTE_TO_TAB = { dashboard: 'dashboard', messages: 'messages', agenda: 'agenda', calendar: 'agenda', phone: 'phone', connect: 'integrations', integrations: 'integrations', subscription: 'subscription' };
+const TAB_TO_ROUTE = { dashboard: 'dashboard', messages: 'messages', agenda: 'agenda', phone: 'phone', integrations: 'connect', subscription: 'subscription' };
+let currentTab = 'dashboard';
+let inbox = null;        // inbox controller (open a conversation)
+let pendingConv = null;  // conversation to open once the inbox is loaded
+let viewingConv = null;  // conversation open in the inbox
+function parseRoute() {
+    const [r, ...rest] = decodeURIComponent(location.hash.slice(1)).split('/');
+    return { tab: ROUTE_TO_TAB[r] || 'dashboard', conv: rest.join('/') || null };
+}
+let lastRoute = null;
+function applyRoute() {
+    lastRoute = location.hash;
+    const { tab, conv } = parseRoute();
+    if (tab === 'messages') {
+        if (conv) { if (inbox) inbox.open(conv); else pendingConv = conv; }
+        else { pendingConv = null; inbox?.close(); } // Back to #messages: the list, no conversation open
+    }
+    showTab(tab);
+}
+// Back / Forward / typed address: show what the address says (once per change)
+const onNav = () => { if (currentProjectId && location.hash !== lastRoute) applyRoute(); };
+window.addEventListener('hashchange', onNav);
+window.addEventListener('popstate', onNav);
+
+// Menu buttons: change the address; the router shows the screen
 window.switchTab = (tab) => {
+    const r = TAB_TO_ROUTE[tab] || 'dashboard';
+    if (location.hash.slice(1) === r) showTab(tab);
+    else location.hash = r;
+};
+
+function showTab(tab) {
+    // Each screen opens at its top (the page itself scrolls on phones)
+    if (tab !== currentTab) window.scrollTo(0, 0);
+    currentTab = tab;
     window.togglePortalMenu(false);
     document.getElementById('tab-dashboard').style.display = tab === 'dashboard' ? 'block' : 'none';
     document.getElementById('tab-integrations').style.display = tab === 'integrations' ? 'block' : 'none';
@@ -412,6 +588,9 @@ window.switchTab = (tab) => {
     const subTab = document.getElementById('tab-subscription');
     if (subTab) subTab.style.display = tab === 'subscription' ? 'block' : 'none';
     if (tab === 'subscription') mountBilling();
+    for (const t of ['agenda', 'phone']) { const el = document.getElementById(`tab-${t}`); if (el) el.style.display = tab === t ? 'block' : 'none'; }
+    if (tab === 'agenda') mountAgenda();
+    if (tab === 'phone' && !phoneMounted) mountPhone();
 
     // Update Nav UI
     document.querySelectorAll('.nav-link').forEach(el => {
@@ -420,44 +599,23 @@ window.switchTab = (tab) => {
     });
 };
 
+// Home: assistant status, this month, recent activity, channels, to-do, subscription (modules/portal_home.js)
 const loadAgents = async () => {
-    const agentList = document.getElementById('agent-list');
-    const q = query(collection(db, "ai_agents"), where("projectId", "==", currentProjectId));
-    const snap = await getDocs(q);
-
-    if (snap.empty) {
-        agentList.innerHTML = `
-            <div class="portal-card" style="grid-column: 1/-1; text-align: center; padding: 4rem 2rem;">
-                <span class="material-icons" style="font-size: 3rem; color: var(--text-dim); opacity: 0.3;">smart_toy</span>
-                <p class="mt-3">No agents are active for your account yet.</p>
-            </div>
-        `;
-        return;
-    }
-
-    let html = '';
-    snap.forEach(doc => {
-        const agent = doc.data();
-        html += `
-            <div class="portal-card">
-                <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.5rem;">
-                    <div style="background:rgba(223, 165, 58, 0.1); width:48px; height:48px; border-radius:14px; display:flex; align-items:center; justify-content:center; color:var(--gold);">
-                        <span class="material-icons">graphic_eq</span>
-                    </div>
-                    <span class="status-badge ${agent.active ? 'badge-live' : 'badge-draft'}">${agent.active ? 'Active' : 'Draft'}</span>
-                </div>
-                <div style="font-size: 1.1rem; font-weight: 700; margin-bottom: 0.5rem;">${agent.name}</div>
-                <div style="font-size: 0.85rem; color: var(--text-dim); line-height: 1.5; min-height: 3rem;">
-                    ${agent.welcomeMessage || 'Voice Assistant ready to help your customers.'}
-                </div>
-                <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                    <span style="font-size: 0.7rem; color: var(--text-dim);">Vapi AI Agent</span>
-                    <span class="material-icons" style="font-size: 1.2rem; color: var(--gold);">bolt</span>
-                </div>
-            </div>
-        `;
-    });
-    agentList.innerHTML = html;
+    const home = document.getElementById('tab-dashboard');
+    if (!home) return;
+    let agents = [];
+    try {
+        const snap = await getDocs(query(collection(db, 'ai_agents'), where('projectId', '==', currentProjectId)));
+        agents = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (e) { console.warn('[Portal] Agents load error:', e); }
+    try {
+        const { renderPortalHome } = await import('./modules/portal_home.js?v=20261113');
+        renderPortalHome(home, {
+            projectId: currentProjectId, project: projectData, agents, apiBase,
+            getToken: () => auth.currentUser.getIdToken(),
+            go: (tab) => window.switchTab(tab)
+        });
+    } catch (e) { console.error('[Portal] Home load error:', e); }
 };
 
 // 5. GOOGLE INTEGRATION
@@ -474,6 +632,9 @@ window.connectGoogle = async () => {
 };
 
 window.logout = () => {
+    // Leaving on purpose: no screen to come back to
+    try { sessionStorage.removeItem('portal_after_login'); } catch (_) { }
+    history.replaceState(null, '', location.pathname);
     signOut(auth).then(() => window.location.reload());
 };
 

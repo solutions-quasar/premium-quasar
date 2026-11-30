@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Réserver un appel | Solutions Quasar</title>
+    <meta name="description" content="Réservez un appel avec l'équipe Solutions Quasar.">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #08090b; --card: #111318; --card2: #171a20; --line: #262a32; --gold: #DFA53A; --gold2: #F0C468; --text: #F0F2F5; --dim: #9aa1ad; --mute: #6b7280; --ok: #3ecf8e; --err: #f87171; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+        body { min-height: 100svh; background: radial-gradient(60% 50% at 100% 0%, rgba(223,165,58,.14), transparent 60%), radial-gradient(40% 40% at 0% 100%, rgba(223,165,58,.07), transparent 60%), var(--bg); }
+        a { color: var(--gold2); }
+        button { font: inherit; }
+        header { max-width: 1080px; margin: 0 auto; padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font-weight: 700; letter-spacing: -.3px; font-size: 1.05rem; }
+        .brand i { width: 30px; height: 30px; background: url('/logo.png') center/contain no-repeat; mix-blend-mode: lighten; }
+        .brand span { color: var(--gold); }
+        .lang { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: #0e1014; }
+        .lang button { border: 0; background: none; color: var(--dim); padding: 6px 12px; border-radius: 999px; cursor: pointer; font-size: .82rem; font-weight: 600; }
+        .lang button.on { background: var(--gold); color: #0b0d10; }
+        main { max-width: 1080px; margin: 0 auto; padding: 8px 20px 60px; }
+        .shell { display: grid; grid-template-columns: 340px minmax(0, 1fr); background: rgba(17,19,24,.86); border: 1px solid var(--line); border-radius: 26px; overflow: hidden; box-shadow: 0 40px 100px -40px rgba(0,0,0,.8); min-height: 560px; }
+        .side { padding: 28px; border-right: 1px solid var(--line); background: linear-gradient(180deg, rgba(223,165,58,.06), transparent 50%); display: flex; flex-direction: column; gap: 16px; }
+        .eye { font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+        .side h1 { font-size: 1.75rem; line-height: 1.12; letter-spacing: -.03em; margin: 0; font-weight: 650; }
+        .side p { margin: 0; color: var(--dim); line-height: 1.55; font-size: .93rem; }
+        .facts { display: flex; flex-direction: column; gap: 10px; font-size: .9rem; color: #cfd3da; }
+        .facts div { display: flex; align-items: center; gap: 10px; }
+        .facts svg { width: 18px; height: 18px; color: var(--gold); flex-shrink: 0; }
+        .host { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--line); }
+        .av { width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, var(--gold), var(--gold2)); color: #0b0d10; font-weight: 700; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
+        .av img { width: 100%; height: 100%; object-fit: cover; }
+        .host small { display: block; color: var(--dim); font-size: .78rem; }
+        .types { display: flex; flex-direction: column; gap: 8px; }
+        .types button { text-align: left; border: 1px solid var(--line); background: none; color: var(--text); border-radius: 14px; padding: 12px 14px; cursor: pointer; }
+        .types button small { display: block; color: var(--dim); font-size: .78rem; margin-top: 2px; }
+        .types button.on { border-color: var(--gold); background: rgba(223,165,58,.08); }
+        .perks { margin-top: auto; display: flex; flex-wrap: wrap; gap: 6px; }
+        .perks span { font-size: .72rem; font-weight: 600; color: var(--gold2); border: 1px solid rgba(223,165,58,.35); background: rgba(223,165,58,.07); border-radius: 999px; padding: 3px 9px; }
+        .pane { padding: 28px; min-width: 0; }
+        .pane h2 { margin: 0 0 4px; font-size: 1.2rem; letter-spacing: -.02em; }
+        .sub { color: var(--dim); font-size: .88rem; margin: 0 0 18px; }
+        .pick { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 26px; }
+        .cal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+        .cal-h b { font-size: 1rem; }
+        .nav { display: flex; gap: 6px; }
+        .nav button { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--text); cursor: pointer; font-size: 1.1rem; }
+        .nav button:disabled { opacity: .3; cursor: default; }
+        .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+        .grid .dw { text-align: center; font-size: .7rem; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; padding: 4px 0; }
+        .grid button { aspect-ratio: 1; border-radius: 50%; border: 0; background: none; color: #4b5260; cursor: default; font-weight: 600; font-size: .92rem; position: relative; }
+        .grid button.has { color: var(--text); background: rgba(223,165,58,.1); cursor: pointer; }
+        .grid button.has:hover { background: rgba(223,165,58,.22); }
+        .grid button.sel { background: var(--gold) !important; color: #0b0d10; }
+        .grid button.today::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+        .tz { margin-top: 14px; display: flex; align-items: center; gap: 8px; font-size: .8rem; color: var(--dim); }
+        .tz select { background: #0d0f13; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; max-width: 230px; }
+        .times h3 { margin: 0 0 10px; font-size: .9rem; font-weight: 600; }
+        .times .list { display: flex; flex-direction: column; gap: 8px; max-height: 380px; overflow-y: auto; padding-right: 4px; }
+        .times button { border: 1px solid rgba(223,165,58,.45); background: none; color: var(--gold2); border-radius: 12px; padding: 12px; cursor: pointer; font-weight: 650; font-size: .95rem; }
+        .times button:hover { background: rgba(223,165,58,.1); }
+        .empty { color: var(--dim); font-size: .9rem; line-height: 1.55; }
+        form { max-width: 520px; }
+        label { display: block; font-size: .8rem; font-weight: 600; color: var(--dim); margin: 14px 0 6px; }
+        input, textarea { width: 100%; background: #0b0d10; color: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 13px; font: inherit; font-size: .95rem; }
+        input:focus, textarea:focus { outline: none; border-color: var(--gold); }
+        textarea { resize: vertical; min-height: 84px; }
+        .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .row label { margin-top: 14px; }
+        .chosen { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: rgba(223,165,58,.08); border: 1px solid rgba(223,165,58,.35); font-weight: 600; }
+        .chosen button { border: 0; background: none; color: var(--gold2); cursor: pointer; font-size: .85rem; text-decoration: underline; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; padding: 14px 24px; font-weight: 700; font-size: 1rem; cursor: pointer; background: linear-gradient(135deg, var(--gold), var(--gold2)); color: #0b0d10; text-decoration: none; box-shadow: 0 16px 40px -18px rgba(223,165,58,.8); }
+        .btn:disabled { opacity: .6; cursor: default; }
+        .btn.ghost { background: none; color: var(--text); border: 1px solid var(--line); box-shadow: none; }
+        .btn.danger { background: none; color: var(--err); border: 1px solid rgba(248,113,113,.5); box-shadow: none; }
+        .err { color: var(--err); font-size: .88rem; margin-top: 12px; }
+        .hint { color: var(--mute); font-size: .76rem; margin-top: 10px; }
+        .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+        .done { text-align: center; max-width: 520px; margin: 30px auto 0; }
+        .done .ok { width: 72px; height: 72px; margin: 0 auto 16px; border-radius: 50%; background: rgba(62,207,142,.12); border: 1px solid rgba(62,207,142,.45); display: flex; align-items: center; justify-content: center; color: var(--ok); }
+        .done h2 { font-size: 1.6rem; margin: 0 0 8px; }
+        .done .when { font-size: 1.1rem; font-weight: 650; color: var(--gold2); margin: 12px 0 4px; }
+        .done p { color: var(--dim); line-height: 1.6; }
+        .acts { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 20px; }
+        .spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--gold); animation: spin .8s linear infinite; margin: 60px auto; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        footer { text-align: center; color: var(--mute); font-size: .75rem; padding: 0 20px 30px; }
+        footer a { color: var(--mute); }
+        /* Inside a demo (iframe): the demo's close button sits top-right */
+        .embed header { padding-right: 64px; }
+        .embed footer { display: none; }
+        @media (max-width: 860px) {
+            .shell { grid-template-columns: 1fr; }
+            .side { border-right: 0; border-bottom: 1px solid var(--line); padding: 22px; }
+            .side h1 { font-size: 1.45rem; }
+            .perks { margin-top: 0; }
+            .pane { padding: 22px 18px; }
+            .pick { grid-template-columns: 1fr; }
+            .times .list { max-height: none; display: grid; grid-template-columns: repeat(3, 1fr); }
+            .row { grid-template-columns: 1fr; gap: 0; }
+        }
+        /* Phone: the window takes the whole width with thin, equal margins (safe areas included) */
+        @media (max-width: 600px) {
+            header { padding: 10px max(12px, env(safe-area-inset-right)) 10px max(12px, env(safe-area-inset-left)); }
+            .brand { font-size: .98rem; }
+            .brand i { width: 26px; height: 26px; }
+            main { padding: 0 max(6px, env(safe-area-inset-right)) 18px max(6px, env(safe-area-inset-left)); }
+            .shell { border-radius: 20px; min-height: 0; box-shadow: none; }
+            .side { padding: 18px 16px; gap: 12px; }
+            .side h1 { font-size: 1.3rem; }
+            .side p { font-size: .88rem; }
+            .facts { flex-direction: row; flex-wrap: wrap; gap: 6px 16px; font-size: .85rem; }
+            .perks { display: none; }
+            .pane { padding: 18px 12px 20px; }
+            .pane h2 { font-size: 1.1rem; }
+            .sub { margin-bottom: 14px; }
+            .grid { gap: 4px; }
+            .grid button { font-size: .9rem; }
+            .tz select { flex: 1; max-width: none; }
+            .times { scroll-margin-top: 10px; }
+            .times .list { gap: 8px; }
+            .times button { padding: 13px 6px; }
+            input, textarea { font-size: 16px; } /* below 16px, iPhone zooms in on focus */
+            .chosen { font-size: .9rem; }
+            .btn { width: 100%; }
+            .acts .btn { width: 100%; }
+            .done { margin-top: 10px; }
+            footer { padding: 0 12px 20px; }
+        }
+        @media (max-width: 340px) { .times .list { grid-template-columns: repeat(2, 1fr); } }
+    </style>
+</head>
+<body>
+    <header>
+        <a class="brand" href="/"><i></i>Solutions <span>Quasar</span></a>
+        <div class="lang" role="group" aria-label="Langue / Language"><button data-lang="fr">FR</button><button data-lang="en">EN</button></div>
+    </header>
+    <main><div class="shell" id="app"><div class="spin" style="grid-column:1/-1;"></div></div></main>
+    <footer>Solutions Quasar Inc. · <a href="/privacy.html">Confidentialité / Privacy</a></footer>
+    <script>
+    (() => {
+        if (window.self !== window.top) document.documentElement.classList.add('embed');
+        const API = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.port === '8765' ? 'http://localhost:5000' : '';
+        const qs = new URLSearchParams(location.search);
+        const path = location.pathname.replace(/^\/rdv\/?/, '').replace(/\.html$/, '').split('/').filter(Boolean);
+        const Q = { type: qs.get('type') || path[0] || '', member: qs.get('member') || path[1] || '', l: qs.get('l') || '', m: qs.get('m') || '', demo: qs.get('demo') || '' };
+        const TYPE_FROM_LINK = !!Q.type;
+        let lang = ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : null;
+        let tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
+        let P = null, slots = [], month = null, day = null, chosen = null, step = 'pick', busy = false, error = '', result = null, form = {};
+        const app = document.getElementById('app');
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const L = (fr, en) => (lang === 'en' ? en : fr);
+        const loc = () => (lang === 'en' ? 'en-CA' : 'fr-CA');
+        const dkey = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+        const tfmt = (t) => new Date(t).toLocaleTimeString(loc(), { timeZone: tz, hour: lang === 'en' ? 'numeric' : '2-digit', minute: '2-digit' });
+        const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+        const dfmt = (t, o = { weekday: 'long', day: 'numeric', month: 'long' }) => cap(new Date(t).toLocaleDateString(loc(), { timeZone: tz, ...o }));
+        const team = (n) => (!n || n === 'Solutions Quasar' ? L('l\'équipe Solutions Quasar', 'the Solutions Quasar team') : `${n}, Solutions Quasar`);
+        const tn = (x) => (x ? (lang === 'en' ? x.name_en : x.name_fr) : '');
+        const td = (x) => (x ? (lang === 'en' ? x.desc_en : x.desc_fr) : '');
+        const ICON = {
+            clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+            video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg>',
+            phone: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z"/></svg>',
+            globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+            check: '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+        };
+
+        async function api(p, body) {
+            const res = await fetch(`${API}/api/booking${p}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
+            return data;
+        }
+        const query = () => new URLSearchParams(Object.fromEntries(Object.entries(Q).filter(([, v]) => v))).toString();
+        const errText = (e) => ({
+            name: L('Écrivez votre nom.', 'Type your name.'), email: L('Entrez un courriel valide : la confirmation y sera envoyée.', 'Enter a valid email: the confirmation goes there.'),
+            slot_taken: L('Ce créneau vient d\'être réservé. Choisissez-en un autre.', 'This time was just booked. Please pick another one.'),
+            rate_limit: L('Trop de tentatives. Réessayez dans un moment.', 'Too many attempts. Try again in a moment.'),
+            too_late: L('Ce rendez-vous commence bientôt : il ne peut plus être modifié en ligne. Écrivez-nous : info@solutionsquasar.ca', 'This meeting starts soon: it can no longer be changed online. Write to us: info@solutionsquasar.ca'),
+            calendar_error: L('Le calendrier est momentanément indisponible. Réessayez, ou écrivez-nous : info@solutionsquasar.ca', 'The calendar is unavailable right now. Try again, or write to us: info@solutionsquasar.ca')
+        }[e.message] || L('Une erreur est survenue. Réessayez, ou écrivez-nous : info@solutionsquasar.ca', 'Something went wrong. Try again, or write to us: info@solutionsquasar.ca'));
+
+        // ---------- side panel ----------
+        function side() {
+            const t = P.type, host = P.fixedMember || (P.manage ? { name: P.manage.host } : null);
+            // The choice only appears on the plain /rdv page; a link that names its type (/rdv/demo) keeps it.
+            // The demo walkthrough is offered only to someone coming from their demo.
+            const choices = P.types.filter(x => x.slug !== 'demo' || Q.demo);
+            const showTypes = !TYPE_FROM_LINK && !Q.l && !Q.m && !P.fixedMember && choices.length > 1 && step === 'pick';
+            const initials = (n) => String(n || 'Q').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+            return `<aside class="side">
+                <div class="eye">${L('Réserver un appel', 'Book a call')}</div>
+                <h1>${esc(tn(t))}</h1>
+                ${td(t) ? `<p>${esc(td(t))}</p>` : ''}
+                <div class="facts">
+                    <div>${ICON.clock}${t.duration} min</div>
+                    <div>${t.location === 'phone' ? ICON.phone : ICON.video}${t.location === 'phone' ? L('Appel téléphonique', 'Phone call') : L('Visioconférence Google Meet', 'Google Meet video call')}</div>
+                    ${chosen ? `<div>${ICON.globe}<span>${esc(dfmt(chosen))} · ${esc(tfmt(chosen))}</span></div>` : ''}
+                </div>
+                ${host ? `<div class="host"><div class="av">${host.photo ? `<img src="${esc(host.photo)}" alt="">` : esc(initials(host.name))}</div><div><b>${esc(host.name)}</b><small>${esc(host.name === 'Solutions Quasar' ? L('Votre équipe', 'Your team') : host.role || 'Solutions Quasar')}</small></div></div>` : ''}
+                ${showTypes ? `<div class="types">${choices.map(x => `<button data-type="${esc(x.slug)}" class="${x.slug === t.slug ? 'on' : ''}"><b>${esc(tn(x))}</b><small>${x.duration} min</small></button>`).join('')}</div>` : ''}
+                <div class="perks"><span>${L('Gratuit', 'Free')}</span><span>${L('Sans engagement', 'No commitment')}</span><span>${L('100 % sur mesure', '100% custom')}</span></div>
+            </aside>`;
+        }
+
+        // ---------- slot picker ----------
+        function pickHtml(title) {
+            const byDay = {};
+            slots.forEach(s => { (byDay[dkey(s)] ||= []).push(s); });
+            const days = Object.keys(byDay).sort();
+            if (!days.length) return `<h2>${esc(title)}</h2><p class="empty">${L('Aucun créneau libre pour le moment. Écrivez-nous à <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a> et on trouve un moment ensemble.', 'No free time right now. Write to us at <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a> and we will find a time together.')}</p>`;
+            if (!month) month = days[0].slice(0, 7);
+            if (!day || !byDay[day]) day = days.find(d => d.startsWith(month)) || days[0];
+            const [y, mo] = month.split('-').map(Number);
+            const first = new Date(Date.UTC(y, mo - 1, 1)), count = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+            const lead = (first.getUTCDay() + 6) % 7, today = dkey(Date.now());
+            const months = [...new Set(days.map(d => d.slice(0, 7)))];
+            const mi = months.indexOf(month);
+            const dws = lang === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
+            const cells = Array.from({ length: lead }, () => '<span></span>').concat(Array.from({ length: count }, (_, i) => {
+                const k = `${month}-${String(i + 1).padStart(2, '0')}`;
+                return `<button ${byDay[k] ? `data-day="${k}"` : 'disabled'} class="${byDay[k] ? 'has' : ''} ${k === day ? 'sel' : ''} ${k === today ? 'today' : ''}">${i + 1}</button>`;
+            }));
+            const zones = [...new Set([tz, 'America/St_Johns', 'America/Halifax', 'America/Moncton', 'America/Toronto', 'America/Winnipeg', 'America/Edmonton', 'America/Vancouver', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/Paris'])];
+            return `<h2>${esc(title)}</h2><p class="sub">${L('Choisissez une date puis une heure.', 'Pick a date, then a time.')}</p>
+                <div class="pick">
+                    <div>
+                        <div class="cal-h"><b>${esc(cap(first.toLocaleDateString(loc(), { month: 'long', year: 'numeric', timeZone: 'UTC' })))}</b>
+                            <div class="nav"><button data-month="-1" ${mi <= 0 ? 'disabled' : ''} aria-label="${L('Mois précédent', 'Previous month')}">‹</button><button data-month="1" ${mi < 0 || mi >= months.length - 1 ? 'disabled' : ''} aria-label="${L('Mois suivant', 'Next month')}">›</button></div></div>
+                        <div class="grid">${dws.map(d => `<div class="dw">${d}</div>`).join('')}${cells.join('')}</div>
+                        <div class="tz">${ICON.globe.replace('<svg', '<svg width="16" height="16"')}<select id="tz" aria-label="${L('Fuseau horaire', 'Time zone')}">${zones.map(z => `<option ${z === tz ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></div>
+                    </div>
+                    <div class="times"><h3>${esc(dfmt(`${day}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }))}</h3>
+                        <div class="list">${(byDay[day] || []).map(s => `<button data-slot="${s}">${esc(tfmt(s))}</button>`).join('')}</div></div>
+                </div>`;
+        }
+
+        function formHtml() {
+            const f = { ...P.prefill, ...form };
+            return `<h2>${L('Vos coordonnées', 'Your details')}</h2><p class="sub">${L('La confirmation et le lien de l\'appel vous seront envoyés par courriel.', 'The confirmation and the call link will be sent to your email.')}</p>
+                <form novalidate id="f">
+                    <div class="chosen"><span>${esc(dfmt(chosen))} · ${esc(tfmt(chosen))}</span><button type="button" id="change">${L('Changer', 'Change')}</button></div>
+                    <div class="row"><div><label for="n">${L('Nom complet', 'Full name')}</label><input id="n" name="name" autocomplete="name" value="${esc(f.name || '')}"></div>
+                        <div><label for="c">${L('Entreprise', 'Company')}</label><input id="c" name="company" autocomplete="organization" value="${esc(f.company || '')}"></div></div>
+                    <div class="row"><div><label for="e">${L('Courriel', 'Email')}</label><input id="e" name="email" type="email" autocomplete="email" value="${esc(f.email || '')}"></div>
+                        <div><label for="p">${L('Téléphone', 'Phone')}${P.type.location === 'phone' ? '' : ` <span style="font-weight:400">(${L('rappel par texto', 'text reminder')})</span>`}</label><input id="p" name="phone" type="tel" autocomplete="tel" value="${esc(f.phone || '')}"></div></div>
+                    <label for="msg">${L('De quoi aimeriez-vous parler ? (facultatif)', 'What would you like to talk about? (optional)')}</label>
+                    <textarea id="msg" name="message">${esc(f.message || '')}</textarea>
+                    <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+                    <div style="margin-top:20px;"><button class="btn" type="submit" ${busy ? 'disabled' : ''}>${busy ? L('Réservation…', 'Booking…') : L('Confirmer le rendez-vous', 'Confirm the meeting')}</button></div>
+                    <div class="hint">${L('Vos coordonnées servent uniquement à organiser cet appel.', 'Your details are only used to organize this call.')}</div>
+                </form>`;
+        }
+
+        function ics(r) {
+            const d = (t) => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+            const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Solutions Quasar//RDV//FR', 'BEGIN:VEVENT', `UID:${r.manage}@solutionsquasar.ca`, `DTSTAMP:${d(Date.now())}`, `DTSTART:${d(r.start)}`, `DTEND:${d(r.end)}`,
+                `SUMMARY:${r.type} · Solutions Quasar`, `DESCRIPTION:${[r.meetLink ? `Google Meet : ${r.meetLink}` : '', `${location.origin}/rdv?m=${r.manage}`].filter(Boolean).join('\\n')}`, r.meetLink ? `LOCATION:${r.meetLink}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+            return URL.createObjectURL(new Blob([body], { type: 'text/calendar' }));
+        }
+        function doneHtml() {
+            const r = result;
+            const gcal = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`${r.type} · Solutions Quasar`)}&dates=${new Date(r.start).toISOString().replace(/[-:]|\.\d{3}/g, '')}/${new Date(r.end).toISOString().replace(/[-:]|\.\d{3}/g, '')}&details=${encodeURIComponent(r.meetLink || '')}`;
+            return `<div class="done"><div class="ok">${ICON.check}</div>
+                <h2>${r.moved ? L('Rendez-vous déplacé', 'Meeting moved') : L('C\'est réservé !', 'You\'re booked!')}</h2>
+                <div class="when">${esc(dfmt(r.start))} · ${esc(tfmt(r.start))}</div>
+                <p>${L('Avec', 'With')} ${esc(team(r.host))}. ${r.location === 'phone' ? L('Nous vous appellerons au numéro indiqué.', 'We will call you at the number you gave.') : L('Une invitation avec le lien Google Meet vient de vous être envoyée par courriel.', 'An invitation with the Google Meet link was just sent to your email.')}</p>
+                <div class="acts">
+                    ${r.meetLink ? `<a class="btn" href="${esc(r.meetLink)}" target="_blank" rel="noopener">${L('Lien Google Meet', 'Google Meet link')}</a>` : ''}
+                    <a class="btn ghost" href="${gcal}" target="_blank" rel="noopener">Google Agenda</a>
+                    <a class="btn ghost" href="${ics(r)}" download="rdv-solutions-quasar.ics">${L('Autre agenda (.ics)', 'Other calendar (.ics)')}</a>
+                </div>
+                <p style="font-size:.85rem; margin-top:22px;">${L('Un empêchement ?', 'Something came up?')} <a href="/rdv?m=${esc(r.manage)}">${L('Modifier ou annuler', 'Change or cancel')}</a></p></div>`;
+        }
+
+        function manageHtml() {
+            const m = P.manage;
+            if (m.status !== 'confirmed') return `<div class="done"><h2>${L('Rendez-vous annulé', 'Meeting cancelled')}</h2><p>${L('Ce rendez-vous a été annulé.', 'This meeting was cancelled.')}</p><div class="acts"><a class="btn" href="/rdv">${L('Réserver un nouveau moment', 'Book a new time')}</a></div></div>`;
+            return `<h2>${L('Votre rendez-vous', 'Your meeting')}</h2>
+                <div class="chosen" style="margin:14px 0 18px;"><span>${esc(dfmt(m.start))} · ${esc(tfmt(m.start))}</span></div>
+                <p class="sub">${L('Avec', 'With')} ${esc(team(m.host))}. ${m.meetLink ? `<a href="${esc(m.meetLink)}" target="_blank" rel="noopener">Google Meet</a>` : ''}</p>
+                ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+                ${m.canChange ? `<div class="acts" style="justify-content:flex-start;"><button class="btn" id="move">${L('Choisir un autre moment', 'Pick another time')}</button><button class="btn danger" id="cancel">${L('Annuler le rendez-vous', 'Cancel the meeting')}</button></div>`
+                    : `<p class="empty">${L('Ce rendez-vous ne peut plus être modifié en ligne. Écrivez-nous : <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a>', 'This meeting can no longer be changed online. Write to us: <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a>')}</p>`}`;
+        }
+
+        // Cancelling: asked on the page (never a browser dialog), with an optional reason
+        function cancelHtml() {
+            const m = P.manage;
+            return `<h2>${L('Annuler ce rendez-vous ?', 'Cancel this meeting?')}</h2>
+                <div class="chosen" style="margin:14px 0 18px;"><span>${esc(dfmt(m.start))} · ${esc(tfmt(m.start))}</span></div>
+                <label class="sub" for="cancel-reason" style="display:block;margin-bottom:8px;">${L('Une raison ? (facultatif)', 'A reason? (optional)')}</label>
+                <textarea id="cancel-reason" maxlength="500" placeholder="${L('Ex. : un imprévu, je vous réécris', 'E.g. something came up, I will write back')}"></textarea>
+                ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+                <div class="acts" style="justify-content:flex-start;margin-top:16px;"><button class="btn danger" id="cancel-yes">${L('Oui, annuler le rendez-vous', 'Yes, cancel the meeting')}</button><button class="btn" id="cancel-no">${L('Garder le rendez-vous', 'Keep the meeting')}</button></div>`;
+        }
+
+        function render() {
+            document.documentElement.lang = lang;
+            document.title = `${L('Réserver un appel', 'Book a call')} | Solutions Quasar`;
+            document.querySelectorAll('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
+            let pane;
+            if (step === 'loading') pane = '<div class="spin"></div>';
+            else if (step === 'done') pane = doneHtml();
+            else if (step === 'manage') pane = manageHtml();
+            else if (step === 'cancel') pane = cancelHtml();
+            else if (step === 'form') pane = formHtml();
+            else pane = pickHtml(step === 'move' ? L('Choisissez un nouveau moment', 'Pick a new time') : L('Quand êtes-vous disponible ?', 'When are you available?'));
+            app.innerHTML = side() + `<section class="pane">${pane}</section>`;
+            bind();
+        }
+
+        function bind() {
+            app.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { Q.type = b.dataset.type; history.replaceState(null, '', `/rdv/${Q.type}${location.search}`); load(); });
+            app.querySelectorAll('[data-month]').forEach(b => b.onclick = () => {
+                const months = [...new Set(slots.map(s => dkey(s).slice(0, 7)))];
+                month = months[months.indexOf(month) + Number(b.dataset.month)] || month; day = null; render();
+            });
+            // On a phone the hours sit under the calendar, and the form under the hours: bring them into view
+            const isPhone = () => window.matchMedia('(max-width: 860px)').matches;
+            app.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+                day = b.dataset.day; render();
+                if (isPhone()) app.querySelector('.times')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            const z = app.querySelector('#tz'); if (z) z.onchange = () => { tz = z.value; month = null; day = null; render(); };
+            app.querySelectorAll('[data-slot]').forEach(b => b.onclick = async () => {
+                chosen = b.dataset.slot; error = '';
+                if (step === 'move') return move();
+                step = 'form'; render();
+                if (isPhone()) app.querySelector('.pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); // no focus: the keyboard would hide the form
+                else app.querySelector('#n')?.focus();
+            });
+            app.querySelector('#change')?.addEventListener('click', () => { keep(); step = 'pick'; render(); });
+            app.querySelector('#f')?.addEventListener('submit', submit);
+            app.querySelector('#move')?.addEventListener('click', async () => { error = ''; step = 'loading'; render(); await loadSlots(); step = 'move'; render(); });
+            app.querySelector('#cancel')?.addEventListener('click', () => { error = ''; step = 'cancel'; render(); });
+            app.querySelector('#cancel-no')?.addEventListener('click', () => { error = ''; step = 'manage'; render(); });
+            app.querySelector('#cancel-yes')?.addEventListener('click', cancel);
+        }
+        const keep = () => { const f = app.querySelector('#f'); if (f) form = Object.fromEntries(new FormData(f)); };
+
+        async function submit(e) {
+            e.preventDefault(); keep();
+            if ((form.name || '').trim().length < 2) { error = errText({ message: 'name' }); return render(); }
+            if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((form.email || '').trim())) { error = errText({ message: 'email' }); return render(); }
+            busy = true; error = ''; render();
+            try {
+                const r = await api('/book', { ...form, type: P.type.slug, member: Q.member, l: Q.l, demo: Q.demo, start: chosen, tz, lang });
+                result = r; step = 'done';
+            } catch (err) {
+                error = errText(err);
+                if (err.message === 'slot_taken') { await loadSlots(); step = 'pick'; chosen = null; }
+            }
+            busy = false; render();
+        }
+        async function move() {
+            step = 'loading'; render();
+            try { const r = await api(`/manage/${encodeURIComponent(Q.m)}/reschedule`, { start: chosen }); result = { ...r, type: tn(P.type), host: P.manage.host, meetLink: P.manage.meetLink, location: P.manage.location, manage: Q.m, moved: true }; step = 'done'; }
+            catch (err) { error = errText(err); await loadSlots(); step = 'move'; }
+            render();
+        }
+        async function cancel() {
+            const reason = (app.querySelector('#cancel-reason')?.value || '').trim();
+            try { await api(`/manage/${encodeURIComponent(Q.m)}/cancel`, { reason }); P.manage.status = 'cancelled'; step = 'manage'; error = ''; }
+            catch (err) { error = errText(err); }
+            render();
+        }
+
+        async function loadSlots() {
+            try { slots = (await api(`/slots?${query()}`)).slots || []; } catch (_) { slots = []; }
+            month = null; day = null;
+        }
+        async function load() {
+            step = 'loading'; if (P) render();
+            try {
+                P = await api(`/page?${query()}`);
+                if (!lang) lang = P.lang || ((navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en');
+                if (P.manage) { step = 'manage'; return render(); }
+                await loadSlots();
+                step = 'pick';
+            } catch (e) {
+                if (!lang) lang = (navigator.language || 'fr').toLowerCase().startsWith('fr') ? 'fr' : 'en';
+                app.innerHTML = `<section class="pane" style="grid-column:1/-1;"><div class="done"><h2>${e.status === 404 ? L('Lien introuvable', 'Link not found') : L('Réservation indisponible', 'Booking unavailable')}</h2><p>${L('Écrivez-nous à <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a> et on trouve un moment ensemble.', 'Write to us at <a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a> and we will find a time together.')}</p></div></section>`;
+                return;
+            }
+            render();
+        }
+        document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => { keep(); lang = b.dataset.lang; if (P) render(); }));
+        load();
+    })();
+    </script>
+</body>
+</html>

@@ -310,17 +310,27 @@
             /* --- SIDE MENU (toggle) + floating burger: replaces the top bar and the bottom/side nav --- */
         #portal-app, .main-container { margin-left: 0 !important; }
         #portal-app { padding-bottom: var(--safe-bottom) !important; }
+        /* The page area fills the width next to the menu (an auto right margin made it shrink to its content) */
+        #portal-app > .main-container { align-self: stretch; margin-right: 0 !important; box-sizing: border-box; }
+        /* The ERP stylesheet locks the page (body overflow hidden, main = 100vh): in the portal the page itself scrolls,
+           which is what phones expect (address bar collapses, momentum scrolling) */
+        body { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
+        #portal-app > .main-container { height: auto !important; min-height: 0; overflow: visible; flex: 1 0 auto; }
         /* Burger at the bottom (thumb reach): keep the page content clear of it */
         .main-container { padding-top: calc(1.5rem + env(safe-area-inset-top, 0px)) !important; padding-bottom: calc(88px + var(--safe-bottom)) !important; }
         #tab-messages { height: calc(100dvh - 3rem - 88px - var(--safe-bottom)) !important; }
         .menu-fab {
             position: fixed; bottom: calc(16px + var(--safe-bottom)); left: 16px; z-index: 1100;
-            width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--border);
-            background: rgba(18, 20, 24, .92); backdrop-filter: blur(10px); color: #fff; cursor: pointer;
-            display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 20px rgba(0,0,0,.45);
+            width: 54px; height: 54px; border-radius: 50%; border: 0;
+            background: var(--gold); color: #000; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 0 0 4px rgba(223,165,58,.18), 0 8px 24px rgba(0,0,0,.55);
+            transition: transform .15s ease, box-shadow .15s ease;
         }
-        .menu-fab:hover { border-color: var(--gold); color: var(--gold); }
-        .menu-fab .fab-dot { position: absolute; top: 9px; right: 9px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); border: 2px solid #121418; display: none; }
+        .menu-fab .material-icons { font-size: 1.7rem; font-weight: 700; }
+        .menu-fab:hover { transform: scale(1.05); box-shadow: 0 0 0 6px rgba(223,165,58,.25), 0 10px 28px rgba(0,0,0,.6); }
+        .menu-fab:active { transform: scale(.96); }
+        .menu-fab .fab-dot { position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; background: #ef4444; border: 2px solid #fff; display: none; }
         .menu-fab.has-unread .fab-dot { display: block; }
         .menu-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 1150; opacity: 0; pointer-events: none; transition: opacity .2s; }
         .portal-drawer {
@@ -337,7 +347,7 @@
         .drawer-head .close { background: transparent; border: 0; color: var(--text-dim); cursor: pointer; padding: 6px; display: flex; }
         .portal-drawer .nav-link {
             flex-direction: row !important; justify-content: flex-start; gap: 14px !important; margin: 0 0 4px !important;
-            padding: 13px 14px; border-radius: 12px; font-size: .95rem !important; font-weight: 600; position: relative;
+            padding: 13px 14px; border-radius: 12px; font-size: .95rem !important; font-weight: 600; position: relative; width: auto; align-items: center; box-sizing: border-box;
         }
         .portal-drawer .nav-link .material-icons { font-size: 1.35rem; }
         .portal-drawer .nav-link:hover { background: rgba(255,255,255,.04); color: #fff; }
@@ -349,7 +359,7 @@
         @media (max-width: 760px) {
             .portal-drawer { width: 100vw; border-right: 0; padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(96px + var(--safe-bottom)); }
             .menu-fab { z-index: 1300; }
-            body.menu-open .menu-fab { border-color: var(--gold); color: var(--gold); }
+            body.menu-open .menu-fab { background: #121418; color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 8px 24px rgba(0,0,0,.55); }
             .drawer-head { padding: 4px 4px 22px; margin-bottom: 18px; }
             .drawer-head .name { font-size: 1.3rem; }
             .drawer-head .close { display: none; }
@@ -550,28 +560,18 @@
                 <!-- Messaging channels: self-service connection (mp_connect.js) -->
                 <div class="portal-card" id="mp-connect" style="margin-bottom:1.5rem;"></div>
 
-                <!-- Phone assistant: number, alerts, booking hours, recent calls (voice_ui.js) -->
-                <div id="voice-root" style="margin-bottom:1.5rem;"></div>
+            </div>
 
-                <div class="portal-card">
-                    <div class="int-row">
-                        <img src="https://upload.wikimedia.org/wikipedia/commons/a/a5/Google_Calendar_icon_%282020%29.svg"
-                            style="width: 32px;">
-                        <div style="flex:1;">
-                            <div style="font-weight: 600;">Google Calendar</div>
-                            <div style="font-size: 0.75rem; color: var(--text-dim);">Auto-booking & Availability</div>
-                        </div>
-                        <div id="gcal-status">
-                            <button class="btn btn-sm" onclick="connectGoogle()"
-                                style="background:var(--gold); color:#000; font-weight:700;">Connect</button>
-                        </div>
-                    </div>
+            <!-- Calendar: Google Calendar live, booking hours, reminders (agenda_ui.js) -->
+            <div id="tab-agenda" style="display:none;">
+                <h2 class="section-title">Calendar</h2>
+                <div id="agenda-root"></div>
+            </div>
 
-                    <div
-                        style="padding: 1rem; border-radius: 12px; background: rgba(0,0,0,0.2); font-size: 0.8rem; line-height: 1.4; color: var(--text-dim);">
-                        Allow your AI agents to check your schedule and book appointments directly with your clients.
-                    </div>
-                </div>
+            <!-- Phone assistant: number, alerts, recent calls (voice_ui.js) -->
+            <div id="tab-phone" style="display:none;">
+                <h2 class="section-title">Phone</h2>
+                <div id="voice-root"></div>
             </div>
         </main>
 
@@ -592,6 +592,14 @@
                 <span>Messages</span>
                 <span id="nav-msg-badge" class="nav-badge" style="display:none;"></span>
             </a>
+            <a href="javascript:void(0)" class="nav-link" onclick="switchTab('agenda')">
+                <span class="material-icons">calendar_month</span>
+                <span>Calendar</span>
+            </a>
+            <a href="javascript:void(0)" class="nav-link" onclick="switchTab('phone')">
+                <span class="material-icons">support_agent</span>
+                <span>Phone</span>
+            </a>
             <a href="javascript:void(0)" class="nav-link" onclick="switchTab('integrations')">
                 <span class="material-icons">extension</span>
                 <span>Connect</span>
@@ -609,7 +617,7 @@
         </nav>
     </div>
 
-    <script type="module" src="/erp/js/portal.js?v=4"></script>
+    <script type="module" src="/erp/js/portal.js?v=19"></script>
 </body>
 
 </html>

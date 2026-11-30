@@ -1,8 +1,9 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, orderBy, onSnapshot, doc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
-import { getAuditConfig, getAuditStats, renderAuditConfigTab } from './audit.js';
-import { REGIONS_LIST, INDUSTRIES_LIST, buildRegionOptionsHtml, buildIndustryOptionsHtml, runAgentJob } from './leadhunter.js?v=43';
+import { getAuditConfig, getAuditStats, renderAuditConfigTab } from './audit.js?v=49';
+import { REGIONS_LIST, INDUSTRIES_LIST, buildRegionOptionsHtml, buildIndustryOptionsHtml, runAgentJob, buildRegionChecklistField, buildRegionChecklistHtml, readTickedRegions, configRegions } from './leadhunter.js?v=46';
+import { mountHunterCyclesView } from './hunter-cycles-view.js?v=1';
 
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
     ? 'http://localhost:5000'
@@ -53,6 +54,30 @@ export const SEQ_SVGS = {
     stopCircle: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><rect width="6" height="6" x="9" y="9"/></svg>`,
     sparkles: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`
 };
+
+// GSM-7 SMS segment & encoding analyzer (keeps US/CA SMS at 1 segment / lowest cost)
+const SMS_GSM7_RE = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+const SMS_GSM7_EXT_RE = /[\^{}\\[~\]|€]/g;
+function analyzeSmsGsm7(text) {
+    const s = String(text || '');
+    if (!s) return { chars: 0, segments: 1, encoding: 'GSM-7', max: 160, badChars: [] };
+    if (SMS_GSM7_RE.test(s)) {
+        const len = s.length + (s.match(SMS_GSM7_EXT_RE) || []).length;
+        const segments = len <= 160 ? 1 : Math.ceil(len / 153);
+        return { chars: len, segments, encoding: 'GSM-7', max: segments === 1 ? 160 : segments * 153, badChars: [] };
+    }
+    const badChars = Array.from(new Set([...s].filter(ch => !SMS_GSM7_RE.test(ch)))).slice(0, 8);
+    const segments = s.length <= 70 ? 1 : Math.ceil(s.length / 67);
+    return { chars: s.length, segments, encoding: 'Unicode', max: segments === 1 ? 70 : segments * 67, badChars };
+}
+function cleanTextForGsm7(text) {
+    return String(text || '')
+        .replace(/[’‘`´]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—]/g, '-').replace(/…/g, '...')
+        .replace(/[êë]/g, 'e').replace(/[ÊË]/g, 'E').replace(/[îï]/g, 'i').replace(/[ÎÏ]/g, 'I')
+        .replace(/[ôö]/g, 'o').replace(/[Ô]/g, 'O').replace(/[ûü]/g, 'u').replace(/[Û]/g, 'U')
+        .replace(/[âá]/g, 'a').replace(/[ÂÁ]/g, 'A').replace(/ç/g, 'c').replace(/œ/g, 'oe').replace(/Œ/g, 'OE')
+        .replace(/\u00A0/g, ' ');
+}
 
 // Regions & Industries imported from ./leadhunter.js (single source of truth)
 
@@ -109,7 +134,7 @@ export async function initProspectionView(initialTab = 'hunter') {
                         ${SEQ_SVGS.history} Monitoring & Leads
                     </button>
                     <button class="seq-tab-btn" id="tab-btn-seq-settings" onclick="window.switchSequenceTab('settings')">
-                        ${SEQ_SVGS.bell} Notifications
+                        ${SEQ_SVGS.bell} Réglages & envois
                     </button>
                     <button class="seq-tab-btn" id="tab-btn-seq-live" onclick="window.switchSequenceTab('live')">
                         ${SEQ_SVGS.activity} Flux Live
@@ -464,7 +489,8 @@ window.cloneUniversalForCountry = async (targetCountry) => {
         stepNumber: i + 1,
         delayHours: st.delayHours,
         template: st.template || '',
-        template_en: st.template_en || ''
+        template_en: st.template_en || '',
+        ...(st.channel === 'email' ? { channel: 'email', subject: st.subject || '', subject_en: st.subject_en || '' } : {})
     }));
 
     const newSeq = {
@@ -622,6 +648,13 @@ function renderSequencesListTab() {
     const usCount = cachedSequences.filter(s => s.targetCountry === 'US').length;
     const allCount = cachedSequences.filter(s => !s.targetCountry || s.targetCountry === 'ALL').length;
 
+    const usNum = sequenceSettings.usTelnyxPhone || '+18327436292';
+    const caNum = sequenceSettings.caTwilioPhone || '+18193002831';
+    const fmtNum = (p) => {
+        const d = String(p || '').replace(/\D/g, '').replace(/^1/, '');
+        return d.length === 10 ? `+1 (${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p;
+    };
+
     // Structured Country Sections: Canada, USA, and North America (Universal)
     const COUNTRY_SECTIONS = [
         {
@@ -635,6 +668,7 @@ function renderSequencesListTab() {
             badgeBg: 'rgba(239,68,68,0.12)',
             badgeBorder: 'rgba(239,68,68,0.35)',
             complianceBadge: '🍁 Loi 25 & CRTC • Bilingue QC/CAN',
+            carrierBadge: `📡 Twilio Canada · ${fmtNum(caNum)}`,
             filterMatch: (s) => s.targetCountry === 'CA'
         },
         {
@@ -648,6 +682,7 @@ function renderSequencesListTab() {
             badgeBg: 'rgba(56,189,248,0.12)',
             badgeBorder: 'rgba(56,189,248,0.35)',
             complianceBadge: '🦅 TCPA & 10DLC • US English',
+            carrierBadge: `📡 Telnyx USA · ${fmtNum(usNum)}`,
             filterMatch: (s) => s.targetCountry === 'US'
         },
         {
@@ -661,6 +696,7 @@ function renderSequencesListTab() {
             badgeBg: 'rgba(223,165,58,0.12)',
             badgeBorder: 'rgba(223,165,58,0.35)',
             complianceBadge: '🌐 Multi-Fuseaux • Bilingue FR / EN',
+            carrierBadge: `📡 Auto-Routing : 🇺🇸 Telnyx (${usNum}) / 🇨🇦 Twilio (${caNum})`,
             filterMatch: (s) => !s.targetCountry || s.targetCountry === 'ALL'
         }
     ];
@@ -738,6 +774,9 @@ function renderSequencesListTab() {
                                     </span>
                                     <span style="font-size:0.72rem; font-weight:600; color:#94A3B8; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); padding:2px 8px; border-radius:12px;">
                                         ${section.complianceBadge}
+                                    </span>
+                                    <span style="font-size:0.72rem; font-weight:700; color:${section.badgeColor}; background:rgba(255,255,255,0.03); border:1px solid ${section.badgeBorder}; padding:2px 8px; border-radius:12px;">
+                                        ${section.carrierBadge}
                                     </span>
                                 </div>
                                 <div style="font-size:0.8rem; color:#94A3B8; margin-top:4px;">
@@ -874,6 +913,9 @@ window.openSequenceEditorModal = (sequenceId) => {
                     <button type="button" class="lead-action-btn" onclick="window.duplicateCurrentSequence()" title="Dupliquer cette séquence" style="font-size:0.78rem; display:inline-flex; align-items:center; gap:5px; padding:6px 12px;">
                         <span class="material-icons" style="font-size:15px;">content_copy</span> Dupliquer
                     </button>
+                    <button type="button" id="btn-resync-current-seq" class="lead-action-btn" onclick="window.resyncCurrentSequenceLeads()" title="Enregistre puis applique ce contenu aux leads déjà dans cette séquence (étapes non envoyées seulement)" style="font-size:0.78rem; display:inline-flex; align-items:center; gap:5px; padding:6px 12px;">
+                        <span class="material-icons" style="font-size:15px;">sync</span> Appliquer aux leads
+                    </button>
                     ${isDefaultSequence ? `
                         <button type="button" class="lead-action-btn" onclick="window.resetCurrentSequence()" title="Rétablir le modèle initial" style="font-size:0.78rem; display:inline-flex; align-items:center; gap:5px; padding:6px 12px;">
                             ${SEQ_SVGS.restore} Rétablir
@@ -926,6 +968,17 @@ window.openSequenceEditorModal = (sequenceId) => {
                     </div>
                 </div>
             </div>
+
+            <!-- Per-sequence AI agent script: used when a prospect replies to this sequence -->
+            <details class="seq-ai-script-panel" ${seq.aiScript ? 'open' : ''} style="margin:0 22px; padding:10px 14px; border:1px solid rgba(139,92,246,0.3); border-radius:10px; background:rgba(139,92,246,0.06);">
+                <summary style="cursor:pointer; font-size:0.8rem; font-weight:700; color:#C4B5FD; display:flex; align-items:center; gap:6px;">
+                    <span class="material-icons" style="font-size:16px;">smart_toy</span>
+                    Script de l'agent IA pour cette séquence
+                    <span id="seq-ai-script-badge" style="font-weight:500; color:${seq.aiScript ? '#34D399' : '#64748B'}; font-size:0.72rem;">${seq.aiScript ? '· actif' : '· vide (prompt global utilisé)'}</span>
+                </summary>
+                <p style="font-size:0.72rem; color:#94A3B8; margin:8px 0 6px;">Quand un prospect répond à cette séquence, ces consignes passent avant l'objectif par défaut du prompt global (langue, fuseau, outils et base de connaissances restent actifs).</p>
+                <textarea id="seq-modal-ai-script" rows="9" placeholder="Ex : Objectif : qualifier tranquillement avant de proposer un appel..." oninput="window.updateSequenceAiScript(this.value)" style="width:100%; box-sizing:border-box; background:#090B0F; border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:10px; color:#E2E8F0; font-size:0.8rem; font-family:inherit; line-height:1.45; resize:vertical;">${escapeHtml(seq.aiScript || '')}</textarea>
+            </details>
 
             <!-- Modal Body: Scrollable Steps List -->
             <div id="seq-modal-steps-container" class="seq-modal-body">
@@ -980,14 +1033,20 @@ function renderModalSteps(seq) {
             ${steps.map((st, i) => {
                 const stepPurpose = STEP_PURPOSES[i] || { label: (i === steps.length - 1 ? 'Clôture Courtoisie' : `Étape ${st.stepNumber}`), color: 'var(--gold)' };
                 const templateText = isEn ? (st.template_en || '') : (st.template || '');
-                const charCount = templateText.length;
-                const segments = charCount > 160 ? Math.ceil(charCount / 153) : 1;
+                const smsInfo = analyzeSmsGsm7(templateText);
+                const charCount = smsInfo.chars;
+                const segments = smsInfo.segments;
+                const isUnicode = smsInfo.encoding === 'Unicode';
+                const variantsArr = isEn ? (Array.isArray(st.variants_en) ? st.variants_en : []) : (Array.isArray(st.variants_fr) ? st.variants_fr : []);
                 const hasStop = /stop/i.test(templateText);
                 const hasCustomDelay = !STANDARD_DELAYS.some(d => Math.abs(d.value - st.delayHours) < 0.01);
                 const isCollapsed = window.collapsedSteps?.[i] === true;
                 const snippet = templateText ? templateText.slice(0, 85) + (templateText.length > 85 ? '...' : '') : '(Message vide)';
                 const delayObj = STANDARD_DELAYS.find(d => Math.abs(d.value - st.delayHours) < 0.01);
                 const delayLabel = delayObj ? delayObj.label : `${st.delayHours}h`;
+                const isEmail = st.channel === 'email';
+                const subjectText = isEn ? (st.subject_en || '') : (st.subject || '');
+                const wordCount = templateText.trim() ? templateText.trim().split(/\s+/).length : 0;
 
                 return `
                 <div class="seq-step-card ${isCollapsed ? 'is-collapsed' : ''}" id="seq-step-card-${i}">
@@ -995,8 +1054,8 @@ function renderModalSteps(seq) {
                     <div class="seq-step-header" onclick="window.toggleStepCollapse(${i})">
                         <!-- Col 1: Step Number -->
                         <div style="width:72px; flex-shrink:0;">
-                            <span style="display:inline-block; font-size:0.76rem; font-weight:700; color:#F8FAFC; padding:3px 8px; border-radius:5px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); text-align:center; width:100%;">
-                                Étape ${st.stepNumber}
+                            <span style="display:inline-block; font-size:0.76rem; font-weight:700; color:${isEmail ? '#60A5FA' : '#F8FAFC'}; padding:3px 8px; border-radius:5px; background:${isEmail ? 'rgba(96,165,250,0.1)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${isEmail ? 'rgba(96,165,250,0.3)' : 'rgba(255,255,255,0.08)'}; text-align:center; width:100%;" title="${isEmail ? 'Courriel (Gmail Quasar)' : 'SMS'}">
+                                ${isEmail ? '✉️' : '💬'} ${st.stepNumber}
                             </span>
                         </div>
 
@@ -1054,15 +1113,23 @@ function renderModalSteps(seq) {
                                     }).join('')}
                                     ${hasCustomDelay ? `<option value="${st.delayHours}" selected>${st.delayHours}h (Personnalisé)</option>` : ''}
                                 </select>
+                                <span style="font-size:0.75rem; color:#94A3B8; font-weight:600; margin-left:6px;">Canal :</span>
+                                <select id="seq-step-channel-${i}" onchange="window.changeSequenceStepChannel(${i}, this.value)" style="background:#090B0F; border:1px solid ${isEmail ? 'rgba(96,165,250,0.35)' : 'rgba(255,255,255,0.08)'}; border-radius:6px; padding:4px 10px; font-size:0.78rem; color:${isEmail ? '#60A5FA' : '#CBD5E1'}; outline:none; cursor:pointer;" title="SMS ou courriel">
+                                    <option value="sms" ${isEmail ? '' : 'selected'}>💬 SMS</option>
+                                    <option value="email" ${isEmail ? 'selected' : ''}>✉️ Courriel</option>
+                                </select>
                             </div>
 
                             <div style="display:flex; align-items:center; gap:6px;">
-                                <span style="font-size:0.72rem; color:#64748B;">Admin : +1 506 233-7006</span>
-                                <button type="button" id="btn-test-step-${i}" class="lead-action-btn" onclick="window.testSingleStepSMS(${i})" style="font-size:0.74rem; padding:4px 10px;" title="Tester ce SMS sur votre mobile">
-                                    ${SEQ_SVGS.send} Tester (${isEn ? 'EN' : 'FR'})
+                                ${isEmail ? '' : `<span style="font-size:0.72rem; color:#64748B;">Admin : +1 506 233-7006</span>`}
+                                <button type="button" id="btn-test-step-${i}" class="lead-action-btn" onclick="${isEmail ? `window.openEmailStepTester(${i})` : `window.testSingleStepSMS(${i})`}" style="font-size:0.74rem; padding:4px 10px;" title="${isEmail ? 'Voir l\'aperçu et vous envoyer ce courriel' : 'Tester ce SMS sur votre mobile'}">
+                                    ${SEQ_SVGS.send} ${isEmail ? 'Aperçu / Tester' : 'Tester'} (${isEn ? 'EN' : 'FR'})
                                 </button>
                             </div>
                         </div>
+
+                        ${isEmail ? `
+                        <input type="text" id="seq-step-subject-${i}" value="${escapeHtml(subjectText)}" maxlength="140" placeholder="${isEn ? 'Subject (empty = reply in the same thread: “Re: …”)' : 'Objet (vide = réponse dans le même fil : « Re: … »)'}" style="width:100%; margin-bottom:8px; background:#090B0F; border:1px solid rgba(96,165,250,0.25); border-radius:6px; padding:7px 11px; font-size:0.84rem; color:#E2E8F0; outline:none;">` : ''}
 
                         <!-- Variables Quick Insert Bar -->
                         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
@@ -1078,14 +1145,23 @@ function renderModalSteps(seq) {
                         </div>
 
                         <!-- Editable Textarea -->
-                        <textarea id="seq-step-template-${i}" rows="4" class="seq-textarea" oninput="window.updateStepLiveStats(${i})" placeholder="${isEn ? 'Enter your English SMS copy...' : 'Tapez votre SMS en français...'}">${escapeHtml(templateText)}</textarea>
+                        <textarea id="seq-step-template-${i}" rows="${isEmail ? 7 : 4}" class="seq-textarea" oninput="window.updateStepLiveStats(${i})" placeholder="${isEmail ? (isEn ? 'Write your English email (signature, address and unsubscribe link are added automatically)...' : 'Rédigez votre courriel en français (signature, adresse et désabonnement ajoutés automatiquement)...') : (isEn ? 'Enter your English SMS copy...' : 'Tapez votre SMS en français...')}">${escapeHtml(templateText)}</textarea>
 
                         <!-- Live Counter & Compliance -->
+                        ${isEmail ? `
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:0.74rem; color:#64748B; flex-wrap:wrap; gap:6px;">
-                            <div style="display:flex; align-items:center; gap:8px;">
+                            <span id="seq-step-chars-${i}" style="color:#CBD5E1;">${wordCount} mots</span>
+                            <span style="color:#10B981; display:flex; align-items:center; gap:4px; font-weight:500;">${SEQ_SVGS.check} Signature, adresse postale et désabonnement ajoutés à l'envoi</span>
+                        </div>` : `
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; font-size:0.74rem; color:#64748B; flex-wrap:wrap; gap:6px;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                                 <span id="seq-step-chars-${i}" style="color:#CBD5E1;">${charCount} car.</span>
-                                <span id="seq-step-segments-${i}" style="color:${segments > 1 ? '#F59E0B' : '#10B981'}; font-weight:600;">
-                                    ${segments} SMS (${segments * 160} max)
+                                <span id="seq-step-segments-${i}" style="color:${segments > 1 ? '#F59E0B' : '#10B981'}; font-weight:600; padding:1px 6px; border-radius:4px; background:${segments > 1 ? 'rgba(245,158,11,0.12)' : 'rgba(16,185,129,0.12)'}; border:1px solid ${segments > 1 ? 'rgba(245,158,11,0.28)' : 'rgba(16,185,129,0.28)'};">
+                                    ${segments} seg. (${smsInfo.max} max) · ${smsInfo.encoding}
+                                </span>
+                                <span id="seq-step-unicode-wrap-${i}" style="display:${isUnicode ? 'inline-flex' : 'none'}; align-items:center; gap:5px; color:#F87171;">
+                                    <span>⚠️ Unicode (${escapeHtml(smsInfo.badChars.join(' '))})</span>
+                                    <button type="button" onclick="window.cleanStepGsm7(${i})" style="background:rgba(248,113,113,0.12); border:1px solid rgba(248,113,113,0.35); color:#FCA5A5; border-radius:4px; padding:1px 6px; font-size:0.7rem; cursor:pointer; font-weight:600;">Nettoyer GSM-7</button>
                                 </span>
                             </div>
 
@@ -1093,6 +1169,31 @@ function renderModalSteps(seq) {
                                 ${hasStop ? `${SEQ_SVGS.check} Mention STOP conforme` : `${SEQ_SVGS.alertCircle} Mention STOP conseillée`}
                             </div>
                         </div>
+
+                        <!-- Anti-spam Variants Box (SMS only) -->
+                        <div style="margin-top:10px; padding-top:10px; border-top:1px dashed rgba(255,255,255,0.08);">
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+                                <span style="font-size:0.72rem; font-weight:700; color:#94A3B8; text-transform:uppercase; letter-spacing:0.04em;">
+                                    Variantes anti-filtrage (${variantsArr.length + 1} actives · spintax <code>{Hey|Hi}</code> supporté)
+                                </span>
+                                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                                    <button type="button" class="seq-var-btn" onclick="window.addStepVariant(${i})" style="color:#CBD5E1;">+ Ajouter une variante</button>
+                                    <button type="button" id="btn-gen-var-${i}" class="seq-var-btn" onclick="window.generateAiStepVariants(${i})" style="color:var(--gold); border-color:rgba(223,165,58,0.35); display:inline-flex; align-items:center; gap:4px;">${SEQ_SVGS.sparkles} Générer 3 variantes IA</button>
+                                </div>
+                            </div>
+                            <div id="seq-step-variants-${i}" style="display:flex; flex-direction:column; gap:6px;">
+                                ${variantsArr.map((vTxt, vi) => {
+                                    const viInfo = analyzeSmsGsm7(vTxt);
+                                    return `<div style="display:flex; flex-direction:column; gap:4px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:7px 9px;">
+                                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                                            <span style="font-size:0.7rem; font-weight:700; color:#64748B;">Variante #${vi + 2} · <span style="color:${viInfo.segments > 1 || viInfo.encoding === 'Unicode' ? '#F59E0B' : '#10B981'};">${viInfo.chars} car. (${viInfo.segments} seg. ${viInfo.encoding})</span></span>
+                                            <button type="button" onclick="window.removeStepVariant(${i}, ${vi})" style="background:none; border:none; color:#F87171; cursor:pointer; font-size:0.72rem; padding:0 4px;" title="Supprimer cette variante">✕</button>
+                                        </div>
+                                        <textarea rows="2" class="seq-textarea seq-variant-input-${i}" data-vidx="${vi}" style="font-size:0.82rem; padding:6px 8px;" placeholder="Variante alternative (<= 155 car. GSM-7)...">${escapeHtml(vTxt)}</textarea>
+                                    </div>`;
+                                }).join('')}
+                            </div>
+                        </div>`}
                     </div>
                 </div>
                 `;
@@ -1141,6 +1242,7 @@ async function renderHunterAutoPilotModalTab() {
         const isAct = cfg.isActive === true;
         const freq = cfg.frequencyHours || 6;
         const batch = cfg.leadsPerBatch || 10;
+        const dailyTarget = cfg.dailyLeadTarget ?? 300;
         const filter = cfg.websiteFilter || 'NO_WEBSITE';
         const apiKey = cfg.apiKey || localStorage.getItem('erp_google_places_key') || '';
         const total = cfg.totalLeadsHunted || 0;
@@ -1148,13 +1250,13 @@ async function renderHunterAutoPilotModalTab() {
         const lastSummary = cfg.lastRunSummary;
 
         const targetCountry = cfg.targetCountry || 'CA';
-        const targetRegion = cfg.targetRegion || 'ALL';
+        const targetRegions = configRegions(cfg);
         const targetIndustry = cfg.targetIndustry || 'ALL';
         const customIndustry = cfg.customIndustry || '';
 
         body.innerHTML = `
-            <div class="prospection-grid-layout">
-                
+            <div class="prospection-grid-layout" style="grid-template-columns:minmax(0, 1fr);">
+
                 <!-- LEFT COLUMN: Engine Settings & Cockpit Below -->
                 <div style="display:flex; flex-direction:column; gap:16px;">
                     
@@ -1166,6 +1268,8 @@ async function renderHunterAutoPilotModalTab() {
                             <div class="form-group" style="margin:0;">
                                 <label style="display:block; font-size:0.72rem; text-transform:uppercase; font-weight:600; color:#94A3B8; margin-bottom:4px;">Fréquence des cycles :</label>
                                 <select id="modal-autopilot-freq" style="width:100%; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 10px; font-size:0.82rem; color:#CBD5E1; outline:none;">
+                                    <option value="0.25" ${freq === 0.25 ? 'selected' : ''}>En continu (toutes les 15 min)</option>
+                                    <option value="1" ${freq === 1 ? 'selected' : ''}>Toutes les heures</option>
                                     <option value="2" ${freq === 2 ? 'selected' : ''}>Toutes les 2 heures</option>
                                     <option value="4" ${freq === 4 ? 'selected' : ''}>Toutes les 4 heures</option>
                                     <option value="6" ${freq === 6 ? 'selected' : ''}>Toutes les 6 heures (Recommandé)</option>
@@ -1181,6 +1285,14 @@ async function renderHunterAutoPilotModalTab() {
                                     <option value="10" ${batch === 10 ? 'selected' : ''}>10 leads qualifiés (Recommandé)</option>
                                     <option value="15" ${batch === 15 ? 'selected' : ''}>15 leads qualifiés</option>
                                     <option value="25" ${batch === 25 ? 'selected' : ''}>25 leads qualifiés</option>
+                                    <option value="50" ${batch === 50 ? 'selected' : ''}>50 leads qualifiés</option>
+                                </select>
+                            </div>
+
+                            <div class="form-group" style="margin:0;">
+                                <label style="display:block; font-size:0.72rem; text-transform:uppercase; font-weight:600; color:#94A3B8; margin-bottom:4px;">Plafond par jour :</label>
+                                <select id="modal-autopilot-daily" style="width:100%; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 10px; font-size:0.82rem; color:#CBD5E1; outline:none;">
+                                    ${[100, 150, 200, 300, 400, 600, 0].map(v => `<option value="${v}" ${dailyTarget === v ? 'selected' : ''}>${v ? `${v} leads / jour` : 'Aucun plafond'}</option>`).join('')}
                                 </select>
                             </div>
 
@@ -1216,11 +1328,8 @@ async function renderHunterAutoPilotModalTab() {
                                     </select>
                                 </div>
 
-                                <div class="form-group" style="margin:0;">
-                                    <label style="display:block; font-size:0.72rem; text-transform:uppercase; font-weight:600; color:#94A3B8; margin-bottom:4px;">Province ou État :</label>
-                                    <select id="modal-autopilot-region" style="width:100%; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 10px; font-size:0.82rem; color:#CBD5E1; outline:none;">
-                                        ${buildRegionOptionsHtml(targetCountry, targetRegion)}
-                                    </select>
+                                <div class="form-group" style="margin:0; grid-column:1 / -1; order:5;">
+                                    ${buildRegionChecklistField('modal-autopilot-regions', targetCountry, targetRegions, 'font-size:0.72rem; text-transform:uppercase; font-weight:600; color:#94A3B8;')}
                                 </div>
 
                                 <div class="form-group" style="margin:0;">
@@ -1288,6 +1397,9 @@ async function renderHunterAutoPilotModalTab() {
                         </div>
                     </div>
 
+                    <!-- Cycle tracking: past, running and upcoming cycles (read only, hunter-cycles-view.js) -->
+                    <div id="hunter-cycles-card" style="background:#12151B; border:1px solid rgba(255,255,255,0.07); border-radius:12px; padding:16px 20px; box-shadow:0 4px 20px rgba(0,0,0,0.2);"></div>
+
                     <!-- Collapsible Manual Deep Search (Pages 2-5) -->
                     <div style="background:#12151B; border:1px solid rgba(255,255,255,0.07); border-radius:12px; padding:16px 20px; box-shadow:0 4px 20px rgba(0,0,0,0.2);">
                         <div style="display:flex; justify-content:space-between; align-items:center; cursor:pointer;" onclick="window.toggleHunterManualAccordion()">
@@ -1350,31 +1462,9 @@ async function renderHunterAutoPilotModalTab() {
                         </div>
                     </div>
                 </div>
-
-                <!-- RIGHT COLUMN: Target Markets & Professions Reference Card -->
-                <div style="display:flex; flex-direction:column; gap:16px;">
-                    <div style="background:#12151B; border:1px solid rgba(255,255,255,0.07); border-radius:12px; padding:18px 20px; box-shadow:0 4px 20px rgba(0,0,0,0.2);">
-                        <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
-                            ${SEQ_SVGS.globe}
-                            <span style="font-size:0.82rem; font-weight:700; color:#F8FAFC;">Métropoles en Rotation</span>
-                        </div>
-                        <div style="font-size:0.75rem; color:#64748B; line-height:1.5; margin-bottom:14px;">
-                            🇨🇦 <strong style="color:#CBD5E1;">Canada :</strong> Montréal, Toronto, Vancouver, Calgary, Ottawa, Québec, Moncton, Halifax.<br>
-                            🇺🇸 <strong style="color:#CBD5E1;">USA :</strong> Tampa, Miami, Orlando, Atlanta, Houston, Dallas, Chicago, Phoenix, New York.
-                        </div>
-
-                        <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px;">
-                            ${SEQ_SVGS.bot}
-                            <span style="font-size:0.82rem; font-weight:700; color:#F8FAFC;">Secteurs Prioritaires</span>
-                        </div>
-                        <div style="font-size:0.75rem; color:#64748B; line-height:1.5;">
-                            🔧 <strong style="color:#CBD5E1;">Bâtiment :</strong> Plombiers, Électriciens, HVAC, Couvreurs.<br>
-                            🩺 <strong style="color:#CBD5E1;">Services :</strong> Dentistes, Spas, Cliniques, Avocats.
-                        </div>
-                    </div>
-                </div>
             </div>
         `;
+        mountHunterCyclesView('hunter-cycles-card');
     } catch (e) {
         body.innerHTML = `<div class="text-danger" style="text-align:center; padding:2rem;">Erreur : ${e.message}</div>`;
     }
@@ -1401,9 +1491,11 @@ window.handleModalAutopilotToggle = (input) => {
 };
 
 window.handleModalAutopilotCountryChange = (country) => {
-    const regionSelect = document.getElementById('modal-autopilot-region');
-    if (regionSelect) {
-        regionSelect.innerHTML = buildRegionOptionsHtml(country, 'ALL');
+    const box = document.getElementById('modal-autopilot-regions');
+    if (box) {
+        // Keep the ticks that still belong to the new country
+        box.innerHTML = buildRegionChecklistHtml('modal-autopilot-regions', country, readTickedRegions('modal-autopilot-regions'));
+        window.updateRegionChecklistCount('modal-autopilot-regions');
     }
 };
 
@@ -1421,15 +1513,17 @@ window.saveModalHunterAutopilotConfig = async () => {
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
         const isActive = document.getElementById('modal-autopilot-toggle')?.checked;
-        const frequencyHours = parseInt(document.getElementById('modal-autopilot-freq')?.value, 10) || 6;
+        const frequencyHours = parseFloat(document.getElementById('modal-autopilot-freq')?.value) || 6;
         const leadsPerBatch = parseInt(document.getElementById('modal-autopilot-batch')?.value, 10) || 10;
+        const dailyLeadTarget = parseInt(document.getElementById('modal-autopilot-daily')?.value, 10) || 0;
         const websiteFilter = document.getElementById('modal-autopilot-filter')?.value || 'NO_WEBSITE';
         const autoAuditAndSequence = document.getElementById('modal-autopilot-pipeline')?.checked;
         const adminAlertsEnabled = document.getElementById('modal-autopilot-alerts')?.checked;
         const apiKey = document.getElementById('modal-autopilot-api-key')?.value.trim() || localStorage.getItem('erp_google_places_key') || '';
 
         const targetCountry = document.getElementById('modal-autopilot-country')?.value || 'CA';
-        const targetRegion = document.getElementById('modal-autopilot-region')?.value || 'ALL';
+        const targetRegions = readTickedRegions('modal-autopilot-regions');
+        const targetRegion = targetRegions.length === 1 ? targetRegions[0] : 'ALL';
         const targetIndustry = document.getElementById('modal-autopilot-industry')?.value || 'ALL';
         const customIndustry = document.getElementById('modal-autopilot-custom-industry')?.value.trim() || '';
 
@@ -1447,12 +1541,14 @@ window.saveModalHunterAutopilotConfig = async () => {
                 isActive: Boolean(isActive),
                 frequencyHours,
                 leadsPerBatch,
+                dailyLeadTarget,
                 websiteFilter,
                 autoAuditAndSequence: Boolean(autoAuditAndSequence),
                 adminAlertsEnabled: Boolean(adminAlertsEnabled),
                 apiKey,
                 targetCountry,
                 targetRegion,
+                targetRegions,
                 targetIndustry,
                 customIndustry
             })
@@ -1466,6 +1562,7 @@ window.saveModalHunterAutopilotConfig = async () => {
                     : "🟡 Recherche EN PAUSE : Les recherches automatiques sont suspendues.",
                 isActive ? "success" : "info"
             );
+            window.refreshHunterCycles?.(); // upcoming cycles follow the new settings
         } else {
             throw new Error(data.error || "Erreur de sauvegarde");
         }
@@ -1483,10 +1580,13 @@ window.runModalHunterAutopilotNow = async () => {
 
     try {
         window.showToast("⚡ Lancement du cycle Auto-Pilot en arrière-plan...", "info");
+        setTimeout(() => window.refreshHunterCycles?.(), 2000); // shows the cycle as running
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
 
         const targetCountry = document.getElementById('modal-autopilot-country')?.value || 'CA';
-        const targetRegion = document.getElementById('modal-autopilot-region')?.value || 'ALL';
+        const ticked = readTickedRegions('modal-autopilot-regions');
+        // One manual search: one of the ticked regions (picked at random), or the whole country
+        const targetRegion = ticked.length ? ticked[Math.floor(Math.random() * ticked.length)] : 'ALL';
         const targetIndustry = document.getElementById('modal-autopilot-industry')?.value || 'ALL';
         const customIndustry = document.getElementById('modal-autopilot-custom-industry')?.value.trim() || '';
 
@@ -1533,6 +1633,7 @@ window.runModalHunterAutopilotNow = async () => {
             runBtn.disabled = false;
             runBtn.innerHTML = `<span class="material-icons" style="font-size:16px;">bolt</span> Lancer un cycle immédiat`;
         }
+        window.refreshHunterCycles?.();
     }
 };
 
@@ -1608,12 +1709,16 @@ async function renderSequencesInstancesTab() {
 
                             const nextStep = inst.steps ? inst.steps[inst.currentStep - 1] : null;
                             const nextDueStr = nextStep ? new Date(nextStep.scheduledFor).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+                            const CA_NPAS = new Set(['204','226','236','249','250','289','306','343','365','367','368','403','416','418','428','431','437','438','450','506','514','519','548','579','581','584','587','604','613','639','647','672','683','705','709','742','753','778','780','782','807','819','825','867','873','879','902','905']);
+                            const pDigits = String(inst.phone || '').replace(/\D/g, '');
+                            const pNpa = pDigits.length === 11 && pDigits.startsWith('1') ? pDigits.slice(1, 4) : pDigits.slice(0, 3);
+                            const isTelnyx = inst.smsProvider === 'telnyx' || inst.targetCountry === 'US' || (inst.smsProvider !== 'twilio' && pNpa.length === 3 && !CA_NPAS.has(pNpa));
 
                             return `
                             <tr style="border-bottom:1px solid rgba(255,255,255,0.04);">
                                 <td style="padding:10px 12px;">
                                     <div style="font-weight:700; color:var(--text-main);">${escapeHtml(inst.leadName || inst.companyName || 'Lead')}</div>
-                                    <div class="text-xs text-muted">${escapeHtml(inst.phone)}</div>
+                                    <div class="text-xs text-muted" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${escapeHtml(inst.phone)}</span><span style="font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;${isTelnyx ? 'background:rgba(56,189,248,0.12);color:#38BDF8;border:1px solid rgba(56,189,248,0.3);' : 'background:rgba(239,68,68,0.12);color:#F87171;border:1px solid rgba(239,68,68,0.3);'}">${isTelnyx ? '🇺🇸 Telnyx' : '🇨🇦 Twilio'}</span></div>
                                 </td>
                                 <td style="padding:10px 12px;">
                                     <div style="color:var(--gold); font-weight:600;">${escapeHtml(inst.sequenceName)}</div>
@@ -1736,6 +1841,112 @@ async function renderSequencesSettingsTab() {
                                 <button class="lead-action-btn" onclick="window.testAdminAlertEmail()" style="font-size:0.78rem; padding:7px 12px; white-space:nowrap; display:inline-flex; align-items:center; gap:5px;">
                                     ${SEQ_SVGS.send} Tester Courriel
                                 </button>
+                            </div>
+                        </div>
+
+                        <!-- Section C: Pool Multi-Numéros 10DLC (Telnyx USA & Twilio CA) + Quotas Opérateurs -->
+                        <div style="background:rgba(56,189,248,0.04); border:1px solid rgba(56,189,248,0.18); padding:14px 16px; border-radius:12px; margin-top:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+                                <label style="font-size:0.76rem; text-transform:uppercase; font-weight:700; color:#38BDF8; display:flex; align-items:center; gap:6px;">
+                                    🇺🇸 Pool de Numéros 10DLC &amp; Quotas Journaliers (Auto-Ramp + Sticky Sender)
+                                </label>
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <button type="button" class="lead-action-btn" onclick="window.loadSmsPoolStats()" style="font-size:0.72rem; padding:4px 9px; border-color:rgba(255,255,255,0.15); color:#CBD5E1;">↻ Actualiser quotas</button>
+                                    <button type="button" class="lead-action-btn" onclick="window.testTelnyxUsSms()" style="font-size:0.72rem; padding:4px 9px; border-color:rgba(56,189,248,0.35); color:#38BDF8; display:inline-flex; align-items:center; gap:4px;">
+                                        ${SEQ_SVGS.send} Tester Telnyx USA
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Live Carrier & Global Gauges -->
+                            <div id="sms-pool-gauges" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:8px; margin-bottom:12px;">
+                                <div style="background:#090B0F; border:1px solid rgba(255,255,255,0.07); border-radius:8px; padding:8px 10px; font-size:0.74rem; color:#94A3B8;">Chargement des quotas…</div>
+                            </div>
+
+                            <!-- Global Daily Caps -->
+                            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:12px;">
+                                <label style="font-size:0.72rem; color:#94A3B8;">Plafond global USA / jour
+                                    <input type="number" min="50" max="10000" id="cfg-us-global-cap" value="${Number(sequenceSettings.usGlobalDailyCap || 1000)}" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:6px 9px; font-size:0.84rem; color:#F8FAFC;">
+                                </label>
+                                <label style="font-size:0.72rem; color:#94A3B8;">Garde-fou T-Mobile / jour (max 2000)
+                                    <input type="number" min="50" max="5000" id="cfg-tmobile-cap" value="${Number(sequenceSettings.tmobileDailyCap || 1500)}" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:6px 9px; font-size:0.84rem; color:#F8FAFC;">
+                                </label>
+                                <label style="font-size:0.72rem; color:#94A3B8;">Plafond global Canada / jour
+                                    <input type="number" min="50" max="5000" id="cfg-ca-global-cap" value="${Number(sequenceSettings.caGlobalDailyCap || 500)}" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:6px 9px; font-size:0.84rem; color:#F8FAFC;">
+                                </label>
+                            </div>
+
+                            <!-- Hidden legacy fallback input for test button compatibility -->
+                            <input type="hidden" id="cfg-us-telnyx-phone" value="${escapeHtml(sequenceSettings.usTelnyxPhone || '+18327436292')}">
+
+                            <!-- US Telnyx Pool List -->
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin:6px 0;">
+                                <span style="font-size:0.72rem; font-weight:700; color:#38BDF8; text-transform:uppercase;">Numéros Telnyx USA (campagne 10DLC)</span>
+                                <button type="button" class="seq-var-btn" onclick="window.addPoolPhoneRow('us')" style="color:#38BDF8; border-color:rgba(56,189,248,0.35);">+ Ajouter un numéro USA</button>
+                            </div>
+                            <div id="sms-pool-us-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:10px;"></div>
+
+                            <!-- CA Twilio Pool List -->
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin:8px 0 6px;">
+                                <span style="font-size:0.72rem; font-weight:700; color:var(--gold); text-transform:uppercase;">🇨🇦 Numéros Twilio Canada</span>
+                                <button type="button" class="seq-var-btn" onclick="window.addPoolPhoneRow('ca')" style="color:var(--gold); border-color:rgba(223,165,58,0.35);">+ Ajouter un numéro Canada</button>
+                            </div>
+                            <div id="sms-pool-ca-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+
+                            <div style="font-size:0.71rem; color:#64748B; margin-top:8px; line-height:1.45;">
+                                <strong>Auto-Ramp :</strong> tout nouveau numéro démarre à 40/j (S1) → 100/j (S2) → 175/j (S3) → plafond cible (S4+). <strong>Sticky Sender :</strong> chaque prospect reçoit toujours ses relances et réponses IA depuis le même numéro local (priorité à l'État du prospect).
+                            </div>
+                        </div>
+
+                        <!-- Section D: Courriels de prospection (étapes « Courriel » des séquences) -->
+                        <div style="background:rgba(96,165,250,0.04); border:1px solid rgba(96,165,250,0.18); padding:12px 14px; border-radius:10px; margin-top:12px;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; flex-wrap:wrap;">
+                                <label style="font-size:0.74rem; text-transform:uppercase; font-weight:700; color:#60A5FA;">✉️ Courriels de prospection (étapes Courriel) :</label>
+                                <span id="cfg-email-gmail-status" style="font-size:0.7rem; color:#94A3B8;">Envoyés depuis le Gmail de la boîte omnicanale</span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 11px; margin-bottom:10px; border-radius:8px; background:${sequenceSettings.emailLiveEnabled === true ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.08)'}; border:1px solid ${sequenceSettings.emailLiveEnabled === true ? 'rgba(16,185,129,0.3)' : 'rgba(245,158,11,0.3)'};">
+                                <div style="font-size:0.78rem; color:#E2E8F0; line-height:1.4;">
+                                    <strong>Courriels réels</strong> · <span id="cfg-email-live-label">${sequenceSettings.emailLiveEnabled === true ? 'ACTIVÉS : les étapes courriel partent aux prospects.' : 'EN PAUSE : les étapes courriel attendent (rien n\'est envoyé ni perdu). Les SMS ne changent pas.'}</span>
+                                </div>
+                                <label class="ai-toggle-switch" style="position:relative; display:inline-block; width:44px; height:22px; margin:0; flex-shrink:0;" title="Activer / mettre en pause les courriels de prospection">
+                                    <input type="checkbox" id="cfg-email-live" ${sequenceSettings.emailLiveEnabled === true ? 'checked' : ''} onchange="document.getElementById('cfg-email-live-label').textContent = this.checked ? 'ACTIVÉS après enregistrement : les étapes courriel partiront aux prospects.' : 'EN PAUSE après enregistrement : les étapes courriel attendront.'">
+                                    <span class="ai-slider"></span>
+                                </label>
+                            </div>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                                <label style="font-size:0.72rem; color:#94A3B8;">Nom de l'expéditeur
+                                    <input type="text" id="cfg-email-from-name" value="${escapeHtml(sequenceSettings.emailFromName || '')}" placeholder="Benjamin · Solutions Quasar" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                </label>
+                                <label style="font-size:0.72rem; color:#94A3B8;">Entreprise
+                                    <input type="text" id="cfg-email-company" value="${escapeHtml(sequenceSettings.emailCompany || '')}" placeholder="Solutions Quasar Inc." style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                </label>
+                                <label style="font-size:0.72rem; color:${sequenceSettings.emailPostalAddress ? '#94A3B8' : '#F59E0B'}; grid-column:1 / -1;">Adresse postale (obligatoire LCAP / CAN-SPAM : aucun vrai courriel ne part sans elle)
+                                    <input type="text" id="cfg-email-postal" value="${escapeHtml(sequenceSettings.emailPostalAddress || '')}" placeholder="123 rue Exemple, Moncton (N.-B.) E1C 0A0" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid ${sequenceSettings.emailPostalAddress ? 'rgba(255,255,255,0.08)' : 'rgba(245,158,11,0.5)'}; border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                </label>
+                                <div style="grid-column:1 / -1; display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+                                    <label style="font-size:0.72rem; color:#94A3B8;">Téléphone
+                                        <input type="tel" id="cfg-email-phone" value="${escapeHtml(sequenceSettings.emailPhone ?? '')}" placeholder="+1 (506) 233-7006" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                    </label>
+                                    <label style="font-size:0.72rem; color:#94A3B8;">Courriel de contact
+                                        <input type="email" id="cfg-email-contact" value="${escapeHtml(sequenceSettings.emailContactEmail ?? '')}" placeholder="vous@solutionsquasar.ca" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                    </label>
+                                    <label style="font-size:0.72rem; color:#94A3B8;">Site web
+                                        <input type="text" id="cfg-email-website" value="${escapeHtml(sequenceSettings.emailWebsite ?? '')}" placeholder="solutionsquasar.ca" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                    </label>
+                                </div>
+                                <label style="font-size:0.72rem; color:#94A3B8; grid-column:1 / -1;">Signature (lien https de l'image, vide = courriels en texte seulement)
+                                    <input type="url" id="cfg-email-signature" value="${escapeHtml(sequenceSettings.emailSignatureImageUrl ?? '')}" placeholder="https://solutionsquasar.ca/email-assets/signature-benjamin.jpg" oninput="const p=document.getElementById('cfg-email-signature-preview'); if(p){ p.src=this.value.trim(); p.style.display=this.value.trim()?'block':'none'; }" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                    <img id="cfg-email-signature-preview" src="${escapeHtml(sequenceSettings.emailSignatureImageUrl || '')}" alt="Aperçu de la signature" style="display:${sequenceSettings.emailSignatureImageUrl ? 'block' : 'none'}; width:350px; max-width:100%; height:auto; margin-top:6px; border-radius:6px;">
+                                </label>
+                                <label style="font-size:0.72rem; color:#94A3B8;">Maximum de courriels réels par jour
+                                    <input type="number" min="1" max="200" id="cfg-email-daily-cap" value="${Number(sequenceSettings.emailDailyCap || 40)}" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                </label>
+                                <label style="font-size:0.72rem; color:#94A3B8;">Adresse qui reçoit les tests
+                                    <input type="email" id="cfg-email-test-to" value="${escapeHtml(sequenceSettings.emailTestRecipient || '')}" placeholder="(vide = courriel admin ci-dessus)" style="width:100%; margin-top:3px; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:7px 11px; font-size:0.86rem; color:#CBD5E1; outline:none;">
+                                </label>
+                            </div>
+                            <div style="font-size:0.72rem; color:#64748B; margin-top:6px; line-height:1.45;">
+                                Chaque courriel finit par votre nom, l'entreprise, l'adresse postale et un lien de désabonnement. Au Canada, seuls les prospects dont l'adresse est publiée sur leur propre site reçoivent un courriel. Une réponse arrête la séquence.
                             </div>
                         </div>
                     </div>
@@ -1924,6 +2135,7 @@ async function renderSequencesSettingsTab() {
             </div>
         </div>
     `;
+    window.loadSmsPoolStats();
 }
 
 /**
@@ -2094,13 +2306,48 @@ window.saveAdminSettings = async () => {
     const notifyOnBooking = document.getElementById('cfg-notify-booking')?.checked;
     const notifyOnHunterBatch = document.getElementById('cfg-notify-hunter')?.checked;
     const notifyOnVapiCall = document.getElementById('cfg-notify-vapi')?.checked;
+    const usTelnyxPhone = document.getElementById('cfg-us-telnyx-phone')?.value.trim();
+
+    const usGlobalCap = document.getElementById('cfg-us-global-cap')?.value;
+    const tmobileCap = document.getElementById('cfg-tmobile-cap')?.value;
+    const caGlobalCap = document.getElementById('cfg-ca-global-cap')?.value;
+    const collectPool = (listId) => {
+        const rows = document.querySelectorAll(`#${listId} [data-pool-row]`);
+        if (!rows.length) return null;
+        return Array.from(rows).map(r => ({
+            number: r.querySelector('[data-f="number"]')?.value.trim() || '',
+            label: r.querySelector('[data-f="label"]')?.value.trim() || '',
+            state: r.querySelector('[data-f="state"]')?.value.trim().toUpperCase() || '',
+            dailyCap: parseInt(r.querySelector('[data-f="dailyCap"]')?.value, 10) || 200,
+            warmedUp: Boolean(r.querySelector('[data-f="warmedUp"]')?.checked),
+            active: Boolean(r.querySelector('[data-f="active"]')?.checked),
+            warmupStartDate: r.dataset.warmupStart || new Date().toISOString().slice(0, 10)
+        })).filter(p => p.number);
+    };
+    const usTelnyxPhones = collectPool('sms-pool-us-list');
+    const caTwilioPhones = collectPool('sms-pool-ca-list');
 
     const payload = {
         adminAlertPhone: phone || '+15062337006',
         adminAlertsEnabled: Boolean(enabled),
         adminAlertEmail: email || 'benjamin@solutionsquasar.ca',
-        adminEmailAlertsEnabled: Boolean(emailEnabled)
+        adminEmailAlertsEnabled: Boolean(emailEnabled),
+        usSmsProvider: 'telnyx',
+        ...(usTelnyxPhone ? { usTelnyxPhone } : {}),
+        ...(usTelnyxPhones ? { usTelnyxPhones } : {}),
+        ...(caTwilioPhones ? { caTwilioPhones } : {}),
+        ...(usGlobalCap ? { usGlobalDailyCap: parseInt(usGlobalCap, 10) } : {}),
+        ...(tmobileCap ? { tmobileDailyCap: parseInt(tmobileCap, 10) } : {}),
+        ...(caGlobalCap ? { caGlobalDailyCap: parseInt(caGlobalCap, 10) } : {})
     };
+    // Prospecting email settings (only when that section is on screen)
+    const emailFields = { emailFromName: 'cfg-email-from-name', emailCompany: 'cfg-email-company', emailPostalAddress: 'cfg-email-postal', emailDailyCap: 'cfg-email-daily-cap', emailTestRecipient: 'cfg-email-test-to', emailSignatureImageUrl: 'cfg-email-signature', emailPhone: 'cfg-email-phone', emailContactEmail: 'cfg-email-contact', emailWebsite: 'cfg-email-website' };
+    Object.entries(emailFields).forEach(([key, id]) => {
+        const el = document.getElementById(id);
+        if (el) payload[key] = el.value.trim();
+    });
+    const emailLiveEl = document.getElementById('cfg-email-live');
+    if (emailLiveEl) payload.emailLiveEnabled = Boolean(emailLiveEl.checked);
     if (notifyOnReply !== undefined) payload.notifyOnReply = Boolean(notifyOnReply);
     if (notifyOnBooking !== undefined) payload.notifyOnBooking = Boolean(notifyOnBooking);
     if (notifyOnHunterBatch !== undefined) payload.notifyOnHunterBatch = Boolean(notifyOnHunterBatch);
@@ -2161,6 +2408,53 @@ window.disconnectGoogleCalendar = async () => {
     } catch (e) {
         window.showToast?.(`Erreur : ${e.message}`, "error");
     }
+};
+
+window.testTelnyxUsSms = () => {
+    const defaultTarget = document.getElementById('cfg-admin-phone')?.value.trim() || sequenceSettings.adminAlertPhone || '+15062337006';
+    const senderNum = document.getElementById('cfg-us-telnyx-phone')?.value.trim() || sequenceSettings.usTelnyxPhone || '+18327436292';
+    document.getElementById('telnyx-test-modal')?.remove();
+    const ov = document.createElement('div');
+    ov.id = 'telnyx-test-modal';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.75);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+    ov.innerHTML = `<div style="width:min(440px,100%);background:#12151B;border:1px solid rgba(56,189,248,.3);border-radius:14px;padding:20px;color:#F8FAFC;box-shadow:0 20px 60px rgba(0,0,0,.6);">
+        <h4 style="margin:0 0 6px;display:flex;align-items:center;gap:8px;color:#38BDF8;">🇺🇸 Tester l'envoi Telnyx USA</h4>
+        <div style="font-size:.8rem;color:#94A3B8;margin-bottom:14px;">Expéditeur : <strong style="color:#F8FAFC;font-family:monospace;">${escapeHtml(senderNum)}</strong></div>
+        <label style="display:block;font-size:.74rem;text-transform:uppercase;color:#94A3B8;font-weight:700;margin-bottom:6px;">Numéro destinataire (USA ou mobile de test)</label>
+        <input id="tt-target" type="tel" value="${escapeHtml(defaultTarget)}" placeholder="+1..." style="width:100%;box-sizing:border-box;background:#090B0F;border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:9px 12px;color:#F8FAFC;font-family:monospace;font-size:.92rem;margin-bottom:14px;">
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" class="lead-action-btn" data-x>Annuler</button>
+            <button type="button" class="lead-action-btn primary" data-go style="background:rgba(56,189,248,.16);border-color:#38BDF8;color:#38BDF8;font-weight:700;">Envoyer via Telnyx</button>
+        </div>
+    </div>`;
+    document.body.appendChild(ov);
+    ov.querySelector('[data-x]').onclick = () => ov.remove();
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) ov.remove(); });
+    ov.querySelector('[data-go]').onclick = async (e) => {
+        const targetPhone = ov.querySelector('#tt-target').value.trim();
+        if (!targetPhone) return window.showToast?.('Entrez un numéro de téléphone.', 'error');
+        const b = e.currentTarget; b.disabled = true; b.textContent = 'Envoi…';
+        try {
+            const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+            if (senderNum) await handleSaveSettings({ usTelnyxPhone: senderNum, usSmsProvider: 'telnyx' });
+            const resp = await fetch(`${API_BASE}/api/sequences/test-step`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({
+                    targetPhone,
+                    forceProvider: 'telnyx',
+                    text: 'Hey {{name}}, Ben from Solutions Quasar testing Telnyx US SMS routing for {{company}}!'
+                })
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.success) throw new Error(data.error || `HTTP ${resp.status}`);
+            window.showToast?.(data.message, 'success');
+            ov.remove();
+        } catch (err) {
+            window.showToast?.(`Erreur Telnyx : ${err.message}`, 'error');
+            b.disabled = false; b.textContent = 'Envoyer via Telnyx';
+        }
+    };
 };
 
 /**
@@ -2237,38 +2531,162 @@ window.updateStepLiveStats = (idx) => {
     const el = document.getElementById(`seq-step-template-${idx}`);
     if (!el) return;
     const text = el.value;
-    const len = text.length;
     const charsEl = document.getElementById(`seq-step-chars-${idx}`);
     const segsEl = document.getElementById(`seq-step-segments-${idx}`);
+    const uniEl = document.getElementById(`seq-step-unicode-wrap-${idx}`);
     const compEl = document.getElementById(`seq-step-compliance-${idx}`);
     const snippetEl = document.querySelector(`#seq-step-card-${idx} .seq-collapsed-text`);
 
+    const isEmailStep = Boolean(document.getElementById(`seq-step-subject-${idx}`));
+    const info = analyzeSmsGsm7(text);
+
     if (charsEl) {
-        charsEl.textContent = `${len} caractère${len > 1 ? 's' : ''}`;
+        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+        charsEl.textContent = isEmailStep ? `${words} mots` : `${info.chars} car.`;
     }
 
-    let segments = 1;
-    if (len > 160) {
-        segments = Math.ceil(len / 153);
-    }
     if (segsEl) {
-        segsEl.textContent = `${segments} SMS (${segments * 160} max)`;
-        segsEl.style.color = segments > 1 ? '#F2C037' : '#21BA45';
-        segsEl.style.background = segments > 1 ? 'rgba(242,192,55,0.15)' : 'rgba(33,186,69,0.15)';
-        segsEl.style.borderColor = segments > 1 ? 'rgba(242,192,55,0.3)' : 'rgba(33,186,69,0.3)';
+        segsEl.textContent = `${info.segments} seg. (${info.max} max) · ${info.encoding}`;
+        const warn = info.segments > 1 || info.encoding === 'Unicode';
+        segsEl.style.color = warn ? '#F59E0B' : '#10B981';
+        segsEl.style.background = warn ? 'rgba(245,158,11,0.12)' : 'rgba(16,185,129,0.12)';
+        segsEl.style.borderColor = warn ? 'rgba(245,158,11,0.28)' : 'rgba(16,185,129,0.28)';
+    }
+
+    if (uniEl) {
+        if (info.encoding === 'Unicode') {
+            uniEl.style.display = 'inline-flex';
+            const sp = uniEl.querySelector('span');
+            if (sp) sp.textContent = `⚠️ Unicode (${info.badChars.join(' ')})`;
+        } else {
+            uniEl.style.display = 'none';
+        }
     }
 
     if (compEl) {
         const hasStop = /stop/i.test(text);
         compEl.innerHTML = hasStop
-            ? `<span class="material-icons" style="font-size:14px; color:#21BA45;">check_circle</span> Mention STOP incluse`
-            : `<span class="material-icons" style="font-size:14px; color:#F2C037;">info</span> Clause STOP conseillée`;
-        compEl.style.color = hasStop ? '#21BA45' : '#F2C037';
+            ? `${SEQ_SVGS.check} Mention STOP conforme`
+            : `${SEQ_SVGS.alertCircle} Mention STOP conseillée`;
+        compEl.style.color = hasStop ? '#10B981' : '#F59E0B';
     }
 
     if (snippetEl) {
         snippetEl.textContent = text ? `"${text.slice(0, 85)}${text.length > 85 ? '...' : ''}"` : '""';
         snippetEl.title = text;
+    }
+};
+
+window.cleanStepGsm7 = (idx) => {
+    const el = document.getElementById(`seq-step-template-${idx}`);
+    if (!el) return;
+    el.value = cleanTextForGsm7(el.value);
+    window.updateStepLiveStats(idx);
+    window.showToast?.('Texte nettoyé en GSM-7 (160 car./segment)', 'success');
+};
+
+window.addStepVariant = (idx, initialText = '') => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    if (!seq || !seq.steps?.[idx]) return;
+    window.syncCurrentStepInputsToMemory(seq);
+    const key = sequenceEditorLang === 'en' ? 'variants_en' : 'variants_fr';
+    if (!Array.isArray(seq.steps[idx][key])) seq.steps[idx][key] = [];
+    seq.steps[idx][key].push(initialText);
+    renderSequenceStepsEditor(seq);
+};
+
+window.removeStepVariant = (idx, vIdx) => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    if (!seq || !seq.steps?.[idx]) return;
+    window.syncCurrentStepInputsToMemory(seq);
+    const key = sequenceEditorLang === 'en' ? 'variants_en' : 'variants_fr';
+    if (Array.isArray(seq.steps[idx][key])) {
+        seq.steps[idx][key].splice(vIdx, 1);
+        renderSequenceStepsEditor(seq);
+    }
+};
+
+window.generateAiStepVariants = async (idx) => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    const baseEl = document.getElementById(`seq-step-template-${idx}`);
+    const btn = document.getElementById(`btn-gen-var-${idx}`);
+    if (!seq || !baseEl || !baseEl.value.trim()) {
+        window.showToast?.('Écrivez d\'abord le message principal de cette étape.', 'warning');
+        return;
+    }
+    window.syncCurrentStepInputsToMemory(seq);
+    if (btn) { btn.disabled = true; btn.textContent = 'Génération…'; }
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const r = await fetch(`${API_BASE}/api/sequences/generate-variants`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+            body: JSON.stringify({ baseTemplate: baseEl.value.trim(), lang: sequenceEditorLang, count: 3 })
+        });
+        const d = await r.json();
+        if (!d.success) throw new Error(d.error || 'Erreur génération');
+        const key = sequenceEditorLang === 'en' ? 'variants_en' : 'variants_fr';
+        const cur = Array.isArray(seq.steps[idx][key]) ? seq.steps[idx][key] : [];
+        seq.steps[idx][key] = [...cur, ...(d.variants || [])];
+        renderSequenceStepsEditor(seq);
+        window.showToast?.(`${(d.variants || []).length} variantes GSM-7 ajoutées ! Pensez à enregistrer.`, 'success');
+    } catch (e) {
+        window.showToast?.(e.message, 'error');
+        if (btn) { btn.disabled = false; btn.innerHTML = `${SEQ_SVGS.sparkles} Générer 3 variantes IA`; }
+    }
+};
+
+function renderPoolRowHtml(p, kind) {
+    const stageLbl = p.warmedUp || p.stage === 'warmed'
+        ? '<span style="color:#10B981;">Chauffé</span>'
+        : `<span style="color:#F59E0B;">Auto-Ramp J${p.dayNumber || 1} · max ${p.effectiveCap || 40}/j</span>`;
+    const used = Number(p.usedToday || 0);
+    const effCap = Number(p.effectiveCap || p.dailyCap || 200);
+    const pct = Math.min(100, Math.round((used / Math.max(1, effCap)) * 100));
+    return `<div data-pool-row data-warmup-start="${escapeHtml(p.warmupStartDate || new Date().toISOString().slice(0, 10))}" style="display:grid; grid-template-columns:22px 135px 1fr 56px 72px auto auto 24px; gap:6px; align-items:center; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:6px 8px;">
+        <input type="checkbox" data-f="active" ${p.active !== false ? 'checked' : ''} title="Actif">
+        <input type="tel" data-f="number" value="${escapeHtml(p.number || '')}" placeholder="+1..." style="background:#11151E; border:1px solid rgba(255,255,255,0.08); border-radius:5px; padding:4px 7px; font-size:0.78rem; color:#F8FAFC; font-family:monospace;">
+        <input type="text" data-f="label" value="${escapeHtml(p.label || '')}" placeholder="Ville / Libellé" style="background:#11151E; border:1px solid rgba(255,255,255,0.08); border-radius:5px; padding:4px 7px; font-size:0.76rem; color:#CBD5E1;">
+        <input type="text" data-f="state" value="${escapeHtml(p.state || '')}" placeholder="${kind === 'us' ? 'FL' : 'QC'}" maxlength="4" style="background:#11151E; border:1px solid rgba(255,255,255,0.08); border-radius:5px; padding:4px 6px; font-size:0.74rem; color:#38BDF8; text-align:center; text-transform:uppercase;">
+        <input type="number" data-f="dailyCap" value="${Number(p.dailyCap || 200)}" min="10" max="500" title="Plafond cible / jour" style="background:#11151E; border:1px solid rgba(255,255,255,0.08); border-radius:5px; padding:4px 6px; font-size:0.75rem; color:#F8FAFC; text-align:center;">
+        <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; color:#94A3B8; white-space:nowrap; cursor:pointer;" title="Cocher si ce numéro est déjà chauffé"><input type="checkbox" data-f="warmedUp" ${p.warmedUp ? 'checked' : ''}> ${stageLbl}</label>
+        <span style="font-size:0.71rem; color:${pct >= 90 ? '#F87171' : '#94A3B8'}; white-space:nowrap; font-family:monospace;">${used}/${effCap}</span>
+        <button type="button" onclick="this.closest('[data-pool-row]').remove()" style="background:none; border:none; color:#F87171; cursor:pointer; font-size:0.85rem; padding:0;" title="Retirer">✕</button>
+    </div>`;
+}
+
+window.addPoolPhoneRow = (kind) => {
+    const list = document.getElementById(kind === 'us' ? 'sms-pool-us-list' : 'sms-pool-ca-list');
+    if (!list) return;
+    const today = new Date().toISOString().slice(0, 10);
+    list.insertAdjacentHTML('beforeend', renderPoolRowHtml({ number: '+1', label: '', state: '', dailyCap: kind === 'us' ? 200 : 250, warmedUp: false, active: true, warmupStartDate: today, usedToday: 0, effectiveCap: 40, stage: 'week1', dayNumber: 1 }, kind));
+};
+
+window.loadSmsPoolStats = async () => {
+    const gBox = document.getElementById('sms-pool-gauges');
+    const usBox = document.getElementById('sms-pool-us-list');
+    const caBox = document.getElementById('sms-pool-ca-list');
+    if (!gBox || !usBox || !caBox) return;
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const r = await fetch(`${API_BASE}/api/sequences/pool-stats`, { headers: { Authorization: `Bearer ${token}` } });
+        const d = await r.json();
+        if (!d.success || !d.stats) throw new Error(d.error || 'Erreur quotas');
+        const s = d.stats;
+        const tmUsed = Number(s.byCarrier?.tmobile || 0);
+        const attUsed = Number(s.byCarrier?.att || 0);
+        const vzUsed = Number(s.byCarrier?.verizon || 0);
+        const gauge = (lbl, val, sub, col = '#38BDF8') => `<div style="background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:8px 10px;"><div style="font-size:0.68rem; text-transform:uppercase; color:#64748B; font-weight:700;">${lbl}</div><div style="font-size:1rem; font-weight:800; color:${col}; margin-top:2px;">${val}</div><div style="font-size:0.68rem; color:#94A3B8;">${sub}</div></div>`;
+        gBox.innerHTML = [
+            gauge('USA Aujourd\'hui', `${s.usTotalToday} / ${s.usGlobalDailyCap}`, `Capacité Auto-Ramp : ${s.usCapacityToday}/j`, s.usTotalToday >= s.usGlobalDailyCap ? '#F87171' : '#38BDF8'),
+            gauge('T-Mobile (PT)', `${tmUsed} / ${s.tmobileDailyCap}`, s.tmobileBlocked ? '⚠️ Bloqué (40016)' : 'Reset minuit PT · max 2000', s.tmobileBlocked || tmUsed >= s.tmobileDailyCap ? '#F87171' : '#10B981'),
+            gauge('AT&T / Verizon', `${attUsed} · ${vzUsed}`, `Autres : ${Number(s.byCarrier?.other || 0)} seg.`, '#CBD5E1'),
+            gauge('Canada (Twilio)', `${s.caTotalToday} / ${s.caGlobalDailyCap}`, `Capacité pool : ${s.caCapacityToday}/j`, 'var(--gold)')
+        ].join('');
+        usBox.innerHTML = (s.usPhones || []).map(p => renderPoolRowHtml(p, 'us')).join('');
+        caBox.innerHTML = (s.caPhones || []).map(p => renderPoolRowHtml(p, 'ca')).join('');
+    } catch (e) {
+        gBox.innerHTML = `<div style="color:#F87171; font-size:0.76rem;">Impossible de charger les quotas : ${escapeHtml(e.message)}</div>`;
     }
 };
 
@@ -2360,6 +2778,17 @@ window.syncCurrentStepInputsToMemory = (seq) => {
         if (templateEl) {
             if (isEn) st.template_en = templateEl.value.trim();
             else st.template = templateEl.value.trim();
+        }
+        const varEls = document.querySelectorAll(`.seq-variant-input-${i}`);
+        if (varEls.length || document.getElementById(`seq-step-variants-${i}`)) {
+            const vals = Array.from(varEls).map(v => v.value.trim()).filter(Boolean);
+            if (isEn) st.variants_en = vals;
+            else st.variants_fr = vals;
+        }
+        const subjectEl = document.getElementById(`seq-step-subject-${i}`);
+        if (subjectEl) {
+            if (isEn) st.subject_en = subjectEl.value.trim();
+            else st.subject = subjectEl.value.trim();
         }
         if (delayEl) {
             const val = parseFloat(delayEl.value);
@@ -2493,6 +2922,18 @@ window.updateSequenceCountry = (country) => {
     window.showToast(`Pays cible défini sur "${countryNames[country] || country}". Enregistrez pour sauvegarder.`, "info");
 };
 
+window.updateSequenceAiScript = (value) => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    if (!seq) return;
+    seq.aiScript = String(value || '');
+    const badge = document.getElementById('seq-ai-script-badge');
+    if (badge) {
+        const on = seq.aiScript.trim().length > 0;
+        badge.textContent = on ? '· actif' : '· vide (prompt global utilisé)';
+        badge.style.color = on ? '#34D399' : '#64748B';
+    }
+};
+
 window.duplicateCurrentSequence = async () => {
     const currentSeq = cachedSequences.find(s => s.id === selectedSequenceId);
     if (!currentSeq) return;
@@ -2510,7 +2951,8 @@ window.duplicateCurrentSequence = async () => {
         stepNumber: i + 1,
         delayHours: st.delayHours,
         template: st.template || '',
-        template_en: st.template_en || ''
+        template_en: st.template_en || '',
+        ...(st.channel === 'email' ? { channel: 'email', subject: st.subject || '', subject_en: st.subject_en || '' } : {})
     }));
 
     const newSeq = {
@@ -2521,6 +2963,7 @@ window.duplicateCurrentSequence = async () => {
         description: descVal ? `${descVal} (Copie)` : 'Séquence dupliquée',
         active: true,
         isCustom: true,
+        aiScript: currentSeq.aiScript || '',
         steps: clonedSteps
     };
 
@@ -2562,7 +3005,8 @@ window.duplicateSequenceFromList = async (seqId, event) => {
         stepNumber: i + 1,
         delayHours: st.delayHours,
         template: st.template || '',
-        template_en: st.template_en || ''
+        template_en: st.template_en || '',
+        ...(st.channel === 'email' ? { channel: 'email', subject: st.subject || '', subject_en: st.subject_en || '' } : {})
     }));
 
     const newSeq = {
@@ -2573,6 +3017,7 @@ window.duplicateSequenceFromList = async (seqId, event) => {
         description: sourceSeq.description ? `${sourceSeq.description} (Copie)` : 'Séquence dupliquée',
         active: true,
         isCustom: true,
+        aiScript: sourceSeq.aiScript || '',
         steps: clonedSteps
     };
 
@@ -2598,6 +3043,67 @@ window.duplicateSequenceFromList = async (seqId, event) => {
         }
     } catch (e) {
         window.showToast(`Erreur : ${e.message}`, "error");
+    }
+};
+
+// Applies the saved sequence to the leads already running it: only steps not sent yet change, nothing is sent
+async function resyncSequenceApi(seqId, apply) {
+    const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+    const resp = await fetch(`${API_BASE}/api/sequences/${encodeURIComponent(seqId)}/resync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ apply })
+    });
+    const data = await resp.json();
+    if (!data.success) throw new Error(data.error || 'Erreur de synchronisation');
+    return data;
+}
+
+window.resyncCurrentSequenceLeads = async () => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    if (!seq) return;
+    const btn = document.getElementById('btn-resync-current-seq');
+    const setBusy = (busy, label) => {
+        if (!btn) return;
+        btn.disabled = busy;
+        btn.innerHTML = busy
+            ? `<span class="material-icons rotating" style="font-size:15px;">refresh</span> ${label}`
+            : `<span class="material-icons" style="font-size:15px;">sync</span> Appliquer aux leads`;
+    };
+    try {
+        // The resync reads the saved sequence: save what is on screen first
+        setBusy(true, 'Enregistrement...');
+        await window.saveCurrentSequence();
+        setBusy(true, 'Analyse...');
+        const preview = await resyncSequenceApi(seq.id, false);
+        setBusy(false);
+
+        const country = { US: '🇺🇸 USA', CA: '🇨🇦 Canada', ALL: 'CA & US' }[preview.targetCountry] || preview.targetCountry;
+        if (!preview.toUpdate) {
+            return window.erpAlert(`Les <strong>${preview.active}</strong> lead(s) actifs de « ${escapeHtml(preview.sequenceName)} » ont déjà ce contenu. Rien à mettre à jour.`, 'Séquence déjà à jour');
+        }
+        const steps = Object.entries(preview.byCurrentStep || {}).sort((a, b) => a[0] - b[0]).map(([k, v]) => `étape ${k} : ${v}`).join(' · ');
+        const ok = await window.erpConfirm(`
+            <p>Appliquer le contenu enregistré de <strong>« ${escapeHtml(preview.sequenceName)} »</strong> (${country}) à <strong>${preview.toUpdate}</strong> lead(s) sur ${preview.active} actifs.</p>
+            <p style="font-size:0.85rem; color:#94A3B8;">Où en sont-ils : ${steps}</p>
+            <ul style="font-size:0.85rem; margin:8px 0 0 18px;">
+                <li>Seules les étapes pas encore envoyées changent (textes FR et EN, sujets, canal, délai, variantes).</li>
+                <li>Conservé : ${preview.executedStepsKept} étape(s) déjà envoyées ou sautées, l'étape en cours de chaque lead.</li>
+                <li>Échéances déplacées : ${preview.dueMoved}${preview.dueMoved ? ' (délai modifié, jamais avant maintenant)' : ' (délais inchangés)'}.</li>
+                ${preview.completed ? `<li>${preview.completed} lead(s) n'ont plus d'étape à venir : séquence terminée.</li>` : ''}
+                ${preview.skipped ? `<li>${preview.skipped} lead(s) ignoré(s) : un envoi est en cours.</li>` : ''}
+                <li>Aucun SMS ni courriel n'est envoyé par cette action. Le script de l'agent IA s'applique déjà à tous.</li>
+            </ul>`, 'Appliquer aux leads de la séquence');
+        if (!ok) return;
+
+        setBusy(true, 'Mise à jour...');
+        const res = await resyncSequenceApi(seq.id, true);
+        const errs = res.errors?.length ? ` · ${res.errors.length} erreur(s)` : '';
+        window.showToast(`✓ ${res.updated} lead(s) mis à jour avec « ${res.sequenceName} »${errs}.`, res.errors?.length ? 'warning' : 'success');
+    } catch (e) {
+        window.showToast(`Erreur : ${e.message}`, 'error');
+    } finally {
+        setBusy(false);
     }
 };
 
@@ -2803,7 +3309,8 @@ window.handleCreateSequenceSubmit = async (event) => {
                 stepNumber: i + 1,
                 delayHours: st.delayHours,
                 template: st.template || '',
-                template_en: st.template_en || ''
+                template_en: st.template_en || '',
+                ...(st.channel === 'email' ? { channel: 'email', subject: st.subject || '', subject_en: st.subject_en || '' } : {})
             }));
         } else {
             steps = [{
@@ -2877,8 +3384,14 @@ window.saveCurrentSequence = async () => {
         const delayEl = document.getElementById(`seq-step-delay-${i}`);
         const templateVal = templateEl ? templateEl.value : undefined;
         const delayVal = delayEl ? parseFloat(delayEl.value) : undefined;
+        const subjectEl = document.getElementById(`seq-step-subject-${i}`);
+        const subjectPatch = st.channel === 'email' && subjectEl
+            ? (isEn ? { subject_en: subjectEl.value.trim() } : { subject: subjectEl.value.trim() })
+            : {};
         return {
             ...st,
+            ...subjectPatch,
+            channel: st.channel === 'email' ? 'email' : 'sms',
             stepNumber: i + 1,
             template: !isEn && templateVal !== undefined ? templateVal.trim() : (st.template || ''),
             template_en: isEn && templateVal !== undefined ? templateVal.trim() : (st.template_en || ''),
@@ -2910,6 +3423,7 @@ window.saveCurrentSequence = async () => {
                 description: descVal,
                 targetCategory: categoryVal,
                 targetCountry: targetCountryVal,
+                aiScript: (document.getElementById('seq-modal-ai-script')?.value ?? seq.aiScript ?? '').trim(),
                 steps: newSteps
             })
         });
@@ -2979,6 +3493,168 @@ window.testSingleStepSMS = async (idx) => {
     }
 };
 
+// --- EMAIL STEPS: channel switch, preview and test send ---
+
+const DEFAULT_EMAIL_STEP = {
+    subject: '{{company}} · une question',
+    subject_en: 'Quick question for {{company}}',
+    template: "Bonjour {{name}},\n\nJe suis Benjamin, de Solutions Quasar. J'ai regardé la présence en ligne de {{company}} à {{city}}.\n\nJ'ai préparé une idée simple pour que plus de visiteurs vous appellent ou vous demandent une soumission.\n\nVoulez-vous que je vous l'envoie ? Un simple « oui » suffit.",
+    template_en: "Hi {{name}},\n\nI'm Benjamin from Solutions Quasar. I took a look at how {{company}} shows up online in {{city}}.\n\nI put together a simple idea to get more visitors to call you or ask for a quote.\n\nWant me to send it over? A quick \"yes\" is all I need."
+};
+
+window.changeSequenceStepChannel = (idx, channel) => {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    if (!seq || !seq.steps?.[idx]) return;
+    window.syncCurrentStepInputsToMemory(seq);
+    const st = seq.steps[idx];
+    st.channel = channel === 'email' ? 'email' : 'sms';
+    if (st.channel === 'email') {
+        const stripStop = (t) => String(t || '').replace(/\s*\[(Rép\.|Reply)?\s*STOP[^\]]*\]\s*/gi, ' ').trim();
+        st.template = stripStop(st.template) || DEFAULT_EMAIL_STEP.template;
+        st.template_en = stripStop(st.template_en) || DEFAULT_EMAIL_STEP.template_en;
+        // first email of the sequence gets a subject; later ones answer in the same thread
+        const isFirstEmail = !seq.steps.slice(0, idx).some(s => s.channel === 'email');
+        if (st.subject === undefined) st.subject = isFirstEmail ? DEFAULT_EMAIL_STEP.subject : '';
+        if (st.subject_en === undefined) st.subject_en = isFirstEmail ? DEFAULT_EMAIL_STEP.subject_en : '';
+    }
+    window.collapsedSteps[idx] = false;
+    const container = document.getElementById('seq-modal-steps-container');
+    if (container) {
+        const prevScroll = container.scrollTop;
+        renderModalSteps(seq);
+        container.scrollTop = prevScroll;
+    }
+    window.showToast(st.channel === 'email' ? "Étape changée en courriel. N'oubliez pas d'enregistrer." : "Étape changée en SMS. N'oubliez pas d'enregistrer.", 'info');
+};
+
+async function emailStepApi(path, payload) {
+    const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+    const resp = await fetch(`${API_BASE}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify(payload)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.success) throw new Error(data.error || `Erreur ${resp.status}`);
+    return data;
+}
+
+function emailTesterPayload(idx) {
+    const seq = cachedSequences.find(s => s.id === selectedSequenceId);
+    const lang = document.getElementById('email-tester-lang')?.value || sequenceEditorLang;
+    if (seq) window.syncCurrentStepInputsToMemory(seq);
+    const st = seq?.steps?.[idx] || {};
+    const firstEmail = (seq?.steps || []).find(s => s.channel === 'email');
+    const firstSubject = firstEmail && firstEmail !== st ? (lang === 'en' ? (firstEmail.subject_en || firstEmail.subject) : firstEmail.subject) : null;
+    return {
+        lang,
+        subject: lang === 'en' ? (st.subject_en || '') : (st.subject || ''),
+        body: lang === 'en' ? (st.template_en || '') : (st.template || ''),
+        firstSubject: firstSubject || null,
+        leadId: document.getElementById('email-tester-lead')?.value.trim() || null,
+        to: document.getElementById('email-tester-to')?.value.trim() || null
+    };
+}
+
+window.openEmailStepTester = (idx) => {
+    document.getElementById('email-step-tester')?.remove();
+    const defaultTo = sequenceSettings.emailTestRecipient || sequenceSettings.adminAlertEmail || '';
+    const field = 'width:100%; background:#090B0F; border:1px solid rgba(255,255,255,0.1); border-radius:6px; padding:7px 10px; font-size:0.84rem; color:#E2E8F0; outline:none;';
+    const wrap = document.createElement('div');
+    wrap.id = 'email-step-tester';
+    wrap.style.cssText = 'position:fixed; inset:0; z-index:10050; background:rgba(0,0,0,0.65); display:flex; align-items:center; justify-content:center; padding:20px;';
+    wrap.innerHTML = `
+        <div style="width:min(720px,100%); max-height:92vh; overflow:auto; background:#0F1218; border:1px solid rgba(96,165,250,0.3); border-radius:14px; padding:18px 20px; color:#E2E8F0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                <div style="font-weight:700; font-size:1rem;">✉️ Tester le courriel de l'étape ${idx + 1}</div>
+                <button type="button" class="seq-step-icon-btn" onclick="document.getElementById('email-step-tester').remove()" title="Fermer"><span class="material-icons" style="font-size:18px;">close</span></button>
+            </div>
+            <div style="display:grid; grid-template-columns:120px 1fr; gap:8px 10px; align-items:center; font-size:0.78rem; color:#94A3B8;">
+                <label for="email-tester-lang">Langue</label>
+                <select id="email-tester-lang" onchange="window.refreshEmailStepPreview(${idx})" style="${field}">
+                    <option value="fr" ${sequenceEditorLang !== 'en' ? 'selected' : ''}>Français</option>
+                    <option value="en" ${sequenceEditorLang === 'en' ? 'selected' : ''}>English</option>
+                </select>
+                <label for="email-tester-lead">Prospect</label>
+                <input id="email-tester-lead" type="text" placeholder="Vide = prospect fictif · ou collez l'ID d'un vrai prospect" onchange="window.refreshEmailStepPreview(${idx})" style="${field}">
+                <label for="email-tester-to">Envoyer à</label>
+                <input id="email-tester-to" type="email" value="${escapeHtml(defaultTo)}" placeholder="votre adresse" style="${field}">
+            </div>
+            <div style="font-size:0.72rem; color:#64748B; margin:6px 0 12px 130px;">Le test part toujours à cette adresse, jamais au prospect. Il ne compte pas dans le maximum par jour.</div>
+            <div id="email-tester-preview" style="background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px 14px; font-size:0.84rem; min-height:120px;">Chargement de l'aperçu...</div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+                <button type="button" class="lead-action-btn" onclick="window.refreshEmailStepPreview(${idx})" style="font-size:0.8rem; padding:7px 12px;">Actualiser l'aperçu</button>
+                <button type="button" id="email-tester-send" class="lead-action-btn primary" onclick="window.sendEmailStepTest(${idx})" style="font-size:0.8rem; padding:7px 14px; background:rgba(96,165,250,0.15); border-color:#60A5FA; color:#93C5FD; font-weight:700;">${SEQ_SVGS.send} M'envoyer ce test</button>
+            </div>
+        </div>`;
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+    document.body.appendChild(wrap);
+    window.refreshEmailStepPreview(idx);
+};
+
+window.refreshEmailStepPreview = async (idx) => {
+    const box = document.getElementById('email-tester-preview');
+    if (!box) return;
+    box.textContent = "Chargement de l'aperçu...";
+    try {
+        const d = await emailStepApi('/api/sequences/preview-email-step', emailTesterPayload(idx));
+        const warn = (t) => `<div style="color:#F59E0B; font-size:0.76rem; margin-bottom:6px;">⚠️ ${escapeHtml(t)}</div>`;
+        const ok = (t) => `<div style="color:#10B981; font-size:0.76rem; margin-bottom:6px;">✓ ${escapeHtml(t)}</div>`;
+        box.innerHTML = `
+            ${d.gmail.connected ? ok(`Envoi depuis ${d.gmail.email}`) : `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; color:#F59E0B; font-size:0.78rem; margin-bottom:8px; padding:8px 10px; border:1px solid rgba(245,158,11,0.35); border-radius:8px; background:rgba(245,158,11,0.08);">
+                <span>⚠️ Le Gmail de Quasar n'est pas connecté : aucun courriel ne peut partir (ni test, ni séquence).</span>
+                <button type="button" class="lead-action-btn" onclick="window.connectQuasarGmail()" style="font-size:0.78rem; padding:6px 12px; border-color:#F59E0B; color:#FBBF24; font-weight:700; white-space:nowrap;">Connecter Gmail</button>
+            </div>`}
+            ${d.missingPostalAddress ? warn("Adresse postale manquante (Réglages → Courriels) : les vrais envois sont bloqués tant qu'elle est vide.") : ''}
+            ${d.lead.sample ? `<div style="color:#94A3B8; font-size:0.76rem; margin-bottom:6px;">Prospect fictif : ${escapeHtml(d.lead.name)}</div>`
+                : (d.eligibility.ok ? ok(`${d.lead.name} (${d.lead.country}) peut recevoir ce courriel à ${d.to}`) : warn(`${d.lead.name} ne recevrait PAS ce courriel : ${d.eligibility.label}. L'étape serait sautée.`))}
+            <div style="border-top:1px solid rgba(255,255,255,0.06); margin:8px 0; padding-top:8px;"><span style="color:#94A3B8;">Objet :</span> <strong>${escapeHtml(d.subject)}</strong></div>
+            ${d.html
+                ? `<iframe id="email-tester-frame" sandbox="" title="Aperçu du courriel" style="width:100%; height:440px; border:0; border-radius:8px; background:#fff;"></iframe>
+                   <details style="margin-top:8px;"><summary style="cursor:pointer; color:#94A3B8; font-size:0.76rem;">Version texte (logiciels sans HTML)</summary><pre style="white-space:pre-wrap; word-break:break-word; font-family:inherit; margin:6px 0 0; color:#CBD5E1; line-height:1.5;">${escapeHtml(d.body)}</pre></details>`
+                : `<pre style="white-space:pre-wrap; word-break:break-word; font-family:inherit; margin:0; color:#CBD5E1; line-height:1.5;">${escapeHtml(d.body)}</pre>`}`;
+        const frame = document.getElementById('email-tester-frame');
+        if (frame && d.html) frame.srcdoc = d.html;
+        const sendBtn = document.getElementById('email-tester-send');
+        if (sendBtn) {
+            sendBtn.disabled = !d.gmail.connected;
+            sendBtn.title = d.gmail.connected ? '' : "Connectez d'abord le Gmail de Quasar";
+            sendBtn.style.opacity = d.gmail.connected ? '1' : '0.5';
+        }
+    } catch (e) {
+        box.innerHTML = `<div style="color:#F87171;">Aperçu impossible : ${escapeHtml(e.message)}</div>`;
+    }
+};
+
+// Connects Quasar's own Gmail (the omnichannel inbox mailbox, not a client project's) and comes back here
+window.connectQuasarGmail = async () => {
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const returnTo = `${window.location.origin}${window.location.pathname}${window.location.hash || '#prospection'}`;
+        const resp = await fetch(`${API_BASE}/api/integrations/gmail/auth-url?returnTo=${encodeURIComponent(returnTo)}`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const data = await resp.json();
+        if (!data.url) throw new Error(data.error || 'Lien de connexion Google introuvable.');
+        window.location.href = data.url;
+    } catch (e) {
+        window.showToast(`Connexion Gmail impossible : ${e.message}`, 'error');
+    }
+};
+
+window.sendEmailStepTest = async (idx) => {
+    const btn = document.getElementById('email-tester-send');
+    const payload = emailTesterPayload(idx);
+    if (!payload.body.trim()) return window.showToast("Le texte de ce courriel est vide.", 'warning');
+    if (btn) { btn.disabled = true; btn.textContent = 'Envoi...'; }
+    try {
+        const d = await emailStepApi('/api/sequences/test-email-step', payload);
+        window.showToast(d.message, 'success');
+    } catch (e) {
+        window.showToast(`Test non envoyé : ${e.message}`, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = `${SEQ_SVGS.send} M'envoyer ce test`; }
+    }
+};
+
 window.resetCurrentSequence = () => {
     const seq = cachedSequences.find(s => s.id === selectedSequenceId);
     if (!seq) return;
@@ -3038,15 +3714,38 @@ window.saveEditedSequence = window.saveCurrentSequence;
 /**
  * Helper to build grouped sequence options
  */
-function buildSequenceSelectOptions(selectedId, isUS) {
+const CA_NPA = /^(?:204|226|236|249|250|289|306|343|365|367|368|403|416|418|428|431|437|438|450|506|514|519|548|579|581|584|587|604|613|639|647|672|683|705|709|742|753|778|780|782|807|819|825|867|873|879|902|905)/;
+
+// Same order as resolveLeadCountry on the server: country, postal code, province, then phone
+function leadCountryCode(lead) {
+    const c = String(lead.country || '').toUpperCase().trim();
+    if (c === 'CA' || c === 'CAN' || c.includes('CANADA')) return 'CA';
+    if (c === 'US' || c === 'USA' || c.includes('UNITED STATES') || c.includes('ÉTATS-UNIS')) return 'US';
+    if (c === 'FR' || c === 'FRA' || c.includes('FRANCE')) return 'FR';
+    if (c === 'GB' || c === 'UK' || c.includes('UNITED KINGDOM') || c.includes('ROYAUME-UNI')) return 'GB';
+    if (/^[A-Z]\d[A-Z]/i.test(String(lead.postal_code || lead.postalCode || '').trim())) return 'CA';
+    if (/^(QC|QUEBEC|QUÉBEC|ON|ONTARIO|BC|BRITISH COLUMBIA|AB|ALBERTA|MB|MANITOBA|SK|SASKATCHEWAN|NB|NEW BRUNSWICK|NS|NOVA SCOTIA|PEI?|PRINCE EDWARD ISLAND|NL|NEWFOUNDLAND|YT|YUKON|NT|NORTHWEST TERRITORIES|NU|NUNAVUT)$/i.test(String(lead.province || lead.state || '').trim())) return 'CA';
+    const raw = String(lead.phone || lead.phoneNumber || lead.telephone || '').replace(/[^\d+]/g, '');
+    if (/^(\+|00)33/.test(raw)) return 'FR';
+    if (/^(\+|00)44/.test(raw)) return 'GB';
+    const d = raw.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    return d.length === 10 ? (CA_NPA.test(d) ? 'CA' : 'US') : 'ALL';
+}
+
+// A sequence reserved to a country is only offered to the leads of that country
+const sequencesFor = (country) => cachedSequences.filter(s => !s.targetCountry || s.targetCountry === 'ALL' || s.targetCountry === country);
+
+function buildSequenceSelectOptions(selectedId, isUS, country) {
     if (!cachedSequences || cachedSequences.length === 0) {
         return `<option value="">Chargement des séquences...</option>`;
     }
+    const offered = sequencesFor(country);
+    if (!offered.length) return `<option value="">Aucune séquence ouverte pour ce pays</option>`;
 
-    const caSeqs = cachedSequences.filter(s => s.targetCountry === 'CA');
-    const usSeqs = cachedSequences.filter(s => s.targetCountry === 'US');
-    const allSeqs = cachedSequences.filter(s => !s.targetCountry || s.targetCountry === 'ALL');
-    const otherSeqs = cachedSequences.filter(s => s.targetCountry && !['CA', 'US', 'ALL'].includes(s.targetCountry));
+    const caSeqs = offered.filter(s => s.targetCountry === 'CA');
+    const usSeqs = offered.filter(s => s.targetCountry === 'US');
+    const allSeqs = offered.filter(s => !s.targetCountry || s.targetCountry === 'ALL');
+    const otherSeqs = offered.filter(s => s.targetCountry && !['CA', 'US', 'ALL'].includes(s.targetCountry));
 
     let html = '';
     const renderGroup = (label, list) => {
@@ -3451,10 +4150,9 @@ export async function openTriggerSequenceModal(leadId, preselectedSeqId = null) 
     }
 
     // 3. Lead geography & language detection
-    const cleanPhone = leadPhone.replace(/\D/g, '');
-    const isUS = lead.country === 'US' || lead.country === 'USA' || lead.country === 'United States'
-        || (cleanPhone.length === 11 && cleanPhone.startsWith('1') && !/^(?:204|226|236|249|250|289|306|343|365|367|368|403|416|418|428|431|437|438|450|506|514|519|548|579|581|584|587|604|613|639|647|672|683|705|709|742|753|778|780|782|807|819|825|867|873|879|902|905)/.test(cleanPhone.slice(1)));
-    
+    const country = leadCountryCode(lead);
+    const isUS = country === 'US';
+
     let leadLang = 'fr';
     if (lead.preferredLanguage) {
         leadLang = lead.preferredLanguage.toLowerCase().startsWith('en') ? 'en' : 'fr';
@@ -3465,16 +4163,14 @@ export async function openTriggerSequenceModal(leadId, preselectedSeqId = null) 
     }
 
     // 4. Determine default sequence
+    const offered = sequencesFor(country);
     let initialSeqId = preselectedSeqId || lead.activeSequenceId;
-    if (!initialSeqId) {
+    if (!offered.some(s => s.id === initialSeqId)) {
         const leadCat = lead.leadCategory || lead.category || '';
-        const candidate = cachedSequences.find(s => {
-            const matchesCountry = isUS ? (s.targetCountry === 'US' || s.targetCountry === 'ALL') : (s.targetCountry === 'CA' || s.targetCountry === 'ALL');
-            return matchesCountry && s.targetCategory === leadCat;
-        }) || cachedSequences.find(s => isUS ? s.targetCountry === 'US' : s.targetCountry === 'CA')
-           || cachedSequences[0];
-
-        if (candidate) initialSeqId = candidate.id;
+        initialSeqId = (offered.find(s => s.targetCategory === leadCat && s.targetCountry === country)
+            || offered.find(s => s.targetCategory === leadCat)
+            || offered.find(s => s.targetCountry === country)
+            || offered[0])?.id || '';
     }
 
     // 5. Build Modal DOM
@@ -3482,7 +4178,7 @@ export async function openTriggerSequenceModal(leadId, preselectedSeqId = null) 
     const contactPerson = lead.dm_name || lead.contact_name || '';
     const city = lead.city || '';
     const state = lead.state || lead.region || '';
-    const locationStr = [city, state, isUS ? 'USA' : 'Canada'].filter(Boolean).join(', ');
+    const locationStr = [city, state, { US: 'USA', CA: 'Canada', FR: 'France', GB: 'Royaume-Uni' }[country]].filter(Boolean).join(', ');
     const isLandline = lead.phone_type === 'landline' || lead.sms_eligible === false;
     const carrierName = lead.carrier_name || lead.phone_carrier || lead.carrier || '';
     const isSequenceActive = lead.sequenceStatus === 'ACTIVE';
@@ -3584,7 +4280,7 @@ export async function openTriggerSequenceModal(leadId, preselectedSeqId = null) 
                         Sélectionner la Séquence SMS :
                     </label>
                     <select id="trigger-modal-sequence-select" style="width:100%; background:#090B0F; border:1px solid rgba(223,165,58,0.3); border-radius:8px; padding:10px 12px; font-size:0.88rem; color:#F8FAFC; outline:none;" onchange="window.handleTriggerModalSeqChange(this.value)">
-                        ${buildSequenceSelectOptions(initialSeqId, isUS)}
+                        ${buildSequenceSelectOptions(initialSeqId, isUS, country)}
                     </select>
                 </div>
 
@@ -3670,6 +4366,15 @@ export async function openTriggerSequenceModal(leadId, preselectedSeqId = null) 
         selectedSeqId: initialSeqId
     };
 
+    if (!offered.length) {
+        ['btn-trigger-live', 'btn-trigger-simulation', 'trigger-modal-sequence-select'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) { el.disabled = true; el.style.opacity = '.45'; }
+        });
+        document.querySelectorAll('#trigger-preview-lang-fr, #trigger-preview-lang-en').forEach(el => { el.disabled = true; });
+        document.getElementById('trigger-modal-preview-text').textContent = 'Toutes les séquences sont réservées à un autre pays. Créez une séquence pour ce pays ou ouvrez-en une à « CA & US ».';
+        return;
+    }
     window.updateTriggerModalPreview();
 }
 
@@ -3784,7 +4489,8 @@ async function initSeqModalLiveStream() {
 
     // 2. Open SSE
     try {
-        seqModalEventSource = new EventSource(`${API_BASE}/api/ai/activity/stream`);
+        const sseToken = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken') || '';
+        seqModalEventSource = new EventSource(`${API_BASE}/api/ai/activity/stream?token=${encodeURIComponent(sseToken)}`);
         const badge = document.getElementById('seq-modal-sse-badge');
 
         seqModalEventSource.onopen = () => {

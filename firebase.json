@@ -17,12 +17,29 @@
     "public": ".",
     "ignore": [
       "firebase.json",
+      "firestore.rules",
+      "firestore.indexes.json",
+      "storage.rules",
+      "log_output.*",
+      "logo.b64",
+      "**/*.log",
+      "**/*.md",
       "**/.*",
       "**/node_modules/**",
       "erp/backend/**",
+      ".claude/**",
       ".git/**"
     ],
     "headers": [
+      {
+        "source": "/book/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
       {
         "source": "**/*.@(html|htm)",
         "headers": [
@@ -42,6 +59,42 @@
         ]
       },
       {
+        "source": "/demo/heroes/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "/d/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/q/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/demo{,/}",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "**/*.@(js|mjs|css)",
         "headers": [
           {
@@ -52,6 +105,10 @@
       }
     ],
     "rewrites": [
+      {
+        "source": "/pricing",
+        "destination": "/pricing.html"
+      },
       {
         "source": "/portal",
         "destination": "/portal.html"
@@ -71,6 +128,30 @@
       {
         "source": "/api/**",
         "function": "api"
+      },
+      {
+        "source": "/book/**",
+        "destination": "/book.html"
+      },
+      {
+        "source": "/rdv{,/**}",
+        "destination": "/rdv.html"
+      },
+      {
+        "source": "/d/*/video",
+        "destination": "/demo/video.html"
+      },
+      {
+        "source": "/d/*/erp",
+        "destination": "/demo/erp.html"
+      },
+      {
+        "source": "/d/**",
+        "destination": "/demo/index.html"
+      },
+      {
+        "source": "/q/**",
+        "destination": "/quote.html"
       }
     ]
   },

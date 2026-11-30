@@ -2,9 +2,14 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, getDoc, updateDoc, doc, addDoc, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { triggerLeadSequenceFromUI, openSequencesConfigModal, openTriggerSequenceModal } from './sequences.js';
 import { auditSingleLeadNow } from './audit.js';
+import { mountLeadAudit } from './lead_audit_card.js?v=4';
+import { mountLeadKeywords } from './lead_keywords.js?v=2';
+import { mountLeadDemoChat, openProspectChat } from './prospect_chat.js?v=1';
+import { mountLeadComms } from './lead_comms.js?v=1';
 import { getTeamDropdownOptions } from './team.js';
 import { LeadFilterService } from '../services/LeadFilterService.js';
 import { t } from '../services/translationService.js';
+import { DEMO_STAGES, getDemoStageMeta, computeDemoStage, getDemoViewsTotal, loadDemosByLeadIndex, subscribeDemosByLeadIndex } from '../services/demoStageService.js?v=2';
 import Fuse from 'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.mjs';
 
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
@@ -34,6 +39,27 @@ export const SVG_ICONS = {
     check: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
     bolt: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`
 };
+
+// --- LEAD DETAIL CARD ICONS (one per card of the left panel) ---
+const svgCardIcon = (paths) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+export const LEAD_CARD_ICONS = {
+    identity: svgCardIcon('<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-5h6v5"/><path d="M9 10h.01M15 10h.01"/>'),
+    demo: svgCardIcon('<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M2 8h20"/><path d="M8 22h8M12 18v4"/><path d="M10 12l3 2-3 2z"/>'),
+    keywords: svgCardIcon('<circle cx="11" cy="11" r="7"/><circle cx="11" cy="11" r="3"/><path d="m21 21-4.3-4.3"/>'),
+    pain: svgCardIcon('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>'),
+    contact: svgCardIcon('<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.2"/><path d="M5.5 16.5c.6-1.7 2-2.6 3.5-2.6s2.9.9 3.5 2.6"/><path d="M15 9h3M15 13h3"/>'),
+    governance: svgCardIcon('<path d="M3 8l4 3 5-6 5 6 4-3-2 11H5z"/><path d="M5 19h14"/>'),
+    notes: svgCardIcon('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/>'),
+    audit: svgCardIcon('<path d="M9 11l2 2 4-4"/><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/>'),
+    triage: svgCardIcon('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'),
+    sequence: svgCardIcon('<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>'),
+    calendar: svgCardIcon('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>'),
+    followup: svgCardIcon('<rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><circle cx="12" cy="3" r="1"/><path d="M9 12h.01M15 12h.01"/><path d="M10 16h4"/><path d="M2 12v3M22 12v3"/>')
+};
+// Card header: icon + title, optional right-side content (badge, button).
+function leadCardHead(icon, title, right = '') {
+    return `<div class="lead-card-head"><span class="lead-card-icon">${LEAD_CARD_ICONS[icon] || ''}</span><span class="lead-card-title">${title}</span>${right ? `<div class="lead-card-actions">${right}</div>` : ''}</div>`;
+}
 
 // --- MODULE STATE & PERSISTENCE ---
 let currentSubfilter = 'ALL';
@@ -127,7 +153,7 @@ export function updateLeadsUrlParams(newParams = {}, replace = false) {
 window.updateLeadsUrlParams = updateLeadsUrlParams;
 
 export function switchLeadsTab(filter, syncUrl = true) {
-    const validFilters = ['ALL', 'NEW', 'AUDITED', 'APPROVED', 'CONTACTED', 'INTERESTED', 'COLD_NURTURE', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED'];
+    const validFilters = ['ALL', 'NEW', 'AUDITED', 'APPROVED', 'CONTACTED', 'REPLIED', 'INTERESTED', 'COLD_NURTURE', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED'];
     const targetFilter = validFilters.includes(filter) ? filter : 'NEW';
 
     currentMainFilter = targetFilter;
@@ -155,13 +181,45 @@ window.switchLeadsTab = switchLeadsTab;
 window.closeLeadDetailOverlay = () => {
     const overlay = document.getElementById('lead-detail-overlay');
     if (overlay) overlay.innerHTML = '';
+    syncLeadDetailBodyState();
     updateLeadsUrlParams({ id: null });
 };
+
+// Body state while the lead detail is open (mobile: hides bottom nav & locks page scroll)
+function syncLeadDetailBodyState() {
+    const overlay = document.getElementById('lead-detail-overlay');
+    const isOpen = !!(overlay && overlay.innerHTML.trim() !== '');
+    document.body.classList.toggle('lead-detail-open', isOpen);
+}
+window.syncLeadDetailBodyState = syncLeadDetailBodyState;
+
+// Keep the body class in sync whoever opens/clears the overlay
+(function watchLeadDetailOverlay() {
+    const attach = () => {
+        const overlay = document.getElementById('lead-detail-overlay');
+        if (!overlay || overlay.dataset.watched) return;
+        overlay.dataset.watched = '1';
+        new MutationObserver(syncLeadDetailBodyState).observe(overlay, { childList: true });
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attach);
+    } else {
+        attach();
+    }
+})();
 
 // Monitor hash changes to handle browser "Back" and "Forward" buttons
 window.addEventListener('hashchange', () => {
     const rawHash = window.location.hash || '';
-    if (!rawHash.startsWith('#leads')) return;
+    if (!rawHash.startsWith('#leads')) {
+        // Leaving the pipeline: never leave the lead detail covering another module
+        const overlay = document.getElementById('lead-detail-overlay');
+        if (overlay && overlay.innerHTML.trim() !== '') {
+            overlay.innerHTML = '';
+            syncLeadDetailBodyState();
+        }
+        return;
+    }
 
     const { filter, sub, id, page } = getLeadsUrlParams();
     const overlay = document.getElementById('lead-detail-overlay');
@@ -233,7 +291,8 @@ export function getLeadCanonicalStatus(lead) {
     if (!lead) return 'NEW';
     if (typeof lead === 'string') {
         const s = lead.toUpperCase().trim();
-        if (s === 'REPLIED' || s === 'INTERESTED') return 'INTERESTED';
+        if (s === 'INTERESTED') return 'INTERESTED';
+        if (s === 'REPLIED') return 'REPLIED';
         if (s === 'MEETING_SCHEDULED' || s === 'MEETING SCHEDULED') return 'MEETING_SCHEDULED';
         if (s === 'CONTACTED') return 'CONTACTED';
         if (s === 'APPROVED') return 'APPROVED';
@@ -248,10 +307,27 @@ export function getLeadCanonicalStatus(lead) {
     const seqStatus = String(lead.sequenceStatus || '').toUpperCase().trim();
     const smsStatus = String(lead.smsStatus || '').trim();
 
+    // Respect explicit manual status overrides set by the user in Lead Details
+    if (lead.statusManualOverride === true && lead.status) {
+        if (norm === 'CLIENT') return 'CLIENT';
+        if (norm === 'MEETING_SCHEDULED' || norm === 'MEETING SCHEDULED') return 'MEETING_SCHEDULED';
+        if (isArchivedOrExcludedStatus(lead.status)) return 'REJECTED';
+        if (norm === 'INTERESTED') return 'INTERESTED';
+        if (norm === 'REPLIED') return 'REPLIED';
+        if (norm === 'CONTACTED') return 'CONTACTED';
+        if (norm === 'COLD_NURTURE') return 'COLD_NURTURE';
+        if (norm === 'APPROVED') return 'APPROVED';
+        if (norm === 'AUDITED' || norm === 'AMBIGUOUS MATCH / REVIEW') return 'AUDITED';
+        if (norm === 'NEW') return 'NEW';
+    }
+
     if (norm === 'CLIENT') return 'CLIENT';
-    if (norm === 'MEETING_SCHEDULED' || norm === 'MEETING SCHEDULED' || seqStatus === 'STOPPED_MEETING' || smsStatus === 'Appointment Booked') return 'MEETING_SCHEDULED';
-    if (norm === 'INTERESTED' || norm === 'REPLIED' || smsStatus === 'Replied') return 'INTERESTED';
+    // An archived / rejected lead stays archived even if it once replied or had a meeting
     if (isArchivedOrExcludedStatus(lead.status)) return 'REJECTED';
+    if (norm === 'MEETING_SCHEDULED' || norm === 'MEETING SCHEDULED' || seqStatus === 'STOPPED_MEETING' || smsStatus === 'Appointment Booked') return 'MEETING_SCHEDULED';
+    if (norm === 'INTERESTED') return 'INTERESTED';
+    // A reply alone is not interest: "Répondu · à qualifier" until the AI or Ben confirms it
+    if (norm === 'REPLIED' || smsStatus === 'Replied') return 'REPLIED';
 
     // If an outbound SMS was sent, or step >= 1, or marked Contacted, this lead IS CONTACTED
     if (norm === 'CONTACTED' || lead.smsStatus === 'Sent' || Boolean(lead.lastSmsSent) || Number(lead.smsSequenceStep || 0) >= 1) {
@@ -279,8 +355,9 @@ function getStatusConfig(status) {
             return { label: 'Approuvé', className: 'lead-status-approved', color: 'var(--success)' };
         case 'CONTACTED':
             return { label: 'Contacté', className: 'lead-status-contacted', color: '#60A5FA' };
-        case 'INTERESTED':
         case 'REPLIED':
+            return { label: 'Répondu · à qualifier', className: 'lead-status-replied', color: '#38BDF8' };
+        case 'INTERESTED':
             return { label: 'Intéressé', className: 'lead-status-interested', color: '#FB923C' };
         case 'COLD_NURTURE':
             return { label: 'Nurturing', className: 'lead-status-nurture', color: '#10B981' };
@@ -364,9 +441,7 @@ function formatCategoryLabel(cat) {
 
 // Helper: Format AI Score Badge
 function formatScoreBadge(data) {
-    const auditScore = data.lastAudit?.score;
-    const confScore = data.confidence_score;
-    const score = auditScore !== undefined ? auditScore : confScore;
+    const score = data.confidence_score;
 
     if (score !== undefined && score !== null) {
         return `<span class="lead-pill-subtle lead-pill-score" title="Score de qualification IA : ${score}%">${SVG_ICONS.sparkles} ${score}% IA</span>`;
@@ -423,6 +498,9 @@ function formatSequenceBadge(data) {
     if (seqStatus === 'BLOCKED_LANDLINE') {
         return `<span class="lead-pill-subtle" style="background:rgba(148,163,184,0.1); border-color:rgba(148,163,184,0.25); color:#94A3B8;" title="Ligne fixe : SMS bloqué pour protéger votre réputation">${SVG_ICONS.phone} Fixe (Pas de SMS)</span>`;
     }
+    if (seqStatus === 'STOPPED_COUNTRY') {
+        return `<span class="lead-pill-subtle" style="background:rgba(148,163,184,0.1); border-color:rgba(148,163,184,0.25); color:#94A3B8;" title="Séquence réservée à un autre pays : arrêtée">Séquence arrêtée (pays)</span>`;
+    }
     if (seqStatus === 'COMPLETED') {
         const shortName = seqNames[seqId] || 'Séquence';
         const total = data.totalSequenceSteps || 4;
@@ -447,17 +525,47 @@ function formatSequenceBadge(data) {
 }
 
 // Helper: Format friendly schedule timestamp (e.g. "Lun. 19 oct. à 09h36")
+// "Heure de New York (HNE)": the zone the schedule is shown in, instead of a vague "heure locale"
+function leadTimezoneLabel(date, timezone) {
+    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const city = String(tz).split('/').pop().replace(/_/g, ' ');
+    let abbr = '';
+    try {
+        abbr = new Intl.DateTimeFormat('fr-CA', { timeZone: tz, timeZoneName: 'short' })
+            .formatToParts(new Date(date)).find(p => p.type === 'timeZoneName')?.value || '';
+    } catch (_) { }
+    return abbr ? `Heure de ${city} (${abbr})` : `Heure de ${city}`;
+}
+
+// Short zone name for a date: "HNE", "HAA"…
+function leadTzAbbr(date, timezone) {
+    try {
+        return new Intl.DateTimeFormat('fr-CA', { timeZone: timezone || undefined, timeZoneName: 'short' })
+            .formatToParts(new Date(date)).find(p => p.type === 'timeZoneName')?.value || '';
+    } catch (_) { return ''; }
+}
+
+// Operator's own time for a send ("10 h 30 pour vous"), only when it differs from the prospect's clock
+function leadOperatorTimeNote(date, prospectTz) {
+    if (!date || !prospectTz) return '';
+    const d = new Date(date);
+    if (isNaN(d.getTime())) return '';
+    const fmt = (tz) => { try { return d.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }); } catch (_) { return ''; } };
+    const mine = fmt(undefined);
+    if (!mine || mine === fmt(prospectTz)) return '';
+    return `${mine} pour vous`;
+}
+
 function formatLeadScheduleTime(date, timezone) {
     if (!date) return '';
     const d = new Date(date);
     if (isNaN(d.getTime())) return '';
 
+    // "Aujourd'hui" / "Demain" are judged in the zone the time is shown in, not the browser's zone
+    const dayKey = (x) => { try { return x.toLocaleDateString('en-CA', timezone ? { timeZone: timezone } : {}); } catch (_) { return x.toDateString(); } };
     const now = new Date();
-    const isToday = d.toDateString() === now.toDateString();
-
-    const tomorrow = new Date(now);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const isTomorrow = d.toDateString() === tomorrow.toDateString();
+    const isToday = dayKey(d) === dayKey(now);
+    const isTomorrow = dayKey(d) === dayKey(new Date(now.getTime() + 86400000));
 
     const timeOptions = { hour: '2-digit', minute: '2-digit', hour12: false };
     if (timezone) timeOptions.timeZone = timezone;
@@ -496,7 +604,9 @@ function formatNextSendBadge(data) {
     if (data.nextStepDue && data.sequenceStatus === 'ACTIVE' && normStatus !== 'MEETING_SCHEDULED' && normStatus !== 'INTERESTED' && !isArchivedOrExcludedStatus(normStatus)) {
         const d = new Date(data.nextStepDue);
         if (!isNaN(d.getTime())) {
-            const timeStr = formatLeadScheduleTime(d, data.timezone);
+            const abbr = data.timezone ? leadTzAbbr(d, data.timezone) : '';
+            const mine = leadOperatorTimeNote(d, data.timezone);
+            const timeStr = `${formatLeadScheduleTime(d, data.timezone)}${abbr ? ` ${abbr}` : ''}${mine ? ` (${mine})` : ''}`;
             const stepNum = data.nextStepNumber || data.smsSequenceStep || 1;
             const isSimulated = (window.isMasterDryRun === true) || (data.dryRun === true);
             const isPastOrDue = d.getTime() <= Date.now();
@@ -514,14 +624,14 @@ function formatNextSendBadge(data) {
                 return `
                 <div class="lead-schedule-pill" onclick="event.stopPropagation(); window.runSmsSequenceHeartbeat && window.runSmsSequenceHeartbeat(true)" style="display:inline-flex; align-items:center; gap:4px; font-size:0.71rem; font-weight:600; color:#4ADE80; background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.3); border-radius:5px; padding:2px 7px; margin-top:3px; white-space:nowrap; cursor:pointer;" title="Échéance atteinte (${timeStr}) — Cliquer pour traiter immédiatement ou en attente du prochain créneau légal">
                     <span style="font-size:10px;">⚡</span>
-                    <span>Étape ${stepNum} : <strong>Envoi en cours (${timeStr})</strong></span>
+                    <span>Étape ${stepNum} : <strong>En attente d'envoi</strong> (prévu ${timeStr})</span>
                     ${isSimulated ? `<span style="font-size:0.62rem; padding:0 3px; border-radius:3px; background:rgba(242,192,55,0.18); color:#F2C037; font-weight:700;">SIMU</span>` : ''}
                 </div>
                 `;
             }
 
             return `
-            <div class="lead-schedule-pill" style="display:inline-flex; align-items:center; gap:4px; font-size:0.71rem; font-weight:600; color:#38BDF8; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.25); border-radius:5px; padding:2px 7px; margin-top:3px; white-space:nowrap;" title="Étape ${stepNum} programmée dans le fuseau du prospect (${data.timezone || 'Local'}) : ${d.toLocaleString()}">
+            <div class="lead-schedule-pill" style="display:inline-flex; align-items:center; gap:4px; font-size:0.71rem; font-weight:600; color:#38BDF8; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.25); border-radius:5px; padding:2px 7px; margin-top:3px; white-space:nowrap;" title="Étape ${stepNum} pas encore envoyée. Prévue ${timeStr}, heure du prospect (${escapeHtml(data.timezone || 'fuseau inconnu')})">
                 <span style="font-size:10px;">📅</span>
                 <span>Étape ${stepNum} : <strong>${timeStr}</strong></span>
                 ${isSimulated ? `<span style="font-size:0.62rem; padding:0 3px; border-radius:3px; background:rgba(242,192,55,0.18); color:#F2C037; font-weight:700;">SIMU</span>` : ''}
@@ -577,24 +687,26 @@ export async function initLeads() {
 
     container.innerHTML = `
         <!-- Top Actions Bar (Sleek & Airy) -->
-        <div class="top-actions" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:12px;">
-            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
-                <div style="display:flex; align-items:center; gap:8px;">
+        <div class="top-actions leads-topbar" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:12px;">
+            <div class="leads-topbar-left" style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                <div class="leads-topbar-title" style="display:flex; align-items:center; gap:8px;">
                     <div class="text-h text-gold" style="font-size:1.3rem; margin:0; letter-spacing:-0.02em;">Pipeline Leads</div>
                     <span id="leads-total-counter" class="badge" style="background:rgba(223,165,58,0.12); color:var(--gold); border:1px solid rgba(223,165,58,0.25); font-size:0.75rem; padding:2px 8px; border-radius:12px;">...</span>
                 </div>
                 
-                <!-- Modern Search Bar with SVG -->
-                <div style="position:relative; width:260px;">
+                <!-- Modern Search Bar with SVG & Live Suggestions -->
+                <div class="leads-search-wrap" style="position:relative; width:280px;">
                     <span style="position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none; display:flex;">
                         ${SVG_ICONS.search}
                     </span>
-                    <input type="text" id="lead-search-input" class="form-input" placeholder="Rechercher entreprise, ville..." style="padding-left:34px; padding-right:12px; height:36px; font-size:0.85rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D;" onkeyup="handleLeadSearch(this.value)">
+                    <input type="text" id="lead-search-input" class="form-input" autocomplete="off" placeholder="Rechercher entreprise, ville, tél..." style="padding-left:34px; padding-right:28px; height:36px; font-size:0.85rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D;" oninput="window.handleLeadSearch(this.value)" onfocus="window.renderLeadSearchSuggestions()">
+                    <button type="button" id="lead-search-clear" onclick="window.clearLeadSearch()" style="display:none; position:absolute; right:7px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94A3B8; cursor:pointer; font-size:14px; line-height:1; padding:2px 4px;" title="Effacer la recherche">✕</button>
+                    <div id="lead-search-suggestions" style="display:none; position:absolute; top:calc(100% + 6px); left:0; width:360px; max-width:90vw; max-height:360px; overflow-y:auto; background:#14171E; border:1px solid rgba(223,165,58,0.32); border-radius:10px; box-shadow:0 16px 40px rgba(0,0,0,0.65); z-index:1200; padding:6px;"></div>
                 </div>
             </div>
 
             <!-- Right Controls -->
-            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <div class="leads-topbar-actions" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                 <!-- View Toggles -->
                 <div class="view-toggle" style="background:#14171D; border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:2px; display:flex;">
                     <div class="view-toggle-btn ${currentViewMode === 'grid' ? 'active' : ''}" id="btn-view-grid" onclick="setViewMode('grid')" title="Vue Grille" style="padding:4px 8px; border-radius:6px; cursor:pointer;">
@@ -606,27 +718,33 @@ export async function initLeads() {
                 </div>
 
                 <!-- Master Toggle: Auto SMS Outreach -->
-                <button id="btn-master-auto-sms" class="btn btn-sm auto-sms-toggle-btn" onclick="window.toggleMasterAutoSms()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.8rem; font-weight:600; border-radius:8px; transition:all 0.2s;" title="Activer ou suspendre les envois automatiques de séquences SMS">
+                <button id="btn-master-auto-sms" class="btn btn-sm auto-sms-toggle-btn leads-btn-autosms" onclick="window.toggleMasterAutoSms()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.8rem; font-weight:600; border-radius:8px; transition:all 0.2s;" title="Activer ou suspendre les envois automatiques de séquences SMS">
                     <span class="status-dot" style="width:8px; height:8px; border-radius:50%; background:#22C55E; display:inline-block; box-shadow:0 0 8px #22C55E;"></span>
                     <span id="master-auto-sms-label">SMS Auto : ACTIF</span>
                 </button>
 
-                <button class="btn btn-primary" onclick="openNewLeadModal()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
+                <!-- Master Toggle: real prospecting emails (email steps of the sequences) -->
+                <button id="btn-master-email" class="btn btn-sm" onclick="window.toggleMasterEmail()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.8rem; font-weight:600; border-radius:8px; transition:all 0.2s; border:1px solid rgba(148,163,184,0.3); background:rgba(148,163,184,0.08); color:#94A3B8;" title="Activer ou mettre en pause les étapes courriel des séquences">
+                    <span class="status-dot" style="width:8px; height:8px; border-radius:50%; background:#94A3B8; display:inline-block;"></span>
+                    <span id="master-email-label">Courriels : …</span>
+                </button>
+
+                <button class="btn btn-primary leads-btn-new" onclick="openNewLeadModal()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
                     ${SVG_ICONS.plus} <span>Nouveau Lead</span>
                 </button>
                 
-                <button class="btn btn-secondary" onclick="window.openSequencesConfigModal('list')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.82rem;" title="Configurer le prompt IA, les séquences SMS et les templates d'accroche">
-                    <span style="color:var(--gold); display:flex;">${SVG_ICONS.settings}</span> <span>Séquences & IA</span>
+                <button class="btn btn-secondary leads-btn-seq" onclick="window.openSequencesConfigModal('list')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.82rem;" title="Configurer le prompt IA, les séquences SMS et les templates d'accroche">
+                    <span style="color:var(--gold); display:flex;">${SVG_ICONS.settings}</span> <span class="leads-btn-label">Séquences & IA</span>
                 </button>
 
-                <button class="btn btn-outline-gold" onclick="window.openSequencesConfigModal('hunter')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
-                    ${SVG_ICONS.target} <span>Lead Hunter</span>
+                <button class="btn btn-outline-gold leads-btn-hunter" onclick="window.openSequencesConfigModal('hunter')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
+                    ${SVG_ICONS.target} <span class="leads-btn-label">Lead Hunter</span>
                 </button>
             </div>
         </div>
 
         <!-- Status Filter Pills (Clean, Horizontal Scroll, Highly Readable with Count Badges) -->
-        <div style="display:flex; gap:8px; margin-bottom:1.25rem; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch;">
+        <div class="leads-status-pills" style="display:flex; gap:8px; margin-bottom:1.25rem; overflow-x:auto; padding-bottom:6px; -webkit-overflow-scrolling:touch;">
             <button class="btn btn-sm active-filter" data-filter="ALL" style="border-radius:20px; padding:5px 12px; font-size:0.8rem; display:inline-flex; align-items:center;">
                 <span>Tous</span>
                 <span class="lead-filter-badge" id="count-filter-ALL">0</span>
@@ -646,6 +764,10 @@ export async function initLeads() {
             <button class="btn btn-sm" data-filter="CONTACTED" style="border-radius:20px; padding:5px 12px; font-size:0.8rem; display:inline-flex; align-items:center;">
                 <span>Contactés</span>
                 <span class="lead-filter-badge" id="count-filter-CONTACTED">0</span>
+            </button>
+            <button class="btn btn-sm" data-filter="REPLIED" title="Le prospect a répondu, sans intérêt clair confirmé : à qualifier" style="border-radius:20px; padding:5px 12px; font-size:0.8rem; display:inline-flex; align-items:center;">
+                <span>Répondus</span>
+                <span class="lead-filter-badge" id="count-filter-REPLIED">0</span>
             </button>
             <button class="btn btn-sm" data-filter="INTERESTED" style="border-radius:20px; padding:5px 12px; font-size:0.8rem; display:inline-flex; align-items:center;">
                 <span>Intéressés</span>
@@ -670,9 +792,9 @@ export async function initLeads() {
         </div>
 
         <!-- Sub-filters Bar (Displayed to distinguish Mobiles vs Fixes) -->
-        <div id="leads-subfilters-bar" style="display:none; align-items:center; justify-content:space-between; margin-bottom:1.1rem; padding:8px 14px; background:rgba(20,23,29,0.7); border:1px solid rgba(255,255,255,0.06); border-radius:10px; flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="text-xs text-muted font-bold uppercase" style="letter-spacing:0.5px; margin-right:2px;">Canal Télécom :</span>
+        <div id="leads-subfilters-bar" class="leads-subfilters-bar" style="display:none; align-items:center; justify-content:space-between; margin-bottom:1.1rem; padding:8px 14px; background:rgba(20,23,29,0.7); border:1px solid rgba(255,255,255,0.06); border-radius:10px; flex-wrap:wrap; gap:8px;">
+            <div class="leads-subfilters-pills" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="text-xs text-muted font-bold uppercase leads-subfilters-label" style="letter-spacing:0.5px; margin-right:2px;">Canal Télécom :</span>
                 <button class="subfilter-pill active" data-subfilter="ALL" onclick="window.setLeadsSubfilter('ALL')">
                     <span>Tous</span> <span id="subfilter-count-all" class="subfilter-badge">0</span>
                 </button>
@@ -691,6 +813,27 @@ export async function initLeads() {
                     <span class="material-icons" style="font-size:13px;">verified</span> Qualifier les numéros
                 </button>
             </div>
+        </div>
+
+        <!-- Synchronized Demo Stage Sub-tabs Bar (Displayed inside Intéressés tab) -->
+        <div id="leads-demo-subtabs-bar" class="leads-subfilters-bar" style="display:none; align-items:center; justify-content:space-between; margin-bottom:1.1rem; padding:8px 14px; background:rgba(20,23,29,0.7); border:1px solid rgba(223,165,58,0.18); border-radius:10px; flex-wrap:wrap; gap:8px;">
+            <div class="leads-subfilters-pills" style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+                <span class="text-xs text-muted font-bold uppercase leads-subfilters-label" style="letter-spacing:0.5px; margin-right:2px;">Démos :</span>
+                <button class="subfilter-pill demo-subtab-pill active" data-demo-subtab="ALL" onclick="window.setInterestedDemoSubtab('ALL')">
+                    <span>Tous</span> <span id="demo-subtab-count-ALL" class="subfilter-badge">0</span>
+                </button>
+                <button class="subfilter-pill demo-subtab-pill" data-demo-subtab="none" onclick="window.setInterestedDemoSubtab('none')">
+                    <span>Sans démo</span> <span id="demo-subtab-count-none" class="subfilter-badge">0</span>
+                </button>
+                ${DEMO_STAGES.map(st => `
+                <button class="subfilter-pill demo-subtab-pill" data-demo-subtab="${st.key}" onclick="window.setInterestedDemoSubtab('${st.key}')">
+                    <span>${st.fr}</span> <span id="demo-subtab-count-${st.key}" class="subfilter-badge" style="background:${st.bg}; color:${st.color};">0</span>
+                </button>
+                `).join('')}
+            </div>
+            <a href="#demos" class="btn btn-xs btn-outline-gold" style="display:inline-flex; align-items:center; gap:5px; font-weight:600; font-size:0.75rem; padding:3px 10px; text-decoration:none;">
+                <span class="material-icons" style="font-size:13px;">web</span> Ouvrir Web Demos →
+            </a>
         </div>
 
         <!-- Leads List/Grid Host Container -->
@@ -714,7 +857,7 @@ export async function initLeads() {
     const storedTab = localStorage.getItem('erp_leads_active_tab');
     const storedSub = localStorage.getItem('erp_leads_active_subfilter');
 
-    const validFilters = ['ALL', 'NEW', 'AUDITED', 'APPROVED', 'CONTACTED', 'INTERESTED', 'COLD_NURTURE', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED'];
+    const validFilters = ['ALL', 'NEW', 'AUDITED', 'APPROVED', 'CONTACTED', 'REPLIED', 'INTERESTED', 'COLD_NURTURE', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED'];
     let initialFilter = urlParams.filter || storedTab || 'NEW';
     if (urlParams.id && !urlParams.filter && !storedTab) {
         initialFilter = 'ALL';
@@ -766,6 +909,9 @@ export async function initLeads() {
     if (window.loadMasterAutoSmsStatus) {
         window.loadMasterAutoSmsStatus();
     }
+    if (window.loadMasterEmailStatus) {
+        window.loadMasterEmailStatus();
+    }
 }
 
 // Subfilter & Master Toggle State
@@ -791,6 +937,202 @@ window.setLeadsSubfilter = (subfilter, syncUrl = true) => {
     applyCurrentSubfilter();
 };
 
+let currentInterestedDemoSubtab = 'ALL';
+let demosByLeadMap = {};
+let demosIndexLoading = false;
+
+function getLeadDemoInfo(lead) {
+    const demo = lead ? demosByLeadMap[lead.id] : null;
+    if (!demo) return { demo: null, stage: 'none' };
+    return { demo, stage: computeDemoStage(demo) };
+}
+
+function updateInterestedDemoSubtabCounts(interestedLeads) {
+    const counts = { ALL: interestedLeads.length, none: 0, draft: 0, ready: 0, sent: 0, viewed: 0, followup: 0 };
+    interestedLeads.forEach(l => {
+        const { stage } = getLeadDemoInfo(l);
+        if (counts[stage] !== undefined) counts[stage]++;
+    });
+    Object.entries(counts).forEach(([k, v]) => {
+        const el = document.getElementById(`demo-subtab-count-${k}`);
+        if (el) el.textContent = v;
+    });
+}
+
+let demosRealtimeSubUnsub = null;
+
+async function ensureInterestedDemosIndex(forceRefresh = false) {
+    if (!demosRealtimeSubUnsub) {
+        demosRealtimeSubUnsub = subscribeDemosByLeadIndex((idx) => {
+            demosByLeadMap = idx.byLeadId || {};
+            if (currentMainFilter === 'INTERESTED' && window.allLeadsCache) {
+                updateInterestedDemoSubtabCounts(window.allLeadsCache);
+                applyCurrentSubfilter();
+            }
+        });
+    }
+    if (demosIndexLoading) return;
+    demosIndexLoading = true;
+    try {
+        const idx = await loadDemosByLeadIndex(forceRefresh);
+        demosByLeadMap = idx.byLeadId || {};
+        if (currentMainFilter === 'INTERESTED' && window.allLeadsCache) {
+            updateInterestedDemoSubtabCounts(window.allLeadsCache);
+            applyCurrentSubfilter();
+        }
+    } catch (e) {
+        console.warn('[Leads] Demos index load failed:', e.message);
+    } finally {
+        demosIndexLoading = false;
+    }
+}
+
+window.setInterestedDemoSubtab = (subtab) => {
+    currentLeadsPage = 1;
+    const valid = ['ALL', 'none', 'draft', 'ready', 'sent', 'viewed', 'followup'];
+    currentInterestedDemoSubtab = valid.includes(subtab) ? subtab : 'ALL';
+    document.querySelectorAll('.demo-subtab-pill').forEach(p => {
+        p.classList.toggle('active', p.dataset.demoSubtab === currentInterestedDemoSubtab);
+    });
+    applyCurrentSubfilter();
+};
+
+window.createDemoForLead = (leadId) => {
+    const lead = (masterLeadsCache || []).find(l => l.id === leadId);
+    if (!lead) return;
+    try {
+        sessionStorage.setItem('demoGenPrefill', JSON.stringify({
+            leadId: lead.id,
+            name: lead.business_name || lead.name || '',
+            city: lead.city || '',
+            email: lead.email || '',
+            phone: lead.phone || lead.phone_number || '',
+            website: lead.website || ''
+        }));
+    } catch (_) {}
+    window.location.hash = '#demos';
+};
+
+function formatLeadDemoBadge(lead) {
+    const { demo, stage } = getLeadDemoInfo(lead);
+    const parts = [];
+    if (demo) {
+        const meta = getDemoStageMeta(stage);
+        const views = getDemoViewsTotal(demo);
+        const extra = views > 0 ? ` · 👀 ${views}×` : '';
+        parts.push(`<a href="#demos?id=${encodeURIComponent(demo.id)}" onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:700;text-decoration:none;background:${meta.bg};color:${meta.color};border:1px solid ${meta.border};" title="Ouvrir la démo liée dans Web Demos"><span class="material-icons" style="font-size:12px;">${meta.icon}</span>Démo : ${meta.fr}${extra}</a>`);
+    } else if (currentMainFilter === 'INTERESTED') {
+        parts.push(`<button type="button" onclick="event.stopPropagation(); window.createDemoForLead('${lead.id}')" style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:600;background:rgba(223,165,58,0.1);color:var(--gold);border:1px dashed rgba(223,165,58,0.4);cursor:pointer;" title="Créer une démo IA pour ce prospect">+ Démo IA</button>`);
+    }
+
+    if (lead.assignedSellerId && lead.assignedSellerName) {
+        const stLabels = { TO_CALL: 'À appeler', NO_ANSWER: 'Sans rép.', CALLBACK: 'À rappeler', BOOKED: 'RDV fixé', NOT_INTERESTED: 'Refus' };
+        const stTxt = stLabels[lead.sellerCallStatus] || 'Attribué';
+        parts.push(`<button type="button" onclick="event.stopPropagation(); window.openAssignSellerModal('${lead.id}')" style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:700;background:rgba(167,139,250,0.14);color:#C4B5FD;border:1px solid rgba(167,139,250,0.38);cursor:pointer;" title="Réattribuer ou renvoyer le SMS au vendeur externe"><span class="material-icons" style="font-size:12px;">support_agent</span>${escapeHtml(lead.assignedSellerName)} · ${stTxt}</button>`);
+    } else if (currentMainFilter === 'INTERESTED') {
+        parts.push(`<button type="button" onclick="event.stopPropagation(); window.openAssignSellerModal('${lead.id}')" style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:999px;font-size:0.7rem;font-weight:600;background:rgba(167,139,250,0.08);color:#C4B5FD;border:1px dashed rgba(167,139,250,0.38);cursor:pointer;" title="Attribuer ce prospect à un vendeur externe et lui envoyer un SMS">+ Vendeur</button>`);
+    }
+    return parts.join(' ');
+}
+
+window.openAssignSellerModal = async (leadId) => {
+    const lead = (masterLeadsCache || []).find(l => l.id === leadId);
+    if (!lead) return;
+    const { demo } = getLeadDemoInfo(lead);
+    const demoUrl = demo ? (demo.slug ? `https://solutionsquasar.ca/d/${demo.slug}` : `https://solutionsquasar.ca/demo/index.html?id=${demo.id}`) : '';
+    const erpLink = `https://solutionsquasar.ca/erp/#seller?lead=${encodeURIComponent(lead.id)}`;
+    const defaultSms = [
+        `Quasar - Nouveau prospect a appeler: ${lead.business_name || lead.name || 'Prospect'}${lead.city ? ` (${lead.city})` : ''}`,
+        lead.phone ? `Tel: ${lead.phone}` : null,
+        demoUrl ? `Demo: ${demoUrl}` : null,
+        `Script: "Salut, je vous ai envoye une demo web, l'avez-vous recue ?"`,
+        `Fiche ERP: ${erpLink}`
+    ].filter(Boolean).join('\n');
+
+    const bg = document.createElement('div');
+    bg.className = 'modal-overlay';
+    bg.style.cssText = 'position:fixed;inset:0;background:rgba(5,7,11,.8);backdrop-filter:blur(6px);z-index:2400;display:flex;align-items:center;justify-content:center;padding:14px;';
+    bg.innerHTML = `<div class="card" style="width:520px;max-width:96vw;background:#13171F;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div>
+                <h3 style="margin:0;font-size:1.05rem;color:var(--gold);">Attribuer à un vendeur externe</h3>
+                <div class="text-xs text-muted">${escapeHtml(lead.business_name || '')} ${lead.city ? '· ' + escapeHtml(lead.city) : ''}</div>
+            </div>
+            <button type="button" class="icon-btn" data-close><span class="material-icons">close</span></button>
+        </div>
+        <div class="form-group">
+            <label class="form-label">Vendeur externe</label>
+            <select id="assign-seller-select" class="form-input" style="background:#0C0F15;color:#fff;"><option value="">Chargement des vendeurs…</option></select>
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:.82rem;color:#E2E8F0;cursor:pointer;">
+                <input type="checkbox" id="assign-seller-sms" checked>
+                <span>Envoyer le SMS récapitulatif sur son cellulaire</span>
+            </label>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+            <label class="form-label">Texte du SMS envoyé au vendeur</label>
+            <textarea id="assign-seller-msg" class="form-input" rows="5" style="font-size:.8rem;background:#0C0F15;color:#E2E8F0;">${escapeHtml(defaultSms)}</textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+            <button type="button" class="btn btn-secondary" data-close>Annuler</button>
+            <button type="button" class="btn btn-primary" id="assign-seller-submit">Attribuer &amp; Envoyer SMS</button>
+        </div>
+    </div>`;
+
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
+    document.body.appendChild(bg);
+
+    const sel = bg.querySelector('#assign-seller-select');
+    const submitBtn = bg.querySelector('#assign-seller-submit');
+    try {
+        const token = await (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(localStorage.getItem('authToken')));
+        const r = await fetch(`${API_BASE}/api/seller/admin/sellers`, { headers: { Authorization: `Bearer ${token}` } });
+        const d = await r.json();
+        const sellers = (d.sellers || []).filter(s => s.sellerActive !== false);
+        if (!sellers.length) {
+            sel.innerHTML = `<option value="">Aucun vendeur externe — créez-en un dans Équipe (#team)</option>`;
+            submitBtn.disabled = true;
+        } else {
+            sel.innerHTML = sellers.map(s => `<option value="${s.id}" ${s.id === lead.assignedSellerId ? 'selected' : ''}>${escapeHtml(s.name)} · ${escapeHtml(s.role || 'Vendeur')} (${escapeHtml(s.phone || 'Sans cell')})</option>`).join('');
+        }
+    } catch (e) {
+        sel.innerHTML = `<option value="">Erreur : ${escapeHtml(e.message)}</option>`;
+        submitBtn.disabled = true;
+    }
+
+    submitBtn.onclick = async () => {
+        const sellerId = sel.value;
+        if (!sellerId) return;
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Envoi en cours…';
+        try {
+            const token = await (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(localStorage.getItem('authToken')));
+            const sendSms = bg.querySelector('#assign-seller-sms').checked;
+            const customSmsText = bg.querySelector('#assign-seller-msg').value.trim();
+            const r = await fetch(`${API_BASE}/api/seller/admin/assign`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ leadId, sellerId, sendSms, customSmsText })
+            });
+            const res = await r.json();
+            if (!res.success) throw new Error(res.error || 'Échec attribution');
+            lead.assignedSellerId = sellerId;
+            lead.assignedSellerName = res.assignedSellerName;
+            lead.sellerCallStatus = lead.sellerCallStatus || 'TO_CALL';
+            const detailSellerBtn = document.querySelector('#lead-detail-seller-btn span:last-child');
+            if (detailSellerBtn) detailSellerBtn.textContent = res.assignedSellerName;
+            bg.remove();
+            renderLeads(window.currentFilteredLeads || window.allLeadsCache);
+            window.showToast?.(res.smsSent ? `✓ Attribué à ${res.assignedSellerName} + SMS envoyé !` : `✓ Attribué à ${res.assignedSellerName}${res.smsError ? ` (SMS non envoyé : ${res.smsError})` : ''}`, 'success');
+        } catch (err) {
+            window.showToast?.(`Erreur : ${err.message}`, 'error');
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Attribuer & Envoyer SMS';
+        }
+    };
+};
+
 function applyCurrentSubfilter() {
     if (!window.allLeadsCache) return;
     let list = [...window.allLeadsCache];
@@ -807,9 +1149,158 @@ function applyCurrentSubfilter() {
         }
     }
 
+    if (currentMainFilter === 'INTERESTED' && currentInterestedDemoSubtab !== 'ALL') {
+        list = list.filter(l => getLeadDemoInfo(l).stage === currentInterestedDemoSubtab);
+    }
+
+    // Keep the search typed in the box: real-time updates of the list come through here too
+    list = searchLeads(list);
+
     window.currentFilteredLeads = list;
     renderLeads(list);
 }
+
+const LEAD_SEARCH_OPTIONS = {
+    keys: [
+        { name: 'business_name', weight: 3 },
+        { name: 'name', weight: 2.5 },
+        { name: 'dm_name', weight: 1.5 },
+        { name: 'city', weight: 1.5 },
+        { name: 'phone', weight: 1.5 },
+        { name: 'phone_number', weight: 1.5 },
+        { name: 'email', weight: 1.2 },
+        { name: 'state', weight: 1 },
+        { name: 'category', weight: 1 },
+        { name: 'website', weight: 0.8 },
+        { name: 'discovered_query', weight: 0.5 }
+    ],
+    threshold: 0.22,
+    ignoreLocation: true,
+    minMatchCharLength: 2
+};
+
+const normSearchText = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function indexLeadForSearch(l) {
+    if (!l) return l;
+    l._searchTitle = normSearchText(`${l.business_name || ''} ${l.name || ''}`);
+    l._searchFull = normSearchText(`${l.business_name || ''} ${l.name || ''} ${l.dm_name || ''} ${l.city || ''} ${l.state || ''} ${l.category || ''} ${l.email || ''} ${l.website || ''} ${l.discovered_query || ''} ${l.phone || ''} ${l.phone_number || ''}`);
+    l._searchDigits = String(l.phone || l.phone_number || '').replace(/\D/g, '');
+    l._sortTs = l.created_at ? (Date.parse(l.created_at) || 0) : 0;
+    return l;
+}
+
+function matchLeadsQuery(list, q) {
+    const qNorm = normSearchText(q);
+    const tokens = qNorm.split(/\s+/).filter(Boolean);
+    const qDigits = q.replace(/\D/g, '');
+    const exactPrimary = [];
+    const exactSecondary = [];
+    for (const l of list) {
+        const titleHay = l._searchTitle !== undefined ? l._searchTitle : normSearchText(`${l.business_name || ''} ${l.name || ''}`);
+        const fullHay = l._searchFull !== undefined ? l._searchFull : normSearchText(`${l.business_name || ''} ${l.name || ''} ${l.dm_name || ''} ${l.city || ''} ${l.state || ''} ${l.category || ''} ${l.email || ''} ${l.website || ''} ${l.discovered_query || ''} ${l.phone || ''} ${l.phone_number || ''}`);
+        const phoneDigits = l._searchDigits !== undefined ? l._searchDigits : String(l.phone || l.phone_number || '').replace(/\D/g, '');
+        const tokenMatch = tokens.every(t => fullHay.includes(t));
+        const phoneMatch = qDigits.length >= 4 && phoneDigits.includes(qDigits);
+        if (tokenMatch || phoneMatch) {
+            if (tokens.every(t => titleHay.includes(t))) exactPrimary.push(l);
+            else exactSecondary.push(l);
+        }
+    }
+    if (exactPrimary.length || exactSecondary.length) {
+        return [...exactPrimary, ...exactSecondary];
+    }
+    if (typeof Fuse === 'function') {
+        return new Fuse(list, LEAD_SEARCH_OPTIONS).search(q).map(r => r.item);
+    }
+    return [];
+}
+
+/** Leads of `list` matching the text in the search box (all of them when the box is empty). */
+function searchLeads(list) {
+    const input = document.getElementById('lead-search-input');
+    const clearBtn = document.getElementById('lead-search-clear');
+    const q = (input?.value || '').trim();
+    if (clearBtn) clearBtn.style.display = q ? 'block' : 'none';
+    if (!q) return list;
+    return matchLeadsQuery(list, q);
+}
+
+window.renderLeadSearchSuggestions = () => {
+    const box = document.getElementById('lead-search-suggestions');
+    const input = document.getElementById('lead-search-input');
+    if (!box || !input) return;
+    const q = input.value.trim();
+    if (!q) { box.style.display = 'none'; box.innerHTML = ''; return; }
+
+    const inTab = matchLeadsQuery(window.allLeadsCache || [], q);
+    let matches = inTab;
+    let fromAllTabs = false;
+    if (!matches.length && currentMainFilter !== 'ALL' && Array.isArray(window.masterLeadsCache)) {
+        matches = matchLeadsQuery(window.masterLeadsCache, q);
+        fromAllTabs = matches.length > 0;
+    }
+
+    if (!matches.length) {
+        box.innerHTML = `<div style="padding:10px 12px; font-size:0.8rem; color:#94A3B8;">Aucun prospect trouvé pour « <strong style="color:#F8FAFC;">${escapeHtml(q)}</strong> »</div>`;
+        box.style.display = 'block';
+        return;
+    }
+
+    const header = fromAllTabs
+        ? `<div style="padding:5px 8px 6px; font-size:0.71rem; color:#F59E0B; border-bottom:1px solid rgba(255,255,255,0.07); margin-bottom:4px;">0 dans cet onglet · <strong>${matches.length}</strong> trouvé${matches.length > 1 ? 's' : ''} dans tous les leads :</div>`
+        : `<div style="padding:4px 8px 6px; font-size:0.71rem; color:#94A3B8; border-bottom:1px solid rgba(255,255,255,0.07); margin-bottom:4px;"><strong>${matches.length}</strong> résultat${matches.length > 1 ? 's' : ''} · cliquer pour ouvrir</div>`;
+
+    const escRe = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const hlRe = new RegExp(`(${escRe})`, 'ig');
+    const hl = (s) => escapeHtml(s || '').replace(hlRe, '<mark style="background:rgba(223,165,58,0.28); color:#FDE68A; border-radius:3px; padding:0 2px;">$1</mark>');
+
+    box.innerHTML = header + matches.slice(0, 8).map(l => {
+        const cfg = getStatusConfig(l);
+        const loc = [l.city, l.state].filter(Boolean).join(', ');
+        const ph = l.phone || l.phone_number || '';
+        return `<div onmousedown="event.preventDefault(); window.pickLeadSuggestion('${l.id}')" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border-radius:7px; cursor:pointer; transition:background .12s;" onmouseover="this.style.background='rgba(255,255,255,0.06)'" onmouseout="this.style.background='transparent'">
+            <div style="min-width:0;">
+                <div style="font-size:0.83rem; font-weight:600; color:#F8FAFC; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${hl(l.business_name || l.name || 'Sans nom')}</div>
+                <div style="font-size:0.72rem; color:#94A3B8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${loc ? hl(loc) : ''}${loc && ph ? ' · ' : ''}${ph ? hl(ph) : ''}</div>
+            </div>
+            <span class="lead-status-pill ${cfg.className}" style="flex-shrink:0; font-size:0.68rem;">${cfg.label}</span>
+        </div>`;
+    }).join('');
+    box.style.display = 'block';
+};
+
+window.pickLeadSuggestion = (leadId) => {
+    const box = document.getElementById('lead-search-suggestions');
+    if (box) box.style.display = 'none';
+    if (typeof window.openLeadDetail === 'function') window.openLeadDetail(leadId);
+};
+
+if (!window._leadSearchOutsideBound) {
+    window._leadSearchOutsideBound = true;
+    document.addEventListener('click', (e) => {
+        const wrap = document.querySelector('.leads-search-wrap');
+        const box = document.getElementById('lead-search-suggestions');
+        if (box && wrap && !wrap.contains(e.target)) box.style.display = 'none';
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const box = document.getElementById('lead-search-suggestions');
+            if (box) box.style.display = 'none';
+        }
+    });
+}
+
+window.clearLeadSearch = () => {
+    const input = document.getElementById('lead-search-input');
+    const box = document.getElementById('lead-search-suggestions');
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+    window.handleLeadSearch('');
+};
 
 function updateSubfilterCounts(leads) {
     const list = leads || [];
@@ -834,6 +1325,9 @@ window.isMasterAutoSmsEnabled = true;
 window.isMasterDryRun = false;
 let smsHeartbeatInterval = null;
 let isRunningSmsHeartbeat = false;
+
+// Leads with no sequence open to their country: not retried automatically until the page is reloaded
+const noSequenceLeads = new Set();
 
 window.enrollLeadSequenceFromRow = async (leadId, silent = false) => {
     if (!leadId) return false;
@@ -874,7 +1368,7 @@ window.enrollLeadSequenceFromRow = async (leadId, silent = false) => {
         const resData = await resp.json();
         if (resData && resData.success) {
             syncLeadInAllCaches(leadId, {
-                activeSequenceId: sequenceId,
+                activeSequenceId: resData.sequenceId || sequenceId,
                 sequenceName: resData.sequenceName || sequenceId,
                 sequenceInstanceId: resData.instanceId,
                 sequenceStatus: 'ACTIVE',
@@ -887,7 +1381,9 @@ window.enrollLeadSequenceFromRow = async (leadId, silent = false) => {
             }
             renderLeads(window.currentFilteredLeads || window.allLeadsCache);
             return true;
-        } else if (!silent && window.showToast) {
+        }
+        if (resData?.blockedCountry) noSequenceLeads.add(leadId);
+        if (!silent && window.showToast) {
             window.showToast(resData?.reason || resData?.error || "Impossible de programmer la séquence", "warning");
         }
     } catch (err) {
@@ -923,13 +1419,14 @@ window.runSmsSequenceHeartbeat = async (manualNotify = false) => {
                     window.showToast(`Synchronisation SMS terminée (${data.processedCount || 0} envoyé(s), ${data.enrolledCount || 0} programmé(s))`, 'success');
                 }
             }
-        } catch (_) {}
+        } catch (_) { }
 
         // 2. Client-side safety net: auto-enroll up to 4 APPROVED mobile leads missing a sequence
         if (window.isMasterAutoSmsEnabled !== false && Array.isArray(masterLeadsCache)) {
             const unsequenced = masterLeadsCache.filter(l => {
                 const st = String(l.status || '').toUpperCase().trim();
                 return st === 'APPROVED' &&
+                    !noSequenceLeads.has(l.id) &&
                     l.phone_type === 'mobile' &&
                     l.sms_eligible !== false &&
                     !l.sequenceStatus &&
@@ -949,6 +1446,45 @@ window.runSmsSequenceHeartbeat = async (manualNotify = false) => {
         }
     } finally {
         isRunningSmsHeartbeat = false;
+    }
+};
+
+// Forces one send cycle now (same work as the 2-minute cron: enrolls approved leads, sends due steps,
+// follow-ups). Steps whose time has not come yet stay scheduled; legal hours and the global pause still apply.
+let isForcingSmsCycle = false;
+window.forceSmsSequenceCycle = async (leadId = null, btn = null) => {
+    if (isForcingSmsCycle) return;
+    isForcingSmsCycle = true;
+    const label = btn?.querySelector('[data-label]');
+    const prevText = label?.textContent;
+    if (btn) btn.disabled = true;
+    if (label) label.textContent = 'Cycle en cours…';
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const resp = await fetch(`${API_BASE}/api/sequences/process-due`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.success === false) throw new Error(data.error || `HTTP ${resp.status}`);
+        if (data.skipped) {
+            window.showToast?.('Un cycle d\'envoi est déjà en cours. Réessayez dans une minute.', 'warning');
+        } else {
+            const parts = [`${data.processedCount || 0} étape(s) envoyée(s)`, `${data.enrolledCount || 0} séquence(s) programmée(s)`];
+            if (data.rescheduledCount) parts.push(`${data.rescheduledCount} reportée(s) au prochain créneau légal`);
+            const paused = data.paused ? ' · Envoi auto en pause : seules les séquences de test partent.' : '';
+            window.showToast?.(`Cycle d'envoi terminé : ${parts.join(', ')}.${paused}`, data.paused ? 'warning' : 'success');
+        }
+        if (leadId && document.getElementById('lead-sequence-timeline-container')) {
+            const lead = (Array.isArray(masterLeadsCache) && masterLeadsCache.find(l => l.id === leadId)) || null;
+            window.loadLeadSequenceTimeline(leadId, lead);
+        }
+    } catch (err) {
+        window.showToast?.(`Cycle d'envoi impossible : ${err.message}`, 'error');
+    } finally {
+        isForcingSmsCycle = false;
+        if (btn && btn.isConnected) btn.disabled = false;
+        if (label && label.isConnected) label.textContent = prevText;
     }
 };
 
@@ -1032,11 +1568,80 @@ window.toggleMasterAutoSms = async () => {
     }
 };
 
+// --- Master switch for real prospecting emails (settings.emailLiveEnabled, same as Séquences & IA → Réglages & envois) ---
+const emailAuthHeaders = async () => ({
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${await auth.currentUser?.getIdToken() || localStorage.getItem('authToken')}`
+});
+
+window.updateMasterEmailUI = (isEnabled, gmailConnected) => {
+    const btn = document.getElementById('btn-master-email');
+    const label = document.getElementById('master-email-label');
+    const dot = btn?.querySelector('.status-dot');
+    if (!btn) return;
+    const [color, bg, border, text, title] = isEnabled
+        ? ['#22C55E', 'rgba(34,197,94,0.12)', 'rgba(34,197,94,0.4)', 'Courriels : ACTIFS', 'Les étapes courriel partent aux prospects. Cliquer pour mettre en pause.']
+        : ['#EF4444', 'rgba(239,68,68,0.12)', 'rgba(239,68,68,0.4)', 'Courriels : EN PAUSE', 'Les étapes courriel attendent (rien n\'est envoyé ni perdu). Cliquer pour activer.'];
+    btn.style.borderColor = border;
+    btn.style.background = bg;
+    btn.style.color = isEnabled ? '#4ADE80' : '#FCA5A5';
+    btn.title = gmailConnected === false ? 'Gmail de Quasar non connecté : les courriels ne peuvent pas partir.' : title;
+    if (label) label.textContent = gmailConnected === false && isEnabled ? 'Courriels : Gmail non connecté' : text;
+    if (dot) { dot.style.background = color; dot.style.boxShadow = `0 0 8px ${color}`; }
+};
+
+window.loadMasterEmailStatus = async () => {
+    try {
+        const headers = await emailAuthHeaders();
+        const [sResp, gResp] = await Promise.all([
+            fetch(`${API_BASE}/api/sequences/settings`, { headers }),
+            fetch(`${API_BASE}/api/integrations/gmail/status`, { headers }).catch(() => null)
+        ]);
+        const sData = await sResp.json();
+        const gData = gResp ? await gResp.json().catch(() => ({})) : {};
+        window.isMasterEmailEnabled = sData.success ? sData.settings?.emailLiveEnabled === true : false;
+        window.isQuasarGmailConnected = gData.connected === true;
+        window.updateMasterEmailUI(window.isMasterEmailEnabled, window.isQuasarGmailConnected);
+    } catch (_) {
+        window.updateMasterEmailUI(false);
+    }
+};
+
+window.toggleMasterEmail = async () => {
+    const nextState = !window.isMasterEmailEnabled;
+    if (nextState) {
+        if (window.isQuasarGmailConnected !== true) {
+            showToast("Connectez d'abord le Gmail de Quasar (Séquences & IA → Réglages & envois → Connecter Gmail).", 'warning');
+            return;
+        }
+        const ok = await window.erpConfirm('Les étapes courriel des séquences partiront aux prospects, dans leur plage légale (lun–ven 9 h 30–18 h) et sous la limite quotidienne. Activer ?', 'Activer les courriels réels');
+        if (!ok) return;
+    }
+    try {
+        const headers = await emailAuthHeaders();
+        const current = await (await fetch(`${API_BASE}/api/sequences/settings`, { headers })).json();
+        if (!current.success) throw new Error(current.error || 'Réglages introuvables');
+        const resp = await fetch(`${API_BASE}/api/sequences/settings`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ...current.settings, emailLiveEnabled: nextState })
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'Échec');
+        window.isMasterEmailEnabled = data.settings?.emailLiveEnabled === true;
+        window.updateMasterEmailUI(window.isMasterEmailEnabled, window.isQuasarGmailConnected);
+        showToast(window.isMasterEmailEnabled ? 'Courriels de prospection activés.' : 'Courriels de prospection en pause.', window.isMasterEmailEnabled ? 'success' : 'warning');
+    } catch (e) {
+        console.error('Toggle email error:', e);
+        showToast('Impossible de changer le réglage des courriels : ' + e.message, 'error');
+    }
+};
+
 // Batch Verify Approved Phones
 window.batchVerifyApprovedPhones = async () => {
     if (!window.allLeadsCache) return;
     const unverifiedLeads = window.allLeadsCache.filter(l => (!l.phone_type || l.phone_type === 'unknown') && Boolean(l.phone || l.phone_number));
-    
+
     if (unverifiedLeads.length === 0) {
         showToast("Tous les leads de cette liste sont déjà qualifiés !", "info");
         return;
@@ -1094,7 +1699,7 @@ window.setViewMode = (mode) => {
     currentViewMode = mode;
     try {
         localStorage.setItem('erp_leads_view_mode', mode);
-    } catch (e) {}
+    } catch (e) { }
 
     const btnGrid = document.getElementById('btn-view-grid');
     const btnList = document.getElementById('btn-view-list');
@@ -1107,34 +1712,11 @@ window.setViewMode = (mode) => {
 window.allLeadsCache = [];
 window.currentFilteredLeads = null;
 
-window.handleLeadSearch = (query) => {
+window.handleLeadSearch = () => {
     currentLeadsPage = 1;
-    if (!query || !query.trim()) {
-        window.currentFilteredLeads = window.allLeadsCache;
-        renderLeads(window.allLeadsCache);
-        return;
-    }
-
-    const options = {
-        keys: [
-            'business_name',
-            'city',
-            'state',
-            'category',
-            'dm_name',
-            'phone',
-            'discovered_query'
-        ],
-        threshold: 0.35,
-        ignoreLocation: true
-    };
-
-    const fuse = new Fuse(window.allLeadsCache, options);
-    const results = fuse.search(query.trim());
-    const filtered = results.map(r => r.item);
-
-    window.currentFilteredLeads = filtered;
-    renderLeads(filtered);
+    // Same path as the real-time refresh: tab + sub-filter + search text, so an update never drops the search
+    applyCurrentSubfilter();
+    window.renderLeadSearchSuggestions();
 };
 
 window.setLeadsPage = (page) => {
@@ -1162,7 +1744,7 @@ window.setLeadsPageSize = (size) => {
     leadsPageSize = parsed;
     try {
         localStorage.setItem('erp_leads_page_size', parsed);
-    } catch (_) {}
+    } catch (_) { }
 
     currentLeadsPage = 1;
     updateLeadsUrlParams({ page: 1 });
@@ -1285,14 +1867,14 @@ function renderLeads(leads) {
     if (currentViewMode === 'list') {
         let rowsHtml = '';
         pagedLeads.forEach((data) => {
-            const statusCfg = getStatusConfig(data.status);
+            const statusCfg = getStatusConfig(data);
             const regionBadge = formatRegionBadge(data);
             const catBadge = formatCategoryBadge(data);
             const scoreBadge = formatScoreBadge(data);
             const sequenceBadge = formatSequenceBadge(data);
             const phoneBadge = formatPhoneBadge(data);
 
-            const ratingHtml = data.google_rating 
+            const ratingHtml = data.google_rating
                 ? `<span style="display:inline-flex; align-items:center; gap:3px; font-weight:600; color:var(--gold); font-size:0.82rem;">
                      ${SVG_ICONS.star} ${data.google_rating} <span class="text-muted" style="font-weight:400; font-size:0.75rem;">(${data.google_reviews_count || 0})</span>
                    </span>`
@@ -1318,6 +1900,7 @@ function renderLeads(leads) {
                             ${formatLanguageBadge(data)}
                             ${catBadge}
                             ${phoneBadge}
+                            ${formatLeadDemoBadge(data)}
                         </div>
                     </div>
 
@@ -1334,14 +1917,7 @@ function renderLeads(leads) {
                         ${formatNextSendBadge(data)}
                     </div>
 
-                    <!-- Col 4: Décideur -->
-                    <div class="lead-col-dm" title="${escapeHtml(data.dm_name || 'Dirigeant à qualifier')}">
-                        ${data.dm_name 
-                            ? `<span style="color:#94A3B8; display:inline-flex;">${SVG_ICONS.user}</span> <strong class="truncate" style="color:var(--text-main); font-size:0.82rem;">${escapeHtml(data.dm_name)}</strong>` 
-                            : '<span class="text-muted truncate" style="font-size:0.8rem; opacity:0.55;">Dirigeant à qualifier</span>'}
-                    </div>
-
-                    <!-- Col 5: Actions Rapides -->
+                    <!-- Col 4: Actions Rapides -->
                     <div class="lead-col-actions" onclick="event.stopPropagation()">
                         ${!hasPhone ? `
                             <button class="lead-action-btn sms-btn" style="opacity:0.35; cursor:not-allowed;" onclick="window.showToast('Aucun numéro de téléphone enregistré pour ce lead.', 'warning')" title="Aucun numéro disponible">
@@ -1384,7 +1960,6 @@ function renderLeads(leads) {
                         <div class="lead-col-info">Entreprise & Catégorie</div>
                         <div class="lead-col-rating">Avis Google</div>
                         <div class="lead-col-ai">Audit IA & Séquence</div>
-                        <div class="lead-col-dm">Décideur</div>
                         <div class="lead-col-actions">Actions</div>
                     </div>
                     ${rowsHtml}
@@ -1398,7 +1973,7 @@ function renderLeads(leads) {
     // GRID VIEW MODE
     let html = '';
     pagedLeads.forEach((data) => {
-        const statusCfg = getStatusConfig(data.status);
+        const statusCfg = getStatusConfig(data);
         const regionBadge = formatRegionBadge(data);
         const catBadge = formatCategoryBadge(data);
         const scoreBadge = formatScoreBadge(data);
@@ -1406,7 +1981,7 @@ function renderLeads(leads) {
         const phoneBadge = formatPhoneBadge(data);
 
         // Rating
-        const ratingHtml = data.google_rating 
+        const ratingHtml = data.google_rating
             ? `<span style="display:inline-flex; align-items:center; gap:3px; font-weight:600; color:var(--gold); font-size:0.8rem;">
                  ${SVG_ICONS.star} ${data.google_rating} <span class="text-muted" style="font-weight:400; font-size:0.75rem;">(${data.google_reviews_count || 0})</span>
                </span>`
@@ -1434,6 +2009,7 @@ function renderLeads(leads) {
                             ${formatLanguageBadge(data)}
                             ${catBadge}
                             ${phoneBadge}
+                            ${formatLeadDemoBadge(data)}
                         </div>
                     </div>
                     <div style="text-align:right; flex-shrink:0;">
@@ -1532,6 +2108,7 @@ function updateFilterCounts(leads) {
         AUDITED: 0,
         APPROVED: 0,
         CONTACTED: 0,
+        REPLIED: 0,
         INTERESTED: 0,
         COLD_NURTURE: 0,
         MEETING_SCHEDULED: 0,
@@ -1544,13 +2121,14 @@ function updateFilterCounts(leads) {
         if (status === 'NEW') counts.NEW++;
         else if (status === 'APPROVED') counts.APPROVED++;
         else if (status === 'CONTACTED') counts.CONTACTED++;
+        else if (status === 'REPLIED') counts.REPLIED++;
         else if (status === 'INTERESTED') counts.INTERESTED++;
         else if (status === 'COLD_NURTURE') counts.COLD_NURTURE++;
         else if (status === 'MEETING_SCHEDULED') counts.MEETING_SCHEDULED++;
         else if (status === 'CLIENT') counts.CLIENT++;
         else if (isArchivedOrExcludedStatus(status)) counts.REJECTED++;
 
-        if (l.lastAudit || l.audit_date || l.confidence_score !== undefined || l.leadCategory) {
+        if (l.full_audit?.doneId || l.audit_date || l.confidence_score !== undefined || l.leadCategory) {
             counts.AUDITED++;
         }
     });
@@ -1588,7 +2166,7 @@ function filterAndRenderActiveLeads(statusFilter) {
     if (statusFilter === 'ALL') {
         window.allLeadsCache = [...masterLeadsCache];
     } else if (statusFilter === 'AUDITED') {
-        window.allLeadsCache = masterLeadsCache.filter(l => Boolean(l.lastAudit || l.audit_date || l.confidence_score !== undefined || l.leadCategory));
+        window.allLeadsCache = masterLeadsCache.filter(l => Boolean(l.full_audit?.doneId || l.audit_date || l.confidence_score !== undefined || l.leadCategory));
     } else if (statusFilter === 'REJECTED') {
         window.allLeadsCache = masterLeadsCache.filter(l => isArchivedOrExcludedStatus(l.status));
     } else if (statusFilter === 'INTERESTED') {
@@ -1612,6 +2190,17 @@ function filterAndRenderActiveLeads(statusFilter) {
         }
     }
 
+    const demoSubtabsBar = document.getElementById('leads-demo-subtabs-bar');
+    if (demoSubtabsBar) {
+        if (statusFilter === 'INTERESTED') {
+            demoSubtabsBar.style.display = 'flex';
+            updateInterestedDemoSubtabCounts(window.allLeadsCache);
+            ensureInterestedDemosIndex();
+        } else {
+            demoSubtabsBar.style.display = 'none';
+        }
+    }
+
     applyCurrentSubfilter();
 }
 
@@ -1621,12 +2210,10 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
 
     currentMainFilter = statusFilter;
 
-    const searchInput = document.getElementById('lead-search-input');
-    if (searchInput) searchInput.value = '';
-
-    // If real-time listener is already running and cache exists, instant in-memory tab switch
+    // If real-time listener is already running and cache exists, instant in-memory tab switch (keeps active search)
     if (masterLeadsCache && masterLeadsCache.length > 0 && !forceRefresh && leadsSnapshotUnsubscribe) {
         filterAndRenderActiveLeads(statusFilter);
+        window.renderLeadSearchSuggestions();
         return;
     }
 
@@ -1642,12 +2229,12 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
             if (isInitial) {
                 masterLeadsCache = [];
                 querySnapshot.forEach(docSnap => {
-                    masterLeadsCache.push({ ...docSnap.data(), id: docSnap.id });
+                    masterLeadsCache.push(indexLeadForSearch({ ...docSnap.data(), id: docSnap.id }));
                 });
             } else {
                 // Reactive incremental sync
                 querySnapshot.docChanges().forEach(change => {
-                    const leadData = { ...change.doc.data(), id: change.doc.id };
+                    const leadData = indexLeadForSearch({ ...change.doc.data(), id: change.doc.id });
                     const idx = masterLeadsCache.findIndex(l => l.id === change.doc.id);
 
                     if (change.type === 'added') {
@@ -1666,12 +2253,8 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
 
             window.masterLeadsCache = masterLeadsCache;
 
-            // Client-side Sort (Newest First)
-            masterLeadsCache.sort((a, b) => {
-                const dateA = a.created_at ? new Date(a.created_at) : new Date(0);
-                const dateB = b.created_at ? new Date(b.created_at) : new Date(0);
-                return dateB - dateA;
-            });
+            // Fast numeric Client-side Sort (Newest First, avoids ~50k Date allocations)
+            masterLeadsCache.sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
 
             // Update Counter Badges on every filter button in real-time
             updateFilterCounts(masterLeadsCache);
@@ -1785,17 +2368,6 @@ window.openLeadDetail = async (data, updateUrl = true) => {
 
 
 
-    // Set Global Audit for Popup access
-    if (lead.lastAudit) {
-        window.lastAuditReport = {
-            ...lead.lastAudit,
-            leadId: lead.id,
-            reportPdfUrl: lead.reportPdfUrl || null // Include stored PDF URL if available
-        };
-    } else {
-        window.lastAuditReport = null;
-    }
-
     const teamOptions = await getTeamDropdownOptions(lead.assigned_agent_id);
     const enriched = lead.enriched_data || {};
     const hasEnrichment = Object.keys(enriched).length > 0;
@@ -1804,17 +2376,18 @@ window.openLeadDetail = async (data, updateUrl = true) => {
     const normStatus = getLeadCanonicalStatus(lead);
 
     overlay.innerHTML = `
-        <div class="detail-overlay" data-lead-detail-id="${lead.id}" style="flex-direction: row; padding:0; height: 100%; max-height: 100vh; overflow: hidden;">
+        <div class="detail-overlay lead-detail-root" data-lead-detail-id="${lead.id}" style="flex-direction: row; padding:0; height: 100%; max-height: 100vh; overflow: hidden;">
             
             <!-- 1. FULL HEIGHT SIDEBAR (Left) -->
-            <div class="detail-sidebar" id="lead-sidebar" style="width: ${savedSidebarWidth}; min-width: 380px; max-width: 900px; background: var(--bg-card); border-right: 1px solid var(--border); position: relative; height: 100%; max-height: 100vh; overflow: hidden; display: flex; flex-direction: column; z-index: 20;">
+            <div class="detail-sidebar lead-detail-sidebar" id="lead-sidebar" style="width: ${savedSidebarWidth}; min-width: 380px; max-width: 900px; background: var(--bg-card); border-right: 1px solid var(--border); position: relative; height: 100%; max-height: 100vh; overflow: hidden; display: flex; flex-direction: column; z-index: 20;">
                 
                 <!-- SCROLLABLE BODY (Padding-bottom ensures content is never covered by floating action bar) -->
-                <div style="flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; padding-bottom: 78px;">
+                <div class="lead-detail-scroll">
 
                 <!-- SECTION 1: IDENTITY -->
-                <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border);">
-                    <div class="form-group" style="margin-bottom: 8px;">
+                <section class="lead-card">
+                    ${leadCardHead('identity', 'Entreprise')}
+                    <div class="form-group" style="margin-bottom: 10px;">
                         <label class="form-label">${t('leads_business_name')}</label>
                         <div style="display: flex; gap: 8px; align-items: center;">
                             <input type="text" id="edit-business-name" class="form-input" value="${escapeHtml(lead.business_name)}" style="font-weight: 600; border-color: rgba(223, 165, 58, 0.2); padding: 8px 12px; font-size: 1rem; flex: 1;">
@@ -1824,8 +2397,8 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                             </button>
                         </div>
                     </div>
-                    <div style="display: flex; gap: 15px; margin-top: 5px;">
-                        <div style="flex: 1;">
+                    <div class="lead-card-pair">
+                        <div style="flex: 1; min-width: 0;">
                             <div class="text-xs text-muted mb-0.5">${t('leads_source_query')}</div>
                             <div class="text-sm font-bold truncate" title="${escapeHtml(lead.discovered_query || 'N/A')}">
                                 <span class="material-icons" style="font-size: 14px; color: var(--gold); margin-right: 4px;">search</span>
@@ -1840,11 +2413,20 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                             </div>
                         </div>
                     </div>
-                </div>
+                </section>
+
+                <!-- SECTION 1.1: LINKED DEMO (prospect_chat.js) -->
+                <section class="lead-card">
+                    ${leadCardHead('demo', 'Démo liée')}
+                    <div id="lead-demo-chat"></div>
+                </section>
+
+                <!-- SECTION 1.2: HIGH-INTENT SEARCHES (lead_keywords.js renders the card head) -->
+                <section class="lead-card" id="lead-keywords"></section>
 
                 <!-- SECTION 1.5: PAIN POINTS (EDITABLE) -->
-                <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border);">
-                    <div class="text-xs text-muted uppercase tracking-wider mb-2 font-bold" style="letter-spacing: 1px;">${t('leads_pain_points')}</div>
+                <section class="lead-card">
+                    ${leadCardHead('pain', t('leads_pain_points'))}
                     <div id="sidebar-pain-selector" style="display:flex; flex-wrap:wrap; gap:5px;">
                         ${['NO_WEBSITE', 'BAD_DESIGN', 'BAD_SEO', 'SLOW_SPEED', 'OTHER'].map(p => {
         const isDir = lead.leadCategory === 'directory_only' || lead.has_directory_only;
@@ -1853,10 +2435,11 @@ window.openLeadDetail = async (data, updateUrl = true) => {
         return `<div class="pain-chip ${isSelected}" onclick="togglePain(this, '${p}')" data-value="${p}" style="font-size: 0.75rem; padding: 4px 10px;">${label}</div>`;
     }).join('')}
                     </div>
-                </div>
+                </section>
 
                 <!-- SECTION 2: CONTACT INTELLIGENCE -->
-                <div style="padding: 0.75rem 1rem; border-bottom: 1px solid var(--border);">
+                <section class="lead-card">
+                    ${leadCardHead('contact', 'Coordonnées')}
                     <div class="form-group" style="margin-bottom: 8px;">
                         <div style="display:flex; align-items:center; gap:8px; background: rgba(0,0,0,0.2); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border);">
                             <span class="material-icons text-muted" style="font-size:1rem;">location_on</span>
@@ -1888,13 +2471,13 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                             <input type="text" id="edit-phone" class="form-input" style="border:none; background:transparent; padding:4px; font-size: 0.85rem; flex:1; min-width:0;" value="${escapeHtml(lead.phone || '')}" placeholder="${t('leads_phone')}">
                             ${lead.phone ? `
                                 <div id="lead-phone-badge-slot" style="flex-shrink:0;">
-                                    ${lead.phone_type === 'mobile' 
-                                        ? `<span class="badge" style="background:rgba(34,197,94,0.15); color:#4ADE80; font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="${escapeHtml(lead.carrier_name || 'Opérateur Mobile')}">📱 Mobile</span>`
-                                        : (lead.phone_type === 'landline'
-                                            ? `<span class="badge" style="background:rgba(148,163,184,0.15); color:#94A3B8; font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="${escapeHtml(lead.carrier_name || 'Ligne Fixe')}">☎️ Fixe</span>`
-                                            : `<button type="button" class="btn btn-xs" onclick="window.verifyLeadPhone('${lead.id}')" style="background:rgba(223,165,58,0.12); color:var(--gold); border:1px solid rgba(223,165,58,0.3); font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="Qualifier la ligne avec Telnyx Lookup (Mobile vs Fixe)">Vérifier</button>`
-                                        )
-                                    }
+                                    ${lead.phone_type === 'mobile'
+                ? `<span class="badge" style="background:rgba(34,197,94,0.15); color:#4ADE80; font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="${escapeHtml(lead.carrier_name || 'Opérateur Mobile')}">📱 Mobile</span>`
+                : (lead.phone_type === 'landline'
+                    ? `<span class="badge" style="background:rgba(148,163,184,0.15); color:#94A3B8; font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="${escapeHtml(lead.carrier_name || 'Ligne Fixe')}">☎️ Fixe</span>`
+                    : `<button type="button" class="btn btn-xs" onclick="window.verifyLeadPhone('${lead.id}')" style="background:rgba(223,165,58,0.12); color:var(--gold); border:1px solid rgba(223,165,58,0.3); font-size:0.68rem; padding:2px 6px; border-radius:4px; font-weight:600;" title="Qualifier la ligne avec Telnyx Lookup (Mobile vs Fixe)">Vérifier</button>`
+                )
+            }
                                 </div>
                             ` : ''}
                         </div>
@@ -1919,22 +2502,30 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                         </div>
                     </div>
 
+                    <div class="lead-card-divider"></div>
                     ${lead.website ? `
-                    <div style="margin-top: 8px;">
+                    <div>
                         <button type="button" class="btn btn-xs ${(!lead.phone || !lead.email) ? 'btn-outline-gold' : 'btn-secondary'}" onclick="window.enrichLeadContactsFromWebsite('${lead.id}')" style="display:flex; align-items:center; justify-content:center; gap:6px; width:100%; padding:5px 10px; font-weight:700; font-size:0.78rem;" title="Scrape le site web pour extraire automatiquement le téléphone et l'email">
                             <span class="material-icons" style="font-size:14px;">travel_explore</span> ${(!lead.phone || !lead.email) ? 'Scanner Contacts Web (Tél & Email)' : 'Re-scanner Coordonnées Web'}
                         </button>
                     </div>
                     ` : ''}
-                </div>
+                    <div style="margin-top: 6px;">
+                        <button type="button" id="btn-find-email-${lead.id}" class="btn btn-xs ${!lead.email ? 'btn-outline-gold' : 'btn-secondary'}" onclick="window.findLeadPublicEmail('${lead.id}')" style="display:flex; align-items:center; justify-content:center; gap:6px; width:100%; padding:5px 10px; font-weight:700; font-size:0.78rem;" title="Cherche dans Google le courriel publié par l'entreprise : page Facebook officielle, site, annuaires (avec la source)">
+                            <span class="material-icons" style="font-size:14px;">alternate_email</span> Trouver le courriel public (Facebook, annuaires)
+                        </button>
+                        <div id="lead-email-source-${lead.id}" style="font-size:0.7rem; color:#94A3B8; margin-top:4px; line-height:1.35;">${renderEmailSourceLine(lead)}</div>
+                    </div>
+                </section>
 
                 <!-- SECTION 3: DECISION MAKER -->
-                <div style="padding: 1rem; border-bottom: 1px solid var(--border); background: rgba(223, 165, 58, 0.02);">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
-                        <div class="text-xs text-gold uppercase tracking-wider font-bold" style="letter-spacing: 1px;">${t('leads_governance')}</div>
-                        <button type="button" id="btn-enrich-dm-${lead.id}" class="btn btn-xs btn-outline-gold" style="font-size: 0.68rem; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick="window.enrichLeadDecisionMakerWithPerplexity('${lead.id}')" title="Rechercher automatiquement le propriétaire/dirigeant via Perplexity Agent API (Recherche Web en direct)">
+                <section class="lead-card">
+                    <div class="lead-card-head">
+                        <span class="lead-card-icon">${LEAD_CARD_ICONS.governance}</span>
+                        <span class="lead-card-title">${t('leads_governance')}</span>
+                        <div class="lead-card-actions"><button type="button" id="btn-enrich-dm-${lead.id}" class="btn btn-xs btn-outline-gold" style="font-size: 0.68rem; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font-weight: 600;" onclick="window.enrichLeadDecisionMakerWithPerplexity('${lead.id}')" title="Rechercher automatiquement le propriétaire/dirigeant via Perplexity Agent API (Recherche Web en direct)">
                             <span class="material-icons" style="font-size: 13px;">travel_explore</span> Décideur (Perplexity)
-                        </button>
+                        </button></div>
                     </div>
 
                     <div id="dm-source-badge-${lead.id}">
@@ -1967,35 +2558,41 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                     </div>
 
                     <!-- ASSIGNED AGENT SELECTOR -->
-                    <div style="margin-top: 1rem; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 1rem;">
-                        <div class="text-xs text-muted uppercase tracking-wider mb-2 font-bold" style="letter-spacing: 1px;">${t('leads_assigned_agent')}</div>
+                    <div class="lead-card-divider"></div>
+                    <div>
+                        <div class="lead-card-subtitle">${t('leads_assigned_agent')}</div>
                         <select id="edit-assigned-agent" class="form-input" style="background: rgba(0,0,0,0.2); border: 1px solid var(--border); font-size: 0.9rem;">
                             ${teamOptions}
                         </select>
                     </div>
-
-
-                </div>
+                </section>
 
                 <!-- SECTION 4: STRATEGIC NOTES -->
-                <div style="padding: 1rem; border-bottom: 1px solid var(--border);">
-                        <div class="text-xs text-muted uppercase tracking-wider mb-2 font-bold" style="letter-spacing: 1px;">${t('leads_strategic_notes')}</div>
-                        <textarea id="edit-notes" class="form-input" rows="3" style="font-size: 0.85rem; background: rgba(0,0,0,0.15); border-style: dashed; padding: 8px;" placeholder="${t('leads_notes_placeholder')}">${escapeHtml(lead.notes || '')}</textarea>
-                </div>
+                <section class="lead-card">
+                    ${leadCardHead('notes', t('leads_strategic_notes'))}
+                    <textarea id="edit-notes" class="form-input" rows="3" style="font-size: 0.85rem; background: rgba(0,0,0,0.15); border-style: dashed; padding: 8px;" placeholder="${t('leads_notes_placeholder')}">${escapeHtml(lead.notes || '')}</textarea>
+                </section>
 
-                <!-- AUDIT IA -->
-                <div style="padding: 1rem; border-bottom: 1px solid var(--border); background: rgba(223, 165, 58, 0.04);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                        <div class="text-xs text-gold uppercase tracking-wider font-bold" style="letter-spacing: 1px; display:flex; align-items:center; gap:6px;">
-                            ${SVG_ICONS.sparkles}
-                            Audit IA
-                        </div>
-                        <div>
+                <!-- COMPLETE AUDIT (measured) -->
+                <section class="lead-card">
+                    ${leadCardHead('audit', 'Audit complet')}
+                    <div id="lead-complete-audit"></div>
+                    ${lead.isFranchise ? '<div style="background:rgba(237,76,103,0.15); border:1px solid #ED4C67; color:#ED4C67; border-radius:6px; padding:6px 10px; font-size:0.8rem; font-weight:bold; margin-top:10px;">🚫 FRANCHISE / CHAÎNE CORPORATIVE EXCLUE</div>' : ''}
+                </section>
+
+                <!-- SMS QUALIFICATION (quick AI sorting used by the SMS sequences; not measured) -->
+                <details class="lead-card lead-card-collapsible">
+                <summary class="lead-card-head">
+                    <span class="lead-card-icon">${LEAD_CARD_ICONS.triage}</span>
+                    <span class="lead-card-title">Tri automatique SMS <span class="lead-card-hint">estimation, ne pas citer</span></span>
+                    <div class="lead-card-actions">
                             ${lead.confidence_score !== undefined
-                                ? `<span class="badge" style="border:1px solid ${lead.confidence_score >= 85 ? '#21BA45' : '#F2C037'}; color:${lead.confidence_score >= 85 ? '#21BA45' : '#F2C037'}; background:rgba(0,0,0,0.3); font-size:11px;">🎯 ${lead.confidence_score}% Confiance</span>`
-                                : '<span class="badge text-muted" style="font-size:11px;">Non audité</span>'}
-                        </div>
+            ? `<span class="badge" style="border:1px solid ${lead.confidence_score >= 85 ? '#21BA45' : '#F2C037'}; color:${lead.confidence_score >= 85 ? '#21BA45' : '#F2C037'}; background:rgba(0,0,0,0.3); font-size:11px;">🎯 ${lead.confidence_score}% Confiance</span>`
+            : '<span class="badge text-muted" style="font-size:11px;">Non audité</span>'}
+                        <span class="lead-card-chevron" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>
                     </div>
+                </summary>
+                <div>
 
                     ${lead.audit_date ? `
                     <div style="background:rgba(0,0,0,0.25); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:10px;">
@@ -2005,11 +2602,6 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 ${escapeHtml(formatCategoryLabel(lead.leadCategory || lead.category))}
                             </span>
                         </div>
-                        ${lead.isFranchise ? `
-                            <div style="background:rgba(237,76,103,0.15); border:1px solid #ED4C67; color:#ED4C67; border-radius:6px; padding:6px 10px; font-size:0.8rem; font-weight:bold; margin-bottom:6px;">
-                                🚫 FRANCHISE / CHAÎNE CORPORATIVE EXCLUE
-                            </div>
-                        ` : ''}
                         <div class="text-xs" style="color:var(--text-main); margin-bottom:6px; line-height:1.4;">
                             ${escapeHtml(lead.audit_summary || 'Aucune synthèse disponible.')}
                         </div>
@@ -2021,36 +2613,36 @@ window.openLeadDetail = async (data, updateUrl = true) => {
 
                     <button class="btn btn-block btn-sm" id="btn-run-lead-audit" style="border-color: var(--gold); color: var(--gold); font-weight: bold; background: rgba(223, 165, 58, 0.1); font-size: 0.75rem; display:flex; align-items:center; justify-content:center; gap:6px;" onclick="window.auditSingleLeadNow('${lead.id}')">
                         ${SVG_ICONS.bolt}
-                        ${lead.audit_date ? "Ré-auditer l'Entreprise (IA)" : "Lancer l'Audit IA"}
+                        ${lead.audit_date ? "Refaire le tri" : "Lancer le tri"}
                     </button>
+                    <div class="text-xs text-muted" style="margin-top:6px;">Peut lancer une séquence SMS si l'envoi automatique est activé.</div>
                 </div>
+                </details>
 
                 <!-- SECTION: SÉQUENCE SMS & PROSPECTION -->
-                <div style="padding: 1rem; border-bottom: 1px solid var(--border); background: rgba(56, 189, 248, 0.03);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                        <div class="text-xs uppercase tracking-wider font-bold" style="color: #38BDF8; letter-spacing: 1px; display:flex; align-items:center; gap:6px;">
-                            ${SVG_ICONS.sms}
-                            Séquence SMS & Prospection
-                        </div>
-                        <div>
+                <section class="lead-card">
+                    <div class="lead-card-head">
+                        <span class="lead-card-icon">${LEAD_CARD_ICONS.sequence}</span>
+                        <span class="lead-card-title">Séquence SMS & Prospection</span>
+                        <div class="lead-card-actions">
                             ${(lead.sequenceStatus === 'ACTIVE' || lead.activeSequenceId)
-                                ? `<span class="badge" style="background:rgba(33,186,69,0.15); color:#21BA45; border:1px solid rgba(33,186,69,0.3); font-size:10px;">🟢 Active (${lead.smsStatus || 'Simulation'})</span>`
-                                : (lead.sequenceStatus === 'STOPPED_REPLIED'
-                                    ? `<span class="badge" style="background:rgba(56,189,248,0.15); color:#38BDF8; border:1px solid rgba(56,189,248,0.3); font-size:10px;">✋ Répondu</span>`
-                                    : (lead.phone_type === 'landline' || lead.sms_eligible === false
-                                        ? `<span class="badge" style="background:rgba(148,163,184,0.15); color:#94A3B8; border:1px solid rgba(148,163,184,0.3); font-size:10px;">☎️ Fixe (Non éligible SMS)</span>`
-                                        : `<span class="badge text-muted" style="font-size:10px; background:rgba(255,255,255,0.05);">⚪ Prête à déclencher</span>`
-                                    )
-                                )
-                            }
+            ? `<span class="badge" style="background:rgba(33,186,69,0.15); color:#21BA45; border:1px solid rgba(33,186,69,0.3); font-size:10px;">🟢 Active (${lead.smsStatus || 'Simulation'})</span>`
+            : (lead.sequenceStatus === 'STOPPED_REPLIED'
+                ? `<span class="badge" style="background:rgba(56,189,248,0.15); color:#38BDF8; border:1px solid rgba(56,189,248,0.3); font-size:10px;">✋ Répondu</span>`
+                : (lead.phone_type === 'landline' || lead.sms_eligible === false
+                    ? `<span class="badge" style="background:rgba(148,163,184,0.15); color:#94A3B8; border:1px solid rgba(148,163,184,0.3); font-size:10px;">☎️ Fixe (Non éligible SMS)</span>`
+                    : `<span class="badge text-muted" style="font-size:10px; background:rgba(255,255,255,0.05);">⚪ Prête à déclencher</span>`
+                )
+            )
+        }
                         </div>
                     </div>
 
                     <!-- CASL / LCAP COMPLIANCE DOSSIER (Canada Anti-Spam Legislation) -->
                     ${(() => {
-                        const casl = lead.casl;
-                        if (!casl) {
-                            return `
+            const casl = lead.casl;
+            if (!casl) {
+                return `
                             <div style="background:rgba(255,255,255,0.02); border:1px dashed rgba(255,255,255,0.1); border-radius:8px; padding:10px 12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
                                 <div style="display:flex; align-items:center; gap:8px;">
                                     <span class="material-icons" style="font-size:18px; color:var(--text-muted);">verified_user</span>
@@ -2064,9 +2656,9 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 </button>
                             </div>
                             `;
-                        }
-                        if (casl.status === 'ELIGIBLE') {
-                            return `
+            }
+            if (casl.status === 'ELIGIBLE') {
+                return `
                             <div style="background:rgba(34,197,94,0.08); border:1px solid rgba(34,197,94,0.25); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
                                 <div style="display:flex; justify-content:space-between; align-items:center;">
                                     <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:#4ADE80; font-size:0.78rem;">
@@ -2083,9 +2675,9 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 </div>
                             </div>
                             `;
-                        }
-                        if (casl.status === 'REVIEW') {
-                            return `
+            }
+            if (casl.status === 'REVIEW') {
+                return `
                             <div style="background:rgba(234,179,8,0.08); border:1px solid rgba(234,179,8,0.25); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
                                 <div style="display:flex; justify-content:space-between; align-items:center;">
                                     <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:#FACC15; font-size:0.78rem;">
@@ -2100,9 +2692,9 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 </div>
                             </div>
                             `;
-                        }
-                        if (casl.status === 'INELIGIBLE') {
-                            return `
+            }
+            if (casl.status === 'INELIGIBLE') {
+                return `
                             <div style="background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); border-radius:8px; padding:10px 12px; margin-bottom:10px;">
                                 <div style="display:flex; justify-content:space-between; align-items:center;">
                                     <div style="display:flex; align-items:center; gap:6px; font-weight:700; color:#F87171; font-size:0.78rem;">
@@ -2117,62 +2709,56 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 </div>
                             </div>
                             `;
-                        }
-                        if (casl.status === 'NOT_APPLICABLE') {
-                            return `
+            }
+            if (casl.status === 'NOT_APPLICABLE') {
+                return `
                             <div style="background:rgba(148,163,184,0.06); border:1px solid rgba(148,163,184,0.15); border-radius:8px; padding:8px 12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center;">
                                 <span style="font-size:0.75rem; color:#CBD5E1;">🇺🇸 <strong>USA</strong> &bull; Régie par 10DLC Telnyx (LCAP non applicable)</span>
                             </div>
                             `;
-                        }
-                        return '';
-                    })()}
+            }
+            return '';
+        })()}
 
                     <div style="background:rgba(0,0,0,0.25); border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:10px;">
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                             <span class="text-xs text-muted">Séquence attribuée :</span>
-                            <span style="font-weight:700; color:var(--gold); font-size:0.8rem;">
+                            <span id="lead-assigned-sequence" style="font-weight:700; color:var(--gold); font-size:0.8rem;">
                                 ${escapeHtml(
-                                    lead.activeSequenceId === 'seq_directory_only' || (!lead.activeSequenceId && (lead.leadCategory === 'directory_only' || lead.has_directory_only))
-                                        ? 'Indépendance vs Annuaire & Plateforme'
-                                        : (lead.activeSequenceId === 'seq_missing_gmb_website' || (!lead.activeSequenceId && (lead.leadCategory === 'missing_gmb_website' || lead.google_business_missing_website))
-                                            ? 'Site non relié à Google Maps'
-                                            : (lead.activeSequenceId === 'seq_no_website' || (!lead.activeSequenceId && lead.leadCategory === 'no_website')
-                                                ? 'Création de site web officiel'
-                                                : (lead.activeSequenceId === 'seq_outdated_website' || (!lead.activeSequenceId && lead.leadCategory === 'outdated_website')
-                                                    ? 'Refonte moderne & Conversion'
-                                                    : 'Agent Conversationnel IA 24/7'
-                                                )
-                                            )
-                                        )
-                                )}
+            lead.activeSequenceId === 'seq_directory_only' || (!lead.activeSequenceId && (lead.leadCategory === 'directory_only' || lead.has_directory_only))
+                ? 'Indépendance vs Annuaire & Plateforme'
+                : (lead.activeSequenceId === 'seq_missing_gmb_website' || (!lead.activeSequenceId && (lead.leadCategory === 'missing_gmb_website' || lead.google_business_missing_website))
+                    ? 'Site non relié à Google Maps'
+                    : (lead.activeSequenceId === 'seq_no_website' || (!lead.activeSequenceId && lead.leadCategory === 'no_website')
+                        ? 'Création de site web officiel'
+                        : (lead.activeSequenceId === 'seq_outdated_website' || (!lead.activeSequenceId && lead.leadCategory === 'outdated_website')
+                            ? 'Refonte moderne & Conversion'
+                            : 'Agent Conversationnel IA 24/7'
+                        )
+                    )
+                )
+        )}
                             </span>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; font-size:0.75rem; color:#94A3B8;">
                             <span>Progression :</span>
                             <span style="font-weight:600; color:#F8FAFC;">
-                                ${lead.sequenceStatus === 'ACTIVE' 
-                                    ? `Étape ${lead.smsSequenceStep || 1} sur 4 (${lead.smsStatus || 'Simulé'})`
-                                    : (lead.phone_type === 'landline' ? 'Ligne fixe (SMS bloqué pour réputation)' : 'En attente de déclenchement')}
+                                ${lead.sequenceStatus === 'ACTIVE'
+            ? `Étape ${lead.smsSequenceStep || 1} (${lead.smsStatus || 'Simulé'})`
+            : (lead.phone_type === 'landline' ? 'Ligne fixe (SMS bloqué pour réputation)' : 'En attente de déclenchement')}
                             </span>
                         </div>
                         <div class="text-xs" style="color:#CBD5E1; line-height:1.4; background:rgba(255,255,255,0.03); padding:8px 10px; border-radius:6px; border:1px dashed rgba(255,255,255,0.08); font-style:italic;">
                             ${escapeHtml(
-                                lead.lastSimulatedSmsText 
-                                    || lead.recommended_angle 
-                                    || (lead.leadCategory === 'directory_only' 
-                                        ? `Bonjour ${lead.business_name || 'cher dirigeant'}, Ben de Solutions Quasar. Avoir votre propre vitrine officielle évite que vos clients voient vos concurrents sur ${lead.directory_platform || 'les plateformes tierces'}.`
-                                        : `Bonjour ${lead.business_name || 'cher dirigeant'}, Ben de Solutions Quasar. Vos clients peuvent-ils réserver en direct 24/7 sans attendre ?`
-                                    )
-                            )}
+                lead.lastSimulatedSmsText
+                || lead.recommended_angle
+                || (lead.leadCategory === 'directory_only'
+                    ? `Bonjour ${lead.business_name || 'cher dirigeant'}, Ben de Solutions Quasar. Avoir votre propre vitrine officielle évite que vos clients voient vos concurrents sur ${lead.directory_platform || 'les plateformes tierces'}.`
+                    : `Bonjour ${lead.business_name || 'cher dirigeant'}, Ben de Solutions Quasar. Vos clients peuvent-ils réserver en direct 24/7 sans attendre ?`
+                )
+            )}
                         </div>
                     </div>
-
-                    <!-- Sequence Timeline Container -->
-                    <div id="lead-sequence-timeline-container" style="margin-bottom:12px;"></div>
-
-                    <!-- Autonomous Long-Term Follow-up Container (100% Autonome) -->
-                    <div id="lead-autonomous-followup-container" style="margin-bottom:12px;"></div>
 
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
                         <button type="button" class="btn btn-sm btn-outline-gold" style="font-size:0.75rem; font-weight:700; display:flex; align-items:center; justify-content:center; gap:5px;" onclick="window.openTriggerSequenceModal('${lead.id}')">
@@ -2181,46 +2767,23 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                         <button type="button" class="btn btn-sm btn-secondary" style="font-size:0.75rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:5px;" onclick="window.openSequencesConfigModal('instances')">
                             <span class="material-icons" style="font-size:14px;">view_list</span> Toutes les Séquences
                         </button>
+                        <button type="button" class="btn btn-sm btn-secondary" style="grid-column: 1 / -1; font-size:0.75rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:6px;" onclick="window.forceSmsSequenceCycle('${lead.id}', this)" title="Lance tout de suite le cycle que le serveur fait toutes les 2 minutes : programme les leads approuvés et envoie les étapes arrivées à échéance (heures légales et pause globale respectées)">
+                            ${SVG_ICONS.bolt} <span data-label>Forcer un cycle d'envoi maintenant</span>
+                        </button>
                     </div>
-                </div>
+                </section>
 
-                <!-- PERFORMANCE & AUDIT -->
-                <div style="padding: 1rem; border-bottom: 1px solid var(--border); background: rgba(49, 204, 236, 0.05);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                        <div class="text-xs text-info uppercase tracking-wider font-bold" style="letter-spacing: 1px;">${t('leads_seo_performance')}</div>
-                        <div class="text-xs text-muted">${t('leads_load_time')}: <strong id="load-time-display" style="color:var(--info);">-</strong></div>
-                    </div>
+                <!-- SEND SCHEDULE (filled by loadLeadSequenceTimeline, card head included) -->
+                <section class="lead-card" id="lead-sequence-timeline-container"></section>
 
-                    <div id="seo-report-container">
-                            ${lead.lastAudit ? `
-                            <div style="display:flex; align-items:center; gap:15px; margin-bottom:1rem;">
-                                <div class="seo-score-circle" style="width:60px; height:60px; font-size:1.2rem; background: conic-gradient(var(--${lead.lastAudit.score > 70 ? 'success' : 'warning'}) 0% ${lead.lastAudit.score}%, rgba(255,255,255,0.1) 0% 100%);">
-                                    <span style="font-weight:bold;">${lead.lastAudit.score}</span>
-                                </div>
-                                <div>
-                                        <div class="text-h" style="font-size:1.1rem;">${t('leads_ai_audit_saved')}</div>
-                                        <div class="text-xs text-muted">${t('leads_audited_at')}: ${lead.lastAudit.timestamp}</div>
-                                </div>
-                            </div>
-                            <button class="btn btn-primary btn-block btn-sm" onclick="openAuditPopup()">${t('leads_view_report')}</button>
-                            <div class="text-center" style="margin-top:0.5rem;"><a href="javascript:void(0)" class="text-xs text-muted" onclick="runDeepAudit('${lead.website}', '${lead.id}')">${t('leads_run_new_audit')}</a></div>
-                            ` : `
-                                <div style="background: rgba(0,0,0,0.2); border: 1px dashed var(--info); padding: 10px; border-radius: 8px; text-align: center;">
-                                <span class="material-icons text-info" style="font-size: 1.5rem; margin-bottom: 5px;">analytics</span>
-                                <p class="text-muted text-xs mb-2">${t('leads_no_audit')}</p>
-                                <button class="btn btn-block btn-sm" style="border-color: var(--info); color: var(--info); font-weight: bold; background: rgba(49, 204, 236, 0.1); font-size: 0.7rem;" onclick="runDeepAudit('${lead.website}', '${lead.id}')">
-                                    <span class="material-icons" style="font-size: 12px; margin-right: 4px;">psychology</span>
-                                    ${t('leads_run_deep_audit')}
-                                </button>
-                                </div>
-                            `}
-                    </div>
-                </div>
+                <!-- AUTONOMOUS LONG-TERM FOLLOW-UP (filled by loadLeadAutonomousFollowup, card head included) -->
+                <section class="lead-card" id="lead-autonomous-followup-container"></section>
+
                 <!-- END OF SCROLLABLE BODY -->
                 </div>
 
                 <!-- FLOATING ACTION BAR (ALIGNED WITH SIDEBAR) -->
-                <div id="lead-floating-bar-container" style="position: absolute; bottom: 14px; left: 14px; right: 14px; background: rgba(18, 21, 28, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(223, 165, 58, 0.3); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.05); padding: 7px 9px; z-index: 40; box-sizing: border-box; pointer-events: auto;">
+                <div id="lead-floating-bar-container" class="lead-detail-actionbar" style="position: absolute; bottom: 14px; left: 14px; right: 14px; background: rgba(18, 21, 28, 0.94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(223, 165, 58, 0.3); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.05); padding: 7px 9px; z-index: 40; box-sizing: border-box; pointer-events: auto;">
                     <div id="lead-actions-row" style="display: grid; grid-template-columns: repeat(3, 1fr) 1.25fr; gap: 6px; align-items: center;">
                         ${(lead && (lead.phone_type === 'landline' || lead.sms_eligible === false)) ? `
                             <button class="btn btn-sm" onclick="window.showToast('☎️ Ligne fixe détectée (${escapeHtml(lead.carrier_name || 'Fixe')}) : SMS non supporté. Privilégiez un appel direct.', 'warning')" style="display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.75rem; font-weight: 600; opacity: 0.55; border: 1px solid rgba(239,68,68,0.3); color: #FCA5A5; background: rgba(239,68,68,0.06); white-space: nowrap; height: 34px; padding: 0 6px; border-radius: 8px; cursor: not-allowed;" title="Ligne fixe : SMS non supporté">
@@ -2243,6 +2806,9 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                         <button class="btn btn-sm" onclick="window.openLeadCallModal('${lead.id}')" style="display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.75rem; font-weight: 600; ${(lead && (lead.phone_type === 'landline' || lead.sms_eligible === false)) ? 'border: 1px solid rgba(223, 165, 58, 0.7); color: var(--gold); background: rgba(223, 165, 58, 0.12);' : 'border: 1px solid rgba(255,255,255,0.15); color: #CBD5E1; background: rgba(255,255,255,0.04);'} white-space: nowrap; height: 34px; padding: 0 6px; border-radius: 8px; transition: all 0.2s;" title="Appel direct ou transférer vers Cold Call">
                             ${SVG_ICONS.phone} <span>Appeler</span>
                         </button>
+                        <button class="btn btn-sm" onclick='window.bookCallFor(${JSON.stringify(JSON.stringify({ leadId: lead.id, lang: /^en/i.test(lead.language || lead.lang || "") ? "en" : "fr", prefill: { name: lead.contactName || lead.owner_name || lead.ownerName || "", company: lead.name || lead.company || "", email: lead.email || "", phone: lead.phone || "" } })).replace(/'/g, "&#39;")})' style="display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 0.75rem; font-weight: 600; border: 1px solid rgba(223, 165, 58, 0.7); color: var(--gold); background: rgba(223, 165, 58, 0.12); white-space: nowrap; height: 34px; padding: 0 8px; border-radius: 8px;" title="Lien de réservation personnel (page /rdv préremplie)">
+                            <span class="material-icons" style="font-size:16px;">event_available</span> <span>Lien RDV</span>
+                        </button>
 
                         <button class="btn btn-sm btn-primary" style="height: 34px; font-size: 0.76rem; font-weight: 700; padding: 0 10px; box-shadow: 0 4px 15px rgba(223, 165, 58, 0.25); white-space: nowrap; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; transition: all 0.2s;" onclick="saveLeadDetails('${lead.id}')" title="Enregistrer les modifications">
                             ${SVG_ICONS.check} <span>Sauvegarder</span>
@@ -2256,26 +2822,31 @@ window.openLeadDetail = async (data, updateUrl = true) => {
             <div class="detail-resizer" id="sidebar-resizer" style="height: 100%;"></div>
 
             <!-- 3. RIGHT PANE (Header + Preview) -->
-            <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; height: 100%; position: relative;">
+            <div class="lead-detail-right" style="flex: 1; display: flex; flex-direction: column; overflow: hidden; height: 100%; position: relative;">
                 
                 <!-- HEADER (Now specific to right pane) -->
-                <div class="detail-header" style="width: 100%; box-sizing: border-box; height: auto; min-height: 52px; flex-shrink: 0; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 8px; padding: 12px 24px;">
+                <div class="detail-header lead-detail-header" style="width: 100%; box-sizing: border-box; height: auto; min-height: 52px; flex-shrink: 0; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 8px; padding: 12px 24px;">
                     <!-- ROW 1: Identity & Close -->
-                    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; gap: 16px;">
-                        <div style="display: flex; align-items: center; gap: 14px; overflow: hidden; min-width: 0; flex: 1;">
+                    <div class="lead-detail-header-row" style="display: flex; justify-content: space-between; align-items: center; width: 100%; box-sizing: border-box; gap: 16px;">
+                        <div class="lead-detail-identity" style="display: flex; align-items: center; gap: 14px; overflow: hidden; min-width: 0; flex: 1;">
                                 <div class="text-h truncate" style="font-size: 1.18rem; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-main);" title="${escapeHtml(lead.business_name)}">${escapeHtml(lead.business_name)}</div>
                                 
-                                <div style="display: flex; gap: 8px; align-items: center; flex-shrink: 0;">
+                                <div class="lead-detail-badges" style="display: flex; gap: 8px; align-items: center; flex-shrink: 0;">
+                                ${siteUrl ? `<a href="${siteUrl}" target="_blank" rel="noopener" class="btn btn-xs lead-detail-site-btn" title="Ouvrir le site web" style="display:none; align-items:center; gap:4px; font-size:0.75rem; font-weight:600; border-radius:8px; padding:4px 9px; border:1px solid rgba(223,165,58,0.35); color:var(--gold); background:rgba(223,165,58,0.08); text-decoration:none;"><span class="material-icons" style="font-size:14px;">language</span> <span>Site</span></a>` : ''}
                                 ${lead.phone ? `
                                     <button class="btn btn-xs" onclick="window.navigateToSmsConversation('${lead.id}', document.getElementById('edit-phone')?.value || '${(lead.phone || '').replace(/'/g, "\\'")}', document.getElementById('edit-business-name')?.value || '${(lead.business_name || lead.name || '').replace(/'/g, "\\'")}')" title="💬 Ouvrir la conversation SMS" style="background: rgba(33,186,69,0.12); border: 1px solid rgba(33,186,69,0.35); color: #21BA45; border-radius: 8px; padding: 4px 9px; display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: all 0.2s;">
                                         <span class="material-icons" style="font-size: 14px;">textsms</span> <span>SMS</span>
                                     </button>
                                 ` : ''}
+                                <button id="lead-detail-seller-btn" type="button" class="btn btn-xs" onclick="window.openAssignSellerModal('${lead.id}')" title="Attribuer ce prospect à un vendeur externe et lui envoyer un SMS" style="background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.38); color: #C4B5FD; border-radius: 8px; padding: 4px 9px; display: inline-flex; align-items: center; gap: 4px; font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: all 0.2s;">
+                                    <span class="material-icons" style="font-size: 14px;">support_agent</span> <span>${lead.assignedSellerName ? escapeHtml(lead.assignedSellerName) : '+ Vendeur'}</span>
+                                </button>
                                 <select id="edit-lead-status" class="badge status-${normStatus ? normStatus.toLowerCase() : 'new'}" style="font-size: 0.75rem; padding: 4px 22px 4px 10px; font-weight: 600; border: 1px solid rgba(255,255,255,0.15); border-radius: 12px; background: #14171D; color: var(--text-main); cursor: pointer;" onchange="this.className='badge status-'+this.value.toLowerCase();">
                                     <option value="NEW" ${normStatus === 'NEW' ? 'selected' : ''}>NOUVEAU</option>
                                     <option value="AUDITED" ${normStatus === 'AUDITED' ? 'selected' : ''}>AUDITÉ IA</option>
                                     <option value="APPROVED" ${normStatus === 'APPROVED' ? 'selected' : ''}>APPROUVÉ</option>
                                     <option value="CONTACTED" ${normStatus === 'CONTACTED' ? 'selected' : ''}>CONTACTÉ</option>
+                                    <option value="REPLIED" ${normStatus === 'REPLIED' ? 'selected' : ''}>RÉPONDU · À QUALIFIER</option>
                                     <option value="INTERESTED" ${normStatus === 'INTERESTED' ? 'selected' : ''}>INTÉRESSÉ</option>
                                     <option value="MEETING_SCHEDULED" ${normStatus === 'MEETING_SCHEDULED' ? 'selected' : ''}>RDV FIXÉ</option>
                                     <option value="CLIENT" ${normStatus === 'CLIENT' ? 'selected' : ''}>CLIENT</option>
@@ -2296,21 +2867,23 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                                 </div>
                         </div>
                         
-                        <button class="btn icon-btn" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: var(--text-muted); width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; margin-left: auto; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);" onmouseenter="this.style.background='rgba(239, 68, 68, 0.15)'; this.style.borderColor='rgba(239, 68, 68, 0.35)'; this.style.color='#f87171';" onmouseleave="this.style.background='rgba(255, 255, 255, 0.05)'; this.style.borderColor='rgba(255, 255, 255, 0.1)'; this.style.color='var(--text-muted)';" onclick="window.closeLeadDetailOverlay()" title="Fermer le volet">
+                        <button class="btn icon-btn lead-detail-close" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; color: var(--text-muted); width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; margin-left: auto; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);" onmouseenter="this.style.background='rgba(239, 68, 68, 0.15)'; this.style.borderColor='rgba(239, 68, 68, 0.35)'; this.style.color='#f87171';" onmouseleave="this.style.background='rgba(255, 255, 255, 0.05)'; this.style.borderColor='rgba(255, 255, 255, 0.1)'; this.style.color='var(--text-muted)';" onclick="window.closeLeadDetailOverlay()" title="Fermer le volet">
                             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                         </button>
                     </div>
 
+                    ${normStatus === 'REPLIED' ? `
+                    <div id="lead-reply-qualify" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 10px; padding:8px 12px; border-radius:10px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.3);">
+                        <span style="font-size:0.78rem; color:#38BDF8; font-weight:700;">✋ Répondu · à qualifier</span>
+                        <span style="flex:1; min-width:180px; font-size:0.76rem; color:var(--text-muted);">${escapeHtml(lead.replyIntentReason || 'Le prospect a répondu, sans intérêt clair pour l’instant.')}</span>
+                        <button class="btn btn-sm" onclick="window.updateLeadStatus('${lead.id}', 'INTERESTED')" style="font-size:0.74rem; border:1px solid rgba(249,115,22,0.35); color:#FB923C; background:rgba(249,115,22,0.08);">Confirmer l'intérêt</button>
+                        <button class="btn btn-sm" onclick="window.updateLeadStatus('${lead.id}', 'REJECTED')" style="font-size:0.74rem; border:1px solid rgba(248,113,113,0.35); color:#F87171; background:rgba(248,113,113,0.08);">Pas intéressé</button>
+                    </div>` : ''}
                     <!-- ROW 2: Actions (Compact) -->
-                    ${normStatus === 'NEW' || lead.lastAudit ? `
-                    <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed rgba(255,255,255,0.08); padding-top: 8px; width: 100%; box-sizing: border-box;">
+                    ${normStatus === 'NEW' ? `
+                    <div class="lead-detail-workflow" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px dashed rgba(255,255,255,0.08); padding-top: 8px; width: 100%; box-sizing: border-box;">
                             <!-- Left: Audit Action -->
                             <div>
-                            ${lead.lastAudit ? `
-                                <button class="btn btn-sm btn-info" onclick="openAuditPopup()" style="display:inline-flex; align-items:center; gap:4px; border-color:var(--info); font-weight:bold; padding: 2px 10px; font-size: 0.7rem;">
-                                    <span class="material-icons" style="font-size:14px;">auto_awesome</span> VIEW AI AUDIT
-                                </button>
-                            ` : ''}
                             </div>
 
                             <!-- Right: Workflow Actions -->
@@ -2330,14 +2903,23 @@ window.openLeadDetail = async (data, updateUrl = true) => {
 
                 <div class="detail-main" style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
                     
-                    <!-- NEW: PREVIEW HEADER -->
-                    <div style="padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--bg-dark); display: flex; align-items: center; justify-content: space-between;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <span class="material-icons text-gold" style="font-size: 1.2rem;">language</span>
-                            <span class="text-sm font-bold uppercase tracking-widest" style="color: var(--text-main);">Live Website Insight</span>
+                    <!-- RIGHT PANE TABS: Communications | Live Website Insight -->
+                    <div class="lead-right-tabs" style="padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--bg-dark); display: flex; align-items: stretch; justify-content: space-between; gap: 10px;">
+                        <div style="display: flex; align-items: stretch; gap: 4px;" role="tablist">
+                            <button type="button" role="tab" class="lead-right-tab" data-pane="comms" onclick="window.switchLeadRightPane('comms')" style="display:flex; align-items:center; gap:8px; padding:12px 10px; background:none; border:0; border-bottom:2px solid transparent; cursor:pointer; font-family:inherit;">
+                                <span class="material-icons" style="font-size: 1.15rem;">forum</span>
+                                <span class="text-sm font-bold uppercase tracking-widest">Communications</span>
+                                <span id="lead-comms-count" class="badge" style="display:none; background: rgba(223,165,58,0.15); color: var(--gold); border: 1px solid rgba(223,165,58,0.35); font-size: 0.68rem; padding: 1px 7px; border-radius: 99px;"></span>
+                            </button>
+                            <button type="button" role="tab" class="lead-right-tab" data-pane="site" onclick="window.switchLeadRightPane('site')" style="display:flex; align-items:center; gap:8px; padding:12px 10px; background:none; border:0; border-bottom:2px solid transparent; cursor:pointer; font-family:inherit;">
+                                <span class="material-icons" style="font-size: 1.15rem;">language</span>
+                                <span class="text-sm font-bold uppercase tracking-widest">Live Website Insight</span>
+                            </button>
                         </div>
-                        ${siteUrl ? `<div class="text-xs text-muted truncate" style="max-width: 300px; font-family: monospace; opacity: 0.6;">${siteUrl}</div>` : ''}
+                        ${siteUrl ? `<div class="text-xs text-muted truncate lead-site-url" style="max-width: 300px; font-family: monospace; opacity: 0.6; align-self: center;">${siteUrl}</div>` : ''}
                     </div>
+                    <div id="lead-pane-comms" style="flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden;"></div>
+                    <div id="lead-pane-site" style="flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;">
                     <!-- DEVICE TOOLBAR -->
                     <div id="device-toolbar" class="preview-toolbar" style="display: ${siteUrl ? 'flex' : 'none'};">
                         <div class="device-btn active" onclick="setPreviewMode('mobile', this)"><span class="material-icons">smartphone</span> ${t('leads_mobile')}</div>
@@ -2385,15 +2967,31 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                             ${t('leads_no_preview')}
                         </div>`
         }
+                    </div>
                 </div>
             </div>
-            <!-- Audit Modal Host -->
+            <!-- Modal host -->
             <div id="audit-modal-host"></div>
         </div>
     `;
+    mountLeadAudit(document.getElementById('lead-complete-audit'), lead);
+    mountLeadDemoChat(document.getElementById('lead-demo-chat'), lead);
+    mountLeadKeywords(document.getElementById('lead-keywords'), lead);
+    mountLeadComms(document.getElementById('lead-pane-comms'), lead, {
+        onCount: (n) => {
+            const b = document.getElementById('lead-comms-count');
+            if (b) { b.textContent = n; b.style.display = n ? '' : 'none'; }
+        }
+    });
+    // Communications first when there is no site to preview (or when it was the last tab used)
+    window.switchLeadRightPane(!siteUrl || localStorage.getItem('erp_lead_right_pane') === 'comms' ? 'comms' : 'site', false);
 
-    // Initialize Resizer Logic
-    initSidebarResizer();
+    syncLeadDetailBodyState();
+
+    // Initialize Resizer Logic (desktop only: the resizer is hidden on mobile)
+    if (!window.matchMedia || window.matchMedia('(min-width: 1024px)').matches) {
+        initSidebarResizer();
+    }
 
     // Load Proactive SMS Sequence Timeline (Section 4)
     if (window.loadLeadSequenceTimeline) {
@@ -2404,6 +3002,26 @@ window.openLeadDetail = async (data, updateUrl = true) => {
     if (window.loadLeadAutonomousFollowup) {
         window.loadLeadAutonomousFollowup(lead.id, lead);
     }
+};
+
+// Right pane of the lead card: Communications timeline or the website preview
+window.switchLeadRightPane = (pane, remember = true) => {
+    const comms = document.getElementById('lead-pane-comms');
+    const site = document.getElementById('lead-pane-site');
+    if (!comms || !site) return;
+    comms.style.display = pane === 'comms' ? 'flex' : 'none';
+    site.style.display = pane === 'comms' ? 'none' : 'flex';
+    document.querySelectorAll('.lead-right-tab').forEach(b => {
+        const on = b.dataset.pane === pane;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.style.borderBottomColor = on ? 'var(--gold)' : 'transparent';
+        b.style.color = on ? 'var(--text-main)' : 'var(--text-muted)';
+        const icon = b.querySelector('.material-icons');
+        if (icon) icon.style.color = on ? 'var(--gold)' : 'inherit';
+    });
+    const url = document.querySelector('.lead-site-url');
+    if (url) url.style.display = pane === 'comms' ? 'none' : '';
+    if (remember) localStorage.setItem('erp_lead_right_pane', pane);
 };
 
 // Global to store listeners for cleanup (kept for safety)
@@ -2447,14 +3065,14 @@ function initSidebarResizer() {
             resizer.classList.remove("resizing");
             try {
                 localStorage.setItem('erp_lead_detail_sidebar_width', sidebar.style.width);
-            } catch (_) {}
+            } catch (_) { }
         }
     });
 }
 
 // --- VISUAL SMS SEQUENCE TIMELINE (SIDEBAR SECTION 4) ---
 
-window.toggleTimelineMessagePreview = function(stepNum) {
+window.toggleTimelineMessagePreview = function (stepNum) {
     const box = document.getElementById(`seq-step-preview-${stepNum}`);
     const arrow = document.getElementById(`seq-step-arrow-${stepNum}`);
     if (!box) return;
@@ -2465,20 +3083,14 @@ window.toggleTimelineMessagePreview = function(stepNum) {
     }
 };
 
-window.loadLeadSequenceTimeline = async function(leadId, leadData) {
+window.loadLeadSequenceTimeline = async function (leadId, leadData) {
     const container = document.getElementById('lead-sequence-timeline-container');
     if (!container) return;
 
     // Loading State
     container.innerHTML = `
+        ${leadCardHead('calendar', "Calendrier d'envoi", '<span class="text-xs text-muted" style="font-size:0.68rem;">Calcul en cours...</span>')}
         <div class="lead-timeline-container">
-            <div class="seq-timeline-header">
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <span class="material-icons text-gold" style="font-size:15px;">schedule</span>
-                    <span style="font-weight:700; color:#F8FAFC; font-size:0.78rem;">Calendrier d'envoi SMS (4 Étapes)</span>
-                </div>
-                <span class="text-xs text-muted" style="font-size:0.68rem;">Calcul en cours...</span>
-            </div>
             <div style="padding:14px; text-align:center; color:#94A3B8; font-size:0.75rem;">
                 <span class="material-icons" style="font-size:16px; vertical-align:middle; margin-right:4px; animation: spin 1s linear infinite;">sync</span>
                 Calcul des créneaux dans le fuseau du prospect...
@@ -2495,9 +3107,17 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
         });
         const data = await resp.json();
 
+        const assigned = document.getElementById('lead-assigned-sequence');
+        if (assigned && data.blockedCountry) assigned.textContent = 'Aucune';
+        else if (assigned && data.status === 'STOPPED_COUNTRY') assigned.textContent = 'Aucune (arrêtée : autre pays)';
+        if (data.blockedCountry) {
+            container.innerHTML = `${leadCardHead('calendar', "Calendrier d'envoi")}<div class="lead-timeline-container" style="font-size:0.74rem; color:#94A3B8;">${escapeHtml(data.reason || '')}</div>`;
+            return;
+        }
         if (!data.success || !Array.isArray(data.steps) || data.steps.length === 0) {
             container.innerHTML = `
-                <div class="lead-timeline-container" style="padding:10px 12px; font-size:0.74rem; color:#94A3B8;">
+                ${leadCardHead('calendar', "Calendrier d'envoi")}
+                <div class="lead-timeline-container" style="font-size:0.74rem; color:#94A3B8;">
                     <span class="material-icons" style="font-size:14px; vertical-align:middle; color:var(--gold); margin-right:4px;">info</span>
                     Calendrier indisponible : numéro de téléphone à qualifier ou séquence en attente.
                 </div>
@@ -2509,7 +3129,7 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
         const tz = data.timezone || 'America/Montreal';
         const hasActive = data.hasActiveInstance;
         const dryRun = data.dryRun;
-        
+
         let badgeClass = 'preview';
         let badgeText = 'Prévisionnel';
         if (data.status === 'STOPPED_REPLIED') {
@@ -2521,61 +3141,88 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
         } else if (data.status === 'STOPPED_MANUAL') {
             badgeClass = 'preview';
             badgeText = '⏹️ Arrêté';
+        } else if (data.status === 'STOPPED_COUNTRY') {
+            badgeText = 'Arrêtée (pays)';
         } else if (hasActive) {
             badgeClass = dryRun ? 'simulated' : 'active';
             badgeText = dryRun ? 'Simulation' : 'Actif';
         }
 
-        const delayLabels = [
-            'Immédiat / Lundi matin',
-            'J+1 (24h après Étape 1)',
-            'J+3 (48h après Étape 2)',
-            'J+6 (Breakup final)'
-        ];
+        const isMasterPaused = window.isMasterAutoSmsEnabled === false;
+        const isHaltedSeq = ['STOPPED_REPLIED', 'STOPPED_MEETING', 'STOPPED_MANUAL', 'STOPPED_COUNTRY', 'STOPPED_LANDLINE'].includes(data.status);
+        const fmtWhen = (date) => {
+            if (!date) return 'date non définie';
+            const abbr = leadTzAbbr(date, tz);
+            const mine = leadOperatorTimeNote(date, tz);
+            return `${formatLeadScheduleTime(date, tz)}${abbr ? ` ${abbr}` : ''}${mine ? ` · ${mine}` : ''}`;
+        };
+        const STATUS_STYLE = {
+            sent: { color: '#4ADE80', dot: 'done', mark: '✓' },
+            simulated: { color: '#38BDF8', dot: 'simulated', mark: '✓' },
+            sending: { color: '#FBBF24', dot: 'scheduled', mark: '…' },
+            due: { color: '#FBBF24', dot: 'scheduled', mark: '!' },
+            failed: { color: '#F87171', dot: 'preview', mark: '✕' },
+            scheduled: { color: 'var(--gold)', dot: 'scheduled', mark: '⏳' },
+            halted: { color: '#94A3B8', dot: 'preview', mark: '⏸' },
+            skipped: { color: '#64748B', dot: 'preview', mark: '–' },
+            preview: { color: '#CBD5E1', dot: 'preview', mark: null }
+        };
+
+        // Each step gets one status word and one plain sentence saying whether it went out
+        const stepState = (step, stepNum) => {
+            const st = String(step.status || '').toUpperCase();
+            const due = step.scheduledFor ? new Date(step.scheduledFor) : null;
+            const isCurrent = hasActive && Number(data.currentStep || 1) === stepNum;
+            if (st === 'SENT' || st === 'COMPLETED') return { kind: 'sent', label: 'ENVOYÉ', text: `Envoyé ${fmtWhen(step.sentAt || step.scheduledFor)}` };
+            if (st === 'SIMULATED') return { kind: 'simulated', label: 'SIMULÉ', text: 'Simulation : rien n\'a été envoyé au prospect' };
+            if (st === 'SKIPPED') return { kind: 'skipped', label: 'SAUTÉ', text: `Non envoyé : ${step.skipLabel || 'étape sautée'}` };
+            if (st === 'FAILED' || st === 'REJECTED') return { kind: 'failed', label: 'ÉCHEC', text: `Non envoyé${step.error ? ` : ${step.error}` : ' : erreur d\'envoi'}` };
+            if (st === 'SENDING') return { kind: 'sending', label: 'ENVOI EN COURS', text: 'Envoi en cours, pas encore confirmé' };
+            if (st === 'PREVIEW') return { kind: 'preview', label: 'PRÉVISION', text: `Séquence pas lancée : rien n'est programmé (serait ${fmtWhen(due)})` };
+            if (st === 'CANCELLED' || isHaltedSeq || !hasActive) {
+                const why = data.status === 'STOPPED_MEETING' ? 'RDV fixé' : (data.status === 'STOPPED_REPLIED' ? 'le prospect a répondu' : 'séquence arrêtée');
+                return { kind: 'halted', label: data.status === 'STOPPED_MEETING' ? 'RDV FIXÉ' : 'ANNULÉ', text: `Non envoyé : ${why}` };
+            }
+            // SCHEDULED / PENDING
+            if (due && due.getTime() <= Date.now() && isCurrent) {
+                if (isMasterPaused && !dryRun) return { kind: 'due', label: 'EN PAUSE', text: `Pas encore envoyé : heure passée (${fmtWhen(due)}) mais SMS Auto est en pause` };
+                return { kind: 'due', label: 'EN ATTENTE', text: `Pas encore envoyé : prévu ${fmtWhen(due)}, part au prochain cycle d'envoi (toutes les 2 min, entre 9 h et 18 h chez le prospect)` };
+            }
+            return { kind: 'scheduled', label: 'PROGRAMMÉ', text: `Pas encore envoyé : prévu ${fmtWhen(due)}` };
+        };
+
+        const states = data.steps.map((step, idx) => stepState(step, step.stepNumber || (idx + 1)));
+        const sentCount = states.filter(x => x.kind === 'sent').length;
+        const lastSentIdx = states.map(x => x.kind).lastIndexOf('sent');
+        const nextIdx = states.findIndex(x => x.kind === 'scheduled' || x.kind === 'due' || x.kind === 'sending');
+        const channelName = (step) => step.channel === 'email' ? 'courriel' : 'SMS';
+        const summaryParts = [`<strong style="color:${sentCount ? '#4ADE80' : '#F8FAFC'};">${sentCount} sur ${data.steps.length} envoyé${sentCount > 1 ? 's' : ''}</strong>`];
+        if (lastSentIdx >= 0) {
+            const ls = data.steps[lastSentIdx];
+            summaryParts.push(`dernier : Étape ${ls.stepNumber || lastSentIdx + 1} (${channelName(ls)}) ${fmtWhen(ls.sentAt || ls.scheduledFor)}`);
+        }
+        if (nextIdx >= 0) {
+            const ns = data.steps[nextIdx];
+            summaryParts.push(`prochain : Étape ${ns.stepNumber || nextIdx + 1} (${channelName(ns)}) ${fmtWhen(ns.scheduledFor)}`);
+        }
 
         let stepsHtml = '';
         data.steps.forEach((step, idx) => {
             const stepNum = step.stepNumber || (idx + 1);
-            const isDone = step.status === 'COMPLETED' || step.status === 'SENT';
-            const isSimulated = step.status === 'SIMULATED';
-            const isScheduled = step.status === 'SCHEDULED' || step.status === 'CANCELLED';
+            const isSkipped = step.status === 'SKIPPED';
+            const isEmailStep = step.channel === 'email';
             const isCurrent = (hasActive && data.currentStep === stepNum);
-            
-            let dotClass = 'preview';
-            let dotContent = stepNum;
-            let timeColor = '#CBD5E1';
-            let statusBadge = '';
-
-            if (isDone) {
-                dotClass = 'done';
-                dotContent = '✓';
-                timeColor = '#4ADE80';
-                statusBadge = '<span style="font-size:0.65rem; color:#4ADE80; font-weight:700;">ENVOYÉ</span>';
-            } else if (isSimulated) {
-                dotClass = 'simulated';
-                dotContent = '✓';
-                timeColor = '#38BDF8';
-                statusBadge = '<span style="font-size:0.65rem; color:#38BDF8; font-weight:700;">SIMULÉ</span>';
-            } else if (isScheduled) {
-                const isHalted = data.status === 'STOPPED_REPLIED' || data.status === 'STOPPED_MEETING' || data.status === 'STOPPED_MANUAL' || step.status === 'CANCELLED';
-                if (isHalted) {
-                    dotClass = 'preview';
-                    dotContent = '⏸️';
-                    timeColor = '#94A3B8';
-                    statusBadge = data.status === 'STOPPED_MEETING'
-                        ? '<span style="font-size:0.65rem; color:#A78BFA; font-weight:700;">RDV FIXÉ</span>'
-                        : '<span style="font-size:0.65rem; color:#94A3B8; font-weight:700;">SUSPENDU</span>';
-                } else {
-                    dotClass = 'scheduled';
-                    dotContent = '⏳';
-                    timeColor = 'var(--gold)';
-                    statusBadge = '<span style="font-size:0.65rem; color:var(--gold); font-weight:700;">PROGRAMMÉ</span>';
-                }
-            }
+            const state = states[idx];
+            const look = STATUS_STYLE[state.kind] || STATUS_STYLE.preview;
+            const dotClass = look.dot;
+            const dotContent = look.mark || stepNum;
+            const timeColor = look.color;
+            const statusBadge = `<span style="font-size:0.65rem; color:${look.color}; font-weight:700; white-space:nowrap;">${state.label}</span>`;
 
             const sendDate = step.sentAt ? new Date(step.sentAt) : (step.scheduledFor ? new Date(step.scheduledFor) : null);
             const formattedTime = sendDate ? formatLeadScheduleTime(sendDate, tz) : 'Non défini';
-            const delayText = delayLabels[idx] || `Délai : ${step.delayHours}h`;
+            const abbr = sendDate ? leadTzAbbr(sendDate, tz) : '';
+            const mine = sendDate ? leadOperatorTimeNote(sendDate, tz) : '';
             const messageBody = step.executedBody || step.template || step.templateText || '';
 
             stepsHtml += `
@@ -2584,16 +3231,17 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
                         ${dotContent}
                     </div>
                     <div class="seq-step-topline">
-                        <span class="seq-step-title">Étape ${stepNum} • ${delayText}</span>
+                        <span class="seq-step-title">${isEmailStep ? '✉️' : '💬'} Étape ${stepNum} · ${isEmailStep ? 'Courriel' : 'SMS'}</span>
                         ${statusBadge}
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; flex-wrap:wrap; gap:4px;">
                         <span class="seq-step-time" style="color:${timeColor};">
                             <span class="material-icons" style="font-size:12px;">event</span>
-                            <span>${formattedTime}</span>
+                            <span>${formattedTime}${abbr ? ` ${escapeHtml(abbr)}` : ''}</span>
                         </span>
-                        <span class="text-xs text-muted" style="font-size:0.66rem; opacity:0.8;">(Heure locale)</span>
+                        ${mine ? `<span class="text-xs text-muted" style="font-size:0.66rem; opacity:0.85;" title="Votre heure (${escapeHtml(Intl.DateTimeFormat().resolvedOptions().timeZone || '')})">${escapeHtml(mine)}</span>` : ''}
                     </div>
+                    <div style="font-size:0.7rem; color:${look.color}; margin-bottom:4px; line-height:1.35;">${escapeHtml(state.text)}</div>
                     <div class="seq-step-purpose" style="color:${step.purposeColor || '#94A3B8'};">
                         🎯 ${escapeHtml(step.purpose || 'Relance stratégique')}
                     </div>
@@ -2601,12 +3249,10 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
                         <div class="seq-step-accordion">
                             <button type="button" class="seq-step-accordion-toggle" onclick="window.toggleTimelineMessagePreview(${stepNum})">
                                 <span class="material-icons" id="seq-step-arrow-${stepNum}" style="font-size:13px; transition:transform 0.2s;">expand_more</span>
-                                <span>Aperçu du SMS prévu</span>
+                                <span>${isSkipped ? `Étape sautée : ${escapeHtml(step.skipLabel || '')}` : (state.kind === 'sent' ? (isEmailStep ? 'Courriel envoyé' : 'SMS envoyé') : (isEmailStep ? 'Aperçu du courriel prévu' : 'Aperçu du SMS prévu'))}</span>
                             </button>
                             <div id="seq-step-preview-${stepNum}" class="seq-step-preview-box" style="display:none;">
-                                <div class="seq-preview-bubble">
-                                    ${escapeHtml(messageBody)}
-                                </div>
+                                <div class="seq-preview-bubble">${escapeHtml(String(messageBody).trim())}</div>
                             </div>
                         </div>
                     ` : ''}
@@ -2614,24 +3260,25 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
             `;
         });
 
+        const emailSteps = data.steps.filter(st => st.channel === 'email').length;
+        const smsSteps = data.steps.length - emailSteps;
+        const stepsSummary = `${data.steps.length} étape${data.steps.length > 1 ? 's' : ''} · ${smsSteps} SMS${emailSteps ? `, ${emailSteps} courriel${emailSteps > 1 ? 's' : ''}` : ''}`;
         container.innerHTML = `
+            ${leadCardHead('calendar', `Calendrier d'envoi <span class="lead-card-hint">${stepsSummary}</span>`, `
+                <span class="badge" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); font-size:0.65rem; padding:1px 6px; border-radius:4px; font-weight:700; color:${data.isFrancophone ? '#60A5FA' : '#FBBF24'};">${data.isFrancophone ? '🇫🇷 FR' : '🇺🇸 EN'}</span>
+                <span class="seq-timeline-badge ${badgeClass}">${badgeText}</span>`)}
             <div class="lead-timeline-container">
-                <div class="seq-timeline-header">
-                    <div style="display:flex; align-items:center; gap:6px;">
-                        <span class="material-icons text-gold" style="font-size:15px;">schedule</span>
-                        <span style="font-weight:700; color:#F8FAFC; font-size:0.78rem;">Calendrier d'envoi SMS (4 Étapes)</span>
-                        <span class="badge" style="background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12); font-size:0.65rem; padding:1px 6px; border-radius:4px; font-weight:700; color:${data.isFrancophone ? '#60A5FA' : '#FBBF24'};">${data.isFrancophone ? '🇫🇷 FR' : '🇺🇸 EN'}</span>
-                    </div>
-                    <span class="seq-timeline-badge ${badgeClass}">${badgeText}</span>
-                </div>
 
-                <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 8px; margin-bottom:10px; background:rgba(255,255,255,0.02); border-radius:6px; font-size:0.7rem; color:#94A3B8; border:1px solid rgba(255,255,255,0.04);">
-                    <div style="display:flex; align-items:center; gap:4px;">
+                <div style="padding:7px 9px; margin-bottom:8px; background:rgba(255,255,255,0.03); border-radius:6px; font-size:0.72rem; color:#CBD5E1; border:1px solid rgba(255,255,255,0.06); line-height:1.45;">
+                    ${summaryParts.join(' · ')}
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; padding:5px 8px; margin-bottom:10px; background:rgba(255,255,255,0.02); border-radius:6px; font-size:0.7rem; color:#94A3B8; border:1px solid rgba(255,255,255,0.04);">
+                    <div style="display:flex; align-items:center; gap:4px;" title="${escapeHtml(tz)}">
                         <span class="material-icons" style="font-size:13px; color:var(--info);">public</span>
-                        <span>Fuseau : <strong style="color:#F8FAFC;">${tz}</strong></span>
+                        <span>Heures affichées : <strong style="color:#F8FAFC;">${escapeHtml(leadTimezoneLabel(new Date(), tz))}</strong></span>
                     </div>
                     <span style="display:inline-flex; align-items:center; gap:4px;">
-                        ${isLandline ? '<span style="color:#FCA5A5;">☎️ Ligne Fixe (SMS Bloqué)</span>' : '<span style="color:#4ADE80;">● Respect TCPA 9h-18h</span>'}
+                        ${isLandline ? '<span style="color:#FCA5A5;">☎️ Ligne Fixe (SMS Bloqué)</span>' : '<span style="color:#4ADE80;">● Envois entre 9 h et 18 h chez le prospect</span>'}
                     </span>
                 </div>
 
@@ -2643,7 +3290,8 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
     } catch (err) {
         console.error('Error loading sequence timeline:', err);
         container.innerHTML = `
-            <div class="lead-timeline-container" style="padding:10px; font-size:0.72rem; color:#FCA5A5;">
+            ${leadCardHead('calendar', "Calendrier d'envoi")}
+            <div class="lead-timeline-container" style="font-size:0.72rem; color:#FCA5A5;">
                 <span class="material-icons" style="font-size:14px; vertical-align:middle; margin-right:4px;">error_outline</span>
                 Impossible de charger le calendrier de séquence.
             </div>
@@ -2653,21 +3301,11 @@ window.loadLeadSequenceTimeline = async function(leadId, leadData) {
 
 // --- AUTONOMOUS LONG-TERM FOLLOW-UP (100% AUTONOME) ---
 
-window.loadLeadAutonomousFollowup = async function(leadId, leadData) {
+window.loadLeadAutonomousFollowup = async function (leadId, leadData) {
     const container = document.getElementById('lead-autonomous-followup-container');
     if (!container) return;
 
-    container.innerHTML = `
-        <div style="background: rgba(18, 21, 28, 0.7); border: 1px solid rgba(223, 165, 58, 0.2); border-radius: 10px; padding: 12px; margin-top: 10px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <span class="material-icons text-gold" style="font-size:16px;">smart_toy</span>
-                    <span style="font-weight:700; color:#F8FAFC; font-size:0.78rem;">Suivi Long Terme IA (100% Autonome)</span>
-                </div>
-                <span class="text-xs text-muted" style="font-size:0.68rem;">Chargement...</span>
-            </div>
-        </div>
-    `;
+    container.innerHTML = leadCardHead('followup', 'Suivi Long Terme IA', '<span class="text-xs text-muted" style="font-size:0.68rem;">Chargement...</span>');
 
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
@@ -2695,16 +3333,8 @@ window.loadLeadAutonomousFollowup = async function(leadId, leadData) {
             });
 
             container.innerHTML = `
-                <div style="background: linear-gradient(135deg, rgba(223, 165, 58, 0.08) 0%, rgba(16, 185, 129, 0.06) 100%); border: 1px solid rgba(223, 165, 58, 0.35); border-radius: 10px; padding: 12px; margin-top: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.2);">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <span class="material-icons" style="font-size:16px; color:var(--gold);">smart_toy</span>
-                            <span style="font-weight:700; color:#F8FAFC; font-size:0.78rem;">Suivi Long Terme IA</span>
-                        </div>
-                        <span style="background: rgba(16, 185, 129, 0.15); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; font-size: 0.65rem; font-weight: 700; padding: 2px 8px; text-transform: uppercase;">
-                            100% Autonome
-                        </span>
-                    </div>
+                ${leadCardHead('followup', 'Suivi Long Terme IA', `<span style="background: rgba(16, 185, 129, 0.15); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 12px; font-size: 0.65rem; font-weight: 700; padding: 2px 8px; text-transform: uppercase;">100% Autonome</span>`)}
+                <div>
 
                     <div style="background: rgba(0,0,0,0.25); border-radius: 8px; padding: 10px; border: 1px solid rgba(255,255,255,0.06); margin-bottom: 10px;">
                         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 5px;">
@@ -2736,14 +3366,8 @@ window.loadLeadAutonomousFollowup = async function(leadId, leadData) {
         } else {
             // No active follow-up
             container.innerHTML = `
-                <div style="background: rgba(18, 21, 28, 0.6); border: 1px dashed rgba(223, 165, 58, 0.25); border-radius: 10px; padding: 10px 12px; margin-top: 10px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                        <div style="display:flex; align-items:center; gap:6px;">
-                            <span class="material-icons text-gold" style="font-size:15px;">smart_toy</span>
-                            <span style="font-weight:600; color:#E2E8F0; font-size:0.74rem;">Suivi Long Terme IA :</span>
-                        </div>
-                        <span style="font-size:0.7rem; color:#94A3B8;">Aucun suivi planifié</span>
-                    </div>
+                ${leadCardHead('followup', 'Suivi Long Terme IA', '<span style="font-size:0.7rem; color:#94A3B8;">Aucun suivi planifié</span>')}
+                <div>
                     ${executedFollowups.length > 0 ? `
                         <div style="margin-top:6px; font-size:0.68rem; color:#34D399; display:flex; align-items:center; gap:4px;">
                             <span class="material-icons" style="font-size:12px;">check_circle</span> Dernier suivi exécuté avec succès (${executedFollowups.length} envoyé${executedFollowups.length > 1 ? 's' : ''})
@@ -2763,7 +3387,7 @@ window.loadLeadAutonomousFollowup = async function(leadId, leadData) {
     }
 };
 
-window.openScheduleFollowupModal = function(leadId, phone, name) {
+window.openScheduleFollowupModal = function (leadId, phone, name) {
     const existing = document.getElementById('modal-schedule-followup');
     if (existing) existing.remove();
 
@@ -2836,7 +3460,7 @@ window.openScheduleFollowupModal = function(leadId, phone, name) {
 
     document.body.appendChild(modal);
 
-    window.selectFollowupPreset = function(days, btn) {
+    window.selectFollowupPreset = function (days, btn) {
         document.querySelectorAll('.fu-preset-btn').forEach(b => {
             b.style.borderColor = '';
             b.style.color = '';
@@ -2860,7 +3484,7 @@ window.openScheduleFollowupModal = function(leadId, phone, name) {
     };
 };
 
-window.submitScheduleFollowup = async function(leadId, phone) {
+window.submitScheduleFollowup = async function (leadId, phone) {
     const delayVal = document.getElementById('fu-selected-delay')?.value || '14';
     const customDate = document.getElementById('fu-custom-date')?.value || '';
     const reason = document.getElementById('fu-reason-input')?.value?.trim() || 'Suivi convenu';
@@ -2911,7 +3535,7 @@ window.submitScheduleFollowup = async function(leadId, phone) {
     }
 };
 
-window.cancelAutonomousFollowup = async function(followupId, leadId) {
+window.cancelAutonomousFollowup = async function (followupId, leadId) {
     if (!window.showConfirmModal) {
         return;
     }
@@ -2946,7 +3570,7 @@ window.cancelAutonomousFollowup = async function(followupId, leadId) {
     });
 };
 
-window.executeAutonomousFollowupNow = async function(followupId, leadId) {
+window.executeAutonomousFollowupNow = async function (followupId, leadId) {
     if (!window.showConfirmModal) {
         return;
     }
@@ -3147,685 +3771,6 @@ window.toggleScreenshotMode = (url) => {
 
 // --- ACTION LOGIC ---
 
-// Global variable to store last audit report
-window.lastAuditReport = null;
-
-// Helper to get API Key
-function getOpenAIKey() {
-    let key = localStorage.getItem('openai_api_key');
-    if (!key) {
-        window.showToast("Clé OpenAI locale absente — utilisez l'Audit IA serveur.", "warn");
-    }
-    return key;
-}
-
-window.runDeepAudit = async (url, leadId) => {
-    const container = document.getElementById('seo-report-container');
-    if (!url) {
-        container.innerHTML = '<p class="text-danger">Cannot audit: No URL provided.</p>';
-        return;
-    }
-
-    // 1. Get Credentials
-    const apiKey = getOpenAIKey();
-    if (!apiKey) {
-        container.innerHTML = '<p class="text-warning">Audit Cancelled: No API Key provided.</p>';
-        return;
-    }
-
-    container.innerHTML = `
-        <div class="text-center">
-            <div class="spinner-border text-gold" role="status" style="width: 1.5rem; height: 1.5rem; border-width: 0.15em;"></div>
-            <p class="text-gold blink text-xs mt-2" id="audit-status-text">Analyzing Site...</p>
-        </div>
-    `;
-
-    try {
-        const statusText = document.getElementById('audit-status-text');
-
-        // 2. Fetch Website Content (with Multi-Proxy Fallback)
-        let htmlContent = "";
-        try {
-            // Try Proxy 1: AllOrigins (Primary)
-            const proxy1 = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
-            const resp1 = await fetch(proxy1);
-            const data1 = await resp1.json();
-            if (data1.contents) htmlContent = data1.contents;
-        } catch (e) {
-            console.warn("Primary proxy failed, trying fallback...", e);
-        }
-
-        if (!htmlContent) {
-            try {
-                // Try Proxy 2: Corsproxy.io (Fallback)
-                const proxy2 = `https://corsproxy.io/?${encodeURIComponent(url)}`;
-                const resp2 = await fetch(proxy2);
-                htmlContent = await resp2.text();
-            } catch (e) {
-                console.error("Secondary proxy failed.", e);
-            }
-        }
-
-        if (!htmlContent) throw new Error("Could not reach website. The site may be blocking access or the audit service is busy. Please try again in a moment.");
-
-        // Extract & Truncate Head (Title, Meta, etc are critical for SEO)
-        const headMatch = htmlContent.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
-        let head = headMatch ? headMatch[1] : '';
-        head = head.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gim, "");
-        head = head.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gim, "");
-        head = head.substring(0, 3000); // 3k chars is enough for meta tags
-
-        // Extract & Truncate Body
-        const bodyMatch = htmlContent.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-        let body = bodyMatch ? bodyMatch[1] : htmlContent;
-        body = body.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gim, "");
-        body = body.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gim, "");
-        body = body.substring(0, 7000); // 7k chars of main content
-
-        const cleanHtml = (`<head>${head}</head><body>${body}</body>`).replace(/\s+/g, ' ').trim();
-
-        // 3. Send to OpenAI
-        if (statusText) statusText.innerText = "Analyzing with AI...";
-
-        const aiResponse = await fetch("https://api.openai.com/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-                model: "gpt-4o", // Upgraded to latest flagship model
-                response_format: { type: "json_object" },
-                messages: [
-                    {
-                        role: "system",
-                        content: `You are an expert SEO, UX, and Full-Stack Developer Auditor. Analyze the provided HTML from ${url}. 
-                        Your mission is to provide an ELITE technical analysis and a blueprint for a total rebuild.
-                        
-                        Return a JSON object with this EXACT structure:
-                        {
-                            "score": number (0-100),
-                            "executive_summary": "A 2-3 sentence summary in plain English for a non-technical business owner explaining exactly why their site is losing money/leads.",
-                            "issues": [
-                                { "type": "critical"|"warning"|"success", "icon": "error"|"warning"|"check_circle", "title": "short title", "desc": "short description" }
-                            ],
-                            "fixes": ["fix 1", "fix 2"],
-                            "tech_stack": ["Detected technology 1", "Technology 2"],
-                            "performance": { "fcp_estimate": "e.g. 2.4s", "dom_complexity": "Low|Medium|High", "mobile_score": 0-100 },
-                            "seo_technical": { "h1_found": boolean, "og_tags": boolean, "schema": boolean },
-                            "search_visibility": "Top 10 | Page 2+ | Invisible",
-                            "rebuild_prompt": "A detailed MASTER PROMPT for a CLI. Requirements: 1) Language: Plain HTML/CSS/Vanilla JS only (no frameworks), 2) Structure: One script.js with a single CONFIG object for all content, 3) UX: Mobile-first (320px first), tap targets >=44px, no horizontal scroll, 4) Design: Modern, elegant, and industry-specific color palette (CLI chooses), HD images (no stock), 5) Sections: Top Bar, Hero, Services, Reviews, Why Us, Contact Form, Map, Footer, 6) Primary CTA: 'Book a Strategy Call'. The prompt should be ready to generate a full premium site."
-                        }
-                        Be strict. Your generated 'rebuild_prompt' must act as a 'Pragmatic Web Designer' persona, focusing on speed, reliability, and extreme premium aesthetics without using complex dependencies. Estimate their 'search_visibility' based on the presence of H1s, meta titles, and technical crawlability.`
-                    },
-                    {
-                        role: "user",
-                        content: `Analyze this website code excerpt: \n\n ${cleanHtml}`
-                    }
-                ]
-            })
-        });
-
-        if (!aiResponse.ok) {
-            const err = await aiResponse.json();
-            throw new Error("OpenAI Error: " + (err.error?.message || aiResponse.statusText));
-        }
-
-        const aiJson = await aiResponse.json();
-        const content = aiJson.choices[0].message.content;
-        const report = JSON.parse(content);
-
-        // Add metadata
-        report.url = url;
-        report.timestamp = new Date().toLocaleString();
-        report.leadId = leadId; // Include leadId for PDF saving
-        window.lastAuditReport = report;
-
-        // --- NEW: Save to Firebase ---
-        if (leadId) {
-            await updateDoc(doc(db, "leads", leadId), {
-                lastAudit: report
-            });
-            // Update cache
-            if (window.allLeadsCache) {
-                const cached = window.allLeadsCache.find(l => l.id === leadId);
-                if (cached) cached.lastAudit = report;
-            }
-        }
-
-        // 4. Render
-        const score = report.score;
-        container.innerHTML = `
-            <div style="display:flex; align-items:center; gap:15px; margin-bottom:1rem;">
-                <div class="seo-score-circle" style="width:60px; height:60px; font-size:1.2rem; background: conic-gradient(var(--${score > 70 ? 'success' : 'warning'}) 0% ${score}%, rgba(255,255,255,0.1) 0% 100%);">
-                    <span style="font-weight:bold;">${score}</span>
-                </div>
-                <div>
-                     <div class="text-h" style="font-size:1.1rem;">AI Audit Complete</div>
-                     <div class="text-xs text-muted">${report.issues.length} Issues Found</div>
-                </div>
-            </div>
-            
-            <button class="btn btn-primary btn-block btn-sm" onclick="openAuditPopup()">View Full Report</button>
-            <div class="text-center" style="margin-top:0.5rem;"><a href="javascript:void(0)" class="text-xs text-muted" onclick="runDeepAudit('${url}', '${leadId}')">Run Again</a></div>
-        `;
-
-        // Automatically open the report for the user "right away"
-        openAuditPopup();
-
-    } catch (e) {
-        console.error(e);
-        container.innerHTML = `<p class="text-danger text-sm">Error: ${e.message}</p>`;
-    }
-};
-
-window.openAuditPopup = () => {
-    let report = window.lastAuditReport;
-    if (!report) return;
-
-    const host = document.getElementById('audit-modal-host');
-
-    const issuesHtml = report.issues.map(i => `
-        <div style="display:flex; gap:12px; margin-bottom:12px; padding:12px; background:rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius:12px;">
-            <div style="width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; background:rgba(${i.type === 'critical' ? '244,67,54' : (i.type === 'warning' ? '255,152,0' : '76,175,80')}, 0.1);">
-                <span class="material-icons" style="font-size:20px; color:var(--${i.type === 'critical' ? 'danger' : (i.type === 'warning' ? 'warning' : 'success')})">${i.icon}</span>
-            </div>
-            <div style="flex:1;">
-                <div style="font-weight:bold; font-size:1rem; color:var(--text-main);">${i.title}</div>
-                <div class="text-sm text-muted" style="line-height:1.4;">${i.desc}</div>
-            </div>
-        </div>
-    `).join('');
-
-    const fixesHtml = report.fixes.map(f => `
-        <div style="display:flex; align-items:flex-start; gap:10px; margin-bottom:8px;">
-            <span class="material-icons text-success" style="font-size:16px; margin-top:2px;">check_circle</span>
-            <span class="text-sm" style="color:var(--text-main);">${f}</span>
-        </div>
-    `).join('');
-
-    host.innerHTML = `
-        <div class="crm-modal-overlay" style="z-index:9999; backdrop-filter: blur(12px); background: rgba(0,0,0,0.85);" onclick="document.getElementById('audit-modal-host').innerHTML=''">
-            <div class="crm-modal-content" style="max-width:900px; padding:0; overflow:hidden; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5); border-radius:24px;" onclick="event.stopPropagation()">
-                
-                <!-- HEADER WITH SCORE -->
-                <div id="pdf-header" style="padding: 2.5rem; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border-bottom: 1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                    <div style="display:flex; align-items:center; gap:25px;">
-                        <div class="seo-score-circle" style="width:100px; height:100px; font-size:2rem; margin:0; position:relative; background: conic-gradient(var(--${report.score > 70 ? 'success' : 'warning'}) 0% ${report.score}%, rgba(255,255,255,0.05) 0% 100%);">
-                            <span style="font-weight:bold; z-index:2; text-shadow: 0 2px 10px rgba(0,0,0,0.5);">${report.score}</span>
-                            <div style="position:absolute; inset:6px; background:#0f172a; border-radius:50%; z-index:1;"></div>
-                        </div>
-                        <div>
-                            <div class="text-h" style="font-size:1.6rem; letter-spacing:1px; color:white;">TECHNICAL INTELLIGENCE REPORT</div>
-                            <div class="text-sm text-info" style="font-family:monospace; opacity:0.9;">Analyze Target: ${report.url}</div>
-                            <div style="display:flex; gap:10px; margin-top:10px;">
-                                ${(report.tech_stack || []).map(t => `<span class="badge" style="background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); font-size:0.65rem;">${t}</span>`).join('')}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="crm-modal-body" id="pdf-content" style="padding:2.5rem; max-height:75vh; overflow-y:auto; background: #0f172a;">
-                    
-                    <!-- EXECUTIVE SUMMARY -->
-                    <div style="margin-bottom:30px; padding:20px; background:rgba(255,255,255,0.03); border-left:4px solid var(--gold); border-radius:0 15px 15px 0;">
-                        <div class="text-gold uppercase font-bold text-xs tracking-widest mb-2">Executive Summary for Business Owner</div>
-                        <p style="color:var(--text-main); font-size:1.05rem; line-height:1.6; font-style:italic;">
-                            "${report.executive_summary || 'This website faces significant challenges in user engagement and search visibility, primarily due to outdated technical architecture and non-responsive design fragments.'}"
-                        </p>
-                    </div>
-
-                    <!-- TECH SPECS ROW -->
-                    <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:12px; margin-bottom:30px;">
-                        <div class="card" style="padding:15px; background:rgba(255,255,255,0.02); text-align:center; border:1px solid rgba(255,255,255,0.05);">
-                            <div class="text-xs text-muted uppercase mb-1">Load Speed</div>
-                            <div class="text-gold font-bold" style="font-size:1.1rem;">${report.performance?.fcp_estimate || 'N/A'}</div>
-                        </div>
-                        <div class="card" style="padding:15px; background:rgba(255,255,255,0.02); text-align:center; border:1px solid rgba(255,255,255,0.05);">
-                            <div class="text-xs text-muted uppercase mb-1">DOM Depth</div>
-                            <div class="text-info font-bold" style="font-size:1.1rem;">${report.performance?.dom_complexity || 'Medium'}</div>
-                        </div>
-                        <div class="card" style="padding:15px; background:rgba(255,255,255,0.02); text-align:center; border:1px solid rgba(255,255,255,0.05);">
-                            <div class="text-xs text-muted uppercase mb-1">Search Page</div>
-                            <div class="text-warning font-bold" style="font-size:1.1rem;">${report.search_visibility || 'Page 2+'}</div>
-                        </div>
-                        <div class="card" style="padding:15px; background:rgba(255,255,255,0.02); text-align:center; border:1px solid rgba(255,255,255,0.05);">
-                            <div class="text-xs text-muted uppercase mb-1">SEO Tags</div>
-                            <div class="${report.seo_technical?.og_tags ? 'text-success' : 'text-danger'} font-bold" style="font-size:1.1rem;">${report.seo_technical?.og_tags ? 'DETECTED' : 'MISSING'}</div>
-                        </div>
-                        <div class="card" style="padding:15px; background:rgba(255,255,255,0.02); text-align:center; border:1px solid rgba(255,255,255,0.05);">
-                            <div class="text-xs text-muted uppercase mb-1">Schema</div>
-                            <div class="${report.seo_technical?.schema ? 'text-success' : 'text-danger'} font-bold" style="font-size:1.1rem;">${report.seo_technical?.schema ? 'ACTIVE' : 'INACTIVE'}</div>
-                        </div>
-                    </div>
-
-                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:30px;">
-                        <!-- LEFT COLUMN: FINDINGS -->
-                        <div>
-                             <div class="text-sm font-bold uppercase tracking-widest mb-4" style="color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-                                <span class="material-icons" style="font-size:18px; color:var(--gold);">visibility</span> Strategic Findings
-                            </div>
-                            ${issuesHtml}
-                            
-                            <div class="text-sm font-bold uppercase tracking-widest mt-6 mb-4" style="color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-                                <span class="material-icons" style="font-size:18px; color:var(--success);">build</span> Recommended Fixes
-                            </div>
-                            <div style="background: rgba(76, 175, 80, 0.03); border: 1px solid rgba(76, 175, 80, 0.1); padding:20px; border-radius:15px;">
-                                ${fixesHtml}
-                            </div>
-                        </div>
-
-                        <!-- RIGHT COLUMN: REBUILD BLUEPRINT -->
-                        <div id="pdf-rebuild-col" style="display:flex; flex-direction:column; gap:20px;">
-                            <div style="background: linear-gradient(135deg, rgba(223, 165, 58, 0.1) 0%, rgba(223, 165, 58, 0) 100%); border: 1px solid rgba(223, 165, 58, 0.2); padding:2rem; border-radius:24px;">
-                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-                                    <div class="text-h text-gold" style="font-size:1.1rem; display:flex; align-items:center; gap:10px;">
-                                        <span class="material-icons">code</span> CLI REBUILD BLUEPRINT
-                                    </div>
-                                    <button class="btn btn-xs btn-secondary" onclick="copyRebuildPrompt()">
-                                        <span class="material-icons" style="font-size:14px; margin-right:4px;">content_copy</span> COPY
-                                    </button>
-                                </div>
-                                <p class="text-xs text-muted mb-4" style="line-height:1.6;">Use the prompt below in your AI CLI tools to instantly generate a premium, modernized version of this website.</p>
-                                <div id="rebuild-prompt-text" style="background:rgba(0,0,0,0.3); padding:15px; border-radius:12px; font-family:monospace; font-size:0.75rem; color:var(--text-main); line-height:1.5; border:1px solid rgba(255,255,255,0.05); max-height:300px; overflow-y:auto; word-break:break-word;">
-                                    ${report.rebuild_prompt || 'Generating CLI blueprint...'}
-                                </div>
-                            </div>
-                            
-                            <div style="background:var(--bg-dark); border:1px solid var(--border); padding:1.5rem; border-radius:20px; display:flex; align-items:center; gap:15px;">
-                                <span class="material-icons text-info" style="font-size:32px;">rocket_launch</span>
-                                <div>
-                                    <div class="text-xs text-info uppercase font-bold">Sales Strategy</div>
-                                    <div class="text-xs text-muted" style="line-height:1.4;">"I noticed your current site is built on <strong>${report.tech_stack?.[0] || 'older tech'}</strong>. We can migrate you to a <strong>Next.js</strong> architecture today for zero downtime."</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <div style="padding:1.5rem; background:#0f172a; border-top:1px solid rgba(255,255,255,0.05); display:flex; justify-content:space-between; align-items:center;">
-                     <div style="display:flex; gap:10px;">
-                         <button class="btn btn-secondary btn-sm" onclick="downloadAuditPDF()" style="display:flex; align-items:center; gap:10px; background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.1);">
-                             <span class="material-icons">download_for_offline</span> DOWNLOAD PDF
-                         </button>
-                         <button class="btn btn-sm" onclick="openFullReportPage()" style="display:flex; align-items:center; gap:10px; background:rgba(223, 165, 58, 0.1); border-color:var(--gold); color:var(--gold);">
-                             <span class="material-icons">open_in_new</span> OPEN FULL REPORT PAGE
-                         </button>
-                     </div>
-                     <div style="display:flex; gap:10px;">
-                        <button class="icon-btn" style="background:rgba(255,255,255,0.05); padding:8px;" onclick="document.getElementById('audit-modal-host').innerHTML=''"><span class="material-icons">close</span></button>
-                        <button class="btn btn-primary btn-sm" style="min-width:150px; border-radius:10px;" onclick="document.getElementById('audit-modal-host').innerHTML=''">Done</button>
-                     </div>
-                </div>
-            </div>
-        </div>
-    `;
-};
-
-// Open the full report page (report.html) with the audit data
-window.openFullReportPage = () => {
-    const report = window.lastAuditReport;
-    if (!report) {
-        window.showToast('Aucun rapport d\'audit disponible. Lancez d\'abord un audit.', 'warn');
-        return;
-    }
-
-    // Save the report to localStorage for the report page to read
-    localStorage.setItem('auditReport', JSON.stringify(report));
-
-    // Open report.html in a new tab
-    window.open('/report.html', '_blank');
-};
-
-window.downloadAuditPDF = async () => {
-    const report = window.lastAuditReport;
-    if (!report) return;
-
-    // 1. FORCED VIEWPORT RESET (Crucial for html2canvas alignment)
-    const savedScrollY = window.scrollY;
-    window.scrollTo(0, 0);
-
-    const leadName = (report.business_name || 'Technical_Audit').replace(/[^a-z0-9]/gi, '_');
-
-    // 2. SOLID LOADING OVERLAY
-    const overlay = document.createElement('div');
-    overlay.id = 'pdf-gen-overlay';
-    overlay.setAttribute('style', `
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: #0f172a; z-index: 100000;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        color: white; font-family: sans-serif;
-    `);
-    overlay.innerHTML = `
-        <div style="text-align:center;">
-            <div style="width:50px; height:50px; border:5px solid #dfa53a; border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; margin:0 auto 20px;"></div>
-            <div style="font-size:1.5rem; font-weight:bold; letter-spacing:2px; text-transform:uppercase;">Packaging Report Assets</div>
-            <div style="color:#dfa53a; margin-top:10px; font-weight:bold;">Please do not close this tab...</div>
-        </div>
-        <style>@keyframes spin { to { transform: rotate(360deg); } }</style>
-    `;
-    document.body.appendChild(overlay);
-
-    const COLORS = { bg: '#0f172a', gold: '#dfa53a', text: '#ffffff', border: 'rgba(255,255,255,0.1)', success: '#4caf50', warning: '#ff9800' };
-
-    try {
-        // 3. CREATE THE TEMPORARY CONTAINER
-        const pdfWrapper = document.createElement('div');
-        pdfWrapper.id = 'render-target';
-        pdfWrapper.setAttribute('style', `
-            position: absolute; top: 0; left: 0; width: 750px; background: ${COLORS.bg};
-            z-index: 50000; visibility: visible; color: white;
-        `);
-
-        const footer = (p) => `
-            <div style="position:absolute; bottom:30px; left:50px; right:50px; border-top:1px solid ${COLORS.border}; padding-top:15px; display:flex; justify-content:space-between; align-items:center; font-family:sans-serif;">
-                <span style="font-size:10px; color:${COLORS.gold}; font-weight:bold; letter-spacing:1px;">PREMIUM QUASAR • TECHNICAL AUDIT</span>
-                <span style="font-size:10px; opacity:0.5;">0${p} / 04</span>
-            </div>
-        `;
-
-        const renderPage = (content, num) => {
-            const div = document.createElement('div');
-            if (num > 1) div.className = 'html2pdf__page-break';
-            div.setAttribute('style', `
-                width: 750px; height: 1050px; padding: 70px; position: relative;
-                box-sizing: border-box; background: ${COLORS.bg}; overflow: hidden;
-            `);
-            div.innerHTML = content + footer(num);
-            return div;
-        };
-
-        // ICONS (Inline SVG to avoid font loading issues)
-        const checkIcon = `<svg style="width:24px; height:24px; color:${COLORS.success}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>`;
-        const warnIcon = `<svg style="width:24px; height:24px; color:${COLORS.warning}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
-        const dangerIcon = `<svg style="width:24px; height:24px; color:${COLORS.danger}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`;
-
-        // Score color based on value
-        const scoreColor = report.score >= 70 ? COLORS.success : (report.score >= 50 ? COLORS.warning : COLORS.danger);
-        const circumference = 2 * Math.PI * 45; // r=45
-        const dashOffset = circumference - (circumference * report.score / 100);
-
-        // DYNAMIC STATUS: Technical SEO
-        const issues = report.issues || [];
-        const criticalCount = issues.filter(i => i.type === 'critical').length;
-        const warningCount = issues.filter(i => i.type === 'warning').length;
-
-        let techSeoVal = 'OPTIMIZED';
-        let techSeoColor = COLORS.success;
-
-        if (criticalCount > 0) {
-            techSeoVal = 'CRITICAL';
-            techSeoColor = COLORS.danger;
-        } else if (warningCount > 1 || report.score < 70) {
-            techSeoVal = 'NEEDS WORK';
-            techSeoColor = COLORS.warning;
-        }
-
-        // DYNAMIC STATUS: Structured Data
-        const hasSchema = (report.seo_technical && report.seo_technical.schema) ||
-            issues.some(i => i.type === 'success' && (i.title.includes('Schema') || i.title.includes('Structured Data')));
-
-        const structVal = hasSchema ? 'ACTIVE' : 'MISSING';
-        const structColor = hasSchema ? COLORS.success : COLORS.danger;
-
-        // PAGE 1: HERO with SVG Score Ring
-        const page1 = `
-            <!-- Header with Score Ring -->
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 50px; font-family: sans-serif;">
-                <div style="display: flex; align-items: center; gap: 25px;">
-                    <!-- Score Ring using CSS border technique -->
-                    <div style="width: 120px; height: 120px; position: relative;">
-                        <!-- Outer colored ring -->
-                        <div style="width: 120px; height: 120px; border-radius: 50%; border: 10px solid ${scoreColor}; box-sizing: border-box; opacity: 0.2;"></div>
-                        <!-- Progress ring overlay -->
-                        <div style="position: absolute; top: 0; left: 0; width: 120px; height: 120px; border-radius: 50%; border: 10px solid transparent; border-top-color: ${scoreColor}; border-right-color: ${report.score > 25 ? scoreColor : 'transparent'}; border-bottom-color: ${report.score > 50 ? scoreColor : 'transparent'}; border-left-color: ${report.score > 75 ? scoreColor : 'transparent'}; box-sizing: border-box; transform: rotate(-45deg);"></div>
-                        <!-- Inner content -->
-                        <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 2;">
-                            <div style="font-size: 2.5rem; font-weight: 900; color: ${scoreColor}; line-height: 1;">${report.score}</div>
-                            <div style="font-size: 0.4rem; color: rgba(255,255,255,0.7); text-transform: uppercase; letter-spacing: 0.5px; margin-top: 5px; font-weight: 700; line-height: 1.3;">YOUR WEBSITE<br/>SCORE</div>
-                        </div>
-                    </div>
-                    <!-- Title -->
-                    <div>
-                        <div style="font-size: 1.6rem; font-weight: 800; letter-spacing: 2px; color: white;">INTELLIGENCE REPORT</div>
-                        <div style="font-size: 0.8rem; color: ${COLORS.gold}; font-family: monospace; margin-top: 5px;">${report.url}</div>
-                        <div style="font-size: 0.7rem; color: rgba(255,255,255,0.4); margin-top: 3px;">Web HTML5 CSS3</div>
-                    </div>
-                </div>
-                <!-- Company Branding -->
-                <div style="text-align: right;">
-                    <div style="font-size: 0.65rem; letter-spacing: 2px; color: ${COLORS.gold}; font-weight: bold;">✦ SOLUTIONS</div>
-                    <div style="font-size: 1.2rem; font-weight: 900; letter-spacing: 3px; color: white;">QUASAR</div>
-                    <div style="font-size: 0.6rem; color: rgba(255,255,255,0.5); margin-top: 3px;">Premium Web Engineering</div>
-                </div>
-            </div>
-
-            <!-- Executive Summary Badge -->
-            <div style="text-align: center; margin: 50px 0 30px;">
-                <span style="display: inline-block; padding: 10px 30px; border: 1px solid rgba(255,255,255,0.2); border-radius: 50px; font-size: 0.7rem; letter-spacing: 3px; color: rgba(255,255,255,0.7); text-transform: uppercase; font-weight: bold;">Executive Summary</span>
-            </div>
-
-            <!-- Summary Quote -->
-            <div style="text-align: center; padding: 0 30px; margin-bottom: 60px;">
-                <div style="font-size: 1.3rem; line-height: 1.8; color: white; font-style: italic; font-weight: 300;">
-                    "${report.executive_summary || 'The website is underperforming due to poor loading speeds, suboptimal mobile design, and a lack of essential SEO practices.'}"
-                </div>
-            </div>
-
-            <!-- Metrics Grid - 2 rows of 3 -->
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 20px;">
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">Load Estimate</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: white;">${report.performance?.fcp_estimate || 'N/A'}</div>
-                </div>
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">Search Presence</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: white;">${report.search_visibility || 'N/A'}</div>
-                </div>
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">DOM Complexity</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: ${COLORS.warning};">${report.performance?.dom_complexity || 'N/A'}</div>
-                </div>
-            </div>
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px;">
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">Technical SEO</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: ${techSeoColor};">${techSeoVal}</div>
-                </div>
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">Structured Data</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: ${structColor};">${structVal}</div>
-                </div>
-                <div style="padding: 25px; background: rgba(255,255,255,0.02); border: 1px solid ${COLORS.border}; border-radius: 15px; text-align: center;">
-                    <div style="font-size: 0.65rem; opacity: 0.5; margin-bottom: 8px; letter-spacing: 1px; text-transform: uppercase;">Mobile Score</div>
-                    <div style="font-size: 1.5rem; font-weight: bold; color: white;">${report.performance?.mobile_score || 'N/A'}</div>
-                </div>
-            </div>
-        `;
-
-        const issuesHtml = report.issues.slice(0, 5).map(i => {
-            // Premium high-tech icons based on issue type
-            let icon, gradientBg, borderColor, glowColor;
-
-            if (i.type === 'critical') {
-                // Red critical - filled circle with X
-                gradientBg = 'linear-gradient(135deg, rgba(244,67,54,0.2) 0%, rgba(183,28,28,0.3) 100%)';
-                borderColor = 'rgba(244,67,54,0.4)';
-                glowColor = 'rgba(244,67,54,0.3)';
-                icon = `<svg style="width:22px; height:22px;" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="10" fill="${COLORS.danger}"/>
-                    <path d="M15 9L9 15M9 9l6 6" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
-                </svg>`;
-            } else if (i.type === 'success' || i.type === 'good') {
-                // Green success - filled circle with checkmark
-                gradientBg = 'linear-gradient(135deg, rgba(76,175,80,0.2) 0%, rgba(27,94,32,0.3) 100%)';
-                borderColor = 'rgba(76,175,80,0.4)';
-                glowColor = 'rgba(76,175,80,0.3)';
-                icon = `<svg style="width:22px; height:22px;" viewBox="0 0 24 24">
-                    <circle cx="12" cy="12" r="10" fill="${COLORS.success}"/>
-                    <path d="M8 12l3 3 5-6" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-                </svg>`;
-            } else {
-                // Orange warning - filled triangle
-                gradientBg = 'linear-gradient(135deg, rgba(255,152,0,0.2) 0%, rgba(230,81,0,0.3) 100%)';
-                borderColor = 'rgba(255,152,0,0.4)';
-                glowColor = 'rgba(255,152,0,0.3)';
-                icon = `<svg style="width:22px; height:22px;" viewBox="0 0 24 24">
-                    <path d="M12 3L2 21h20L12 3z" fill="${COLORS.warning}"/>
-                    <line x1="12" y1="10" x2="12" y2="14" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
-                    <circle cx="12" cy="17" r="1.2" fill="white"/>
-                </svg>`;
-            }
-
-            return `
-                <div style="display:flex; gap:18px; align-items:flex-start; padding: 18px 20px; margin-bottom: 12px; background: rgba(255,255,255,0.015); border: 1px solid ${COLORS.border}; border-radius: 12px; font-family: sans-serif;">
-                    <div style="width:44px; height:44px; border-radius:12px; background:${gradientBg}; border:1px solid ${borderColor}; display:flex; align-items:center; justify-content:center; flex-shrink:0; box-shadow: 0 4px 15px ${glowColor};">
-                        ${icon}
-                    </div>
-                    <div style="flex:1; padding-top:2px;">
-                        <div style="font-weight: 700; font-size: 1rem; color: #fff; margin-bottom: 5px; letter-spacing: 0.3px;">${i.title}</div>
-                        <div style="font-size: 0.8rem; color: rgba(255,255,255,0.55); line-height: 1.6;">${i.desc}</div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        const page2 = `
-            <div style="font-family: sans-serif; margin-bottom: 10px;">
-                <div style="font-size: 0.7rem; color: ${COLORS.gold}; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px;">02 / STRATEGIC AUDIT</div>
-                <div style="position:absolute; top:60px; right:60px; font-size:0.65rem; color:rgba(255,255,255,0.4); font-family:monospace;">${report.url}</div>
-            </div>
-            <div style="display:flex; align-items:center; gap:15px; margin-bottom: 35px;">
-                <svg style="width:28px; height:28px;" viewBox="0 0 24 24" fill="none" stroke="${COLORS.danger}" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <div style="font-size: 1.8rem; font-weight: 800; color: white; letter-spacing: 2px;">DETAILED FINDINGS</div>
-            </div>
-            ${issuesHtml}
-        `;
-
-        const fixesHtml = report.fixes.slice(0, 6).map(f => `
-            <div style="display:flex; gap:15px; align-items:center; padding: 22px; margin-bottom: 15px; background: rgba(76,175,80,0.05); border: 1px solid rgba(76,175,80,0.1); border-radius: 15px; font-family: sans-serif;">
-                ${checkIcon}
-                <div style="font-weight: 500; font-size: 1.15rem; color: white;">${f}</div>
-            </div>
-        `).join('');
-
-        const page3 = `
-            <div style="font-family: sans-serif; margin-bottom: 40px;">
-                <div style="font-size: 2.2rem; font-weight: 800; color: white;">Remediation Path</div>
-                <div style="height: 5px; width: 80px; background: ${COLORS.success}; margin-top: 15px;"></div>
-            </div>
-            ${fixesHtml}
-        `;
-
-        const page4 = `
-            <div style="margin-top: 120px; background: linear-gradient(135deg, #0b0d10 0%, #1e293b 100%); padding: 120px 60px; border-radius: 48px; border: 1px solid ${COLORS.gold}; text-align: center; font-family: sans-serif;">
-                <div style="color: ${COLORS.gold}; font-weight: 900; font-size: 1.2rem; margin-bottom: 30px; letter-spacing: 4px;">THE NEXT STEP</div>
-                <div style="font-size: 3.5rem; font-weight: 900; color: white; margin-bottom: 40px; line-height: 1.1;">Secure Your Lead Flow.</div>
-                <p style="color: rgba(255,255,255,0.7); line-height: 2.0; margin-bottom: 80px; font-size: 1.3rem;">We specialize in high-performance migration and lead generation systems.</p>
-                <div style="display: flex; flex-direction: column; gap: 30px; align-items: center;">
-                    <div style="font-size: 2rem; font-weight: 800; color: white; border-bottom: 2px solid ${COLORS.gold}; padding-bottom: 10px;">solutionsquasar.ca</div>
-                </div>
-            </div>
-        `;
-
-        pdfWrapper.appendChild(renderPage(page1, 1));
-        pdfWrapper.appendChild(renderPage(page2, 2));
-        pdfWrapper.appendChild(renderPage(page3, 3));
-        pdfWrapper.appendChild(renderPage(page4, 4));
-        document.body.appendChild(pdfWrapper);
-
-        const opt = {
-            margin: 0,
-            filename: `Audit_${leadName}.pdf`,
-            image: { type: 'jpeg', quality: 1.0 },
-            html2canvas: { scale: 2, useCORS: true, logging: false },
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-        };
-
-        // 4. CAPTURE AND GENERATE PDF USING DIRECT LIBRARIES
-        setTimeout(async () => {
-            try {
-                console.log("Starting PDF generation with direct libraries...");
-                console.log("Element dimensions:", pdfWrapper.offsetWidth, "x", pdfWrapper.offsetHeight);
-
-                // Step 1: Capture with html2canvas
-                const canvas = await html2canvas(pdfWrapper, {
-                    scale: 2,
-                    useCORS: true,
-                    logging: true,
-                    backgroundColor: '#0f172a',
-                    scrollX: 0,
-                    scrollY: 0
-                });
-
-                console.log("Canvas captured:", canvas.width, "x", canvas.height);
-
-                // Step 2: Create PDF with jsPDF
-                const { jsPDF } = window.jspdf;
-                const pdf = new jsPDF({
-                    orientation: 'portrait',
-                    unit: 'mm',
-                    format: 'a4'
-                });
-
-                const pageWidth = 210; // A4 width in mm
-                const pageHeight = 297; // A4 height in mm
-                const imgWidth = pageWidth;
-                const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-                // Calculate how many pages we need
-                const totalPages = Math.ceil(imgHeight / pageHeight);
-                console.log("Total pages needed:", totalPages);
-
-                // Add the image as a single long image (jsPDF will handle overflow)
-                const imgData = canvas.toDataURL('image/jpeg', 0.95);
-                console.log("Image data length:", imgData.length);
-
-                let heightLeft = imgHeight;
-                let position = 0;
-
-                // Add first page
-                pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-                heightLeft -= pageHeight;
-
-                // Add additional pages if needed
-                while (heightLeft > 0) {
-                    position = heightLeft - imgHeight;
-                    pdf.addPage();
-                    pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-                    heightLeft -= pageHeight;
-                }
-
-                // Save the PDF
-                pdf.save(`Audit_${leadName}.pdf`);
-                console.log("PDF saved successfully!");
-
-                document.body.removeChild(pdfWrapper);
-                overlay.remove();
-                window.scrollTo(0, savedScrollY);
-
-            } catch (err) {
-                console.error("PDF Generation Error:", err);
-                overlay.remove();
-                window.scrollTo(0, savedScrollY);
-            }
-        }, 2500);
-
-    } catch (e) {
-        console.error("PDF Logic Setup Error:", e);
-        if (overlay) overlay.remove();
-        window.scrollTo(0, savedScrollY);
-    }
-};
-
-window.copyRebuildPrompt = () => {
-    const text = document.getElementById('rebuild-prompt-text').innerText;
-    const btn = event.currentTarget;
-    const originalHtml = btn.innerHTML;
-    btn.innerHTML = '<span class="material-icons" style="font-size:14px; margin-right:4px;">check</span> COPIED';
-    setTimeout(() => { btn.innerHTML = originalHtml; }, 2000);
-};
-
 // ... Rest of status update logic (same as before) ...
 
 function getStatusColor(status) {
@@ -3892,7 +3837,7 @@ window.updateLeadStatus = async (id, newStatus, category = null) => {
                         },
                         body: JSON.stringify({ leadId: id })
                     });
-                } catch (_) {}
+                } catch (_) { }
             })();
         }
 
@@ -4319,7 +4264,12 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
         isFr = detectLeadLanguage({ phone, name }) === 'fr';
     }
     const defaultPhone = phone || '';
-    const safeName = (name || '').replace(/"/g, '&quot;');
+    const rawName = (name || (lead && (lead.business_name || lead.company || lead.name)) || '').trim();
+    const cleanName = rawName.split('|')[0].split(' - ')[0].trim();
+    const safeName = cleanName.replace(/"/g, '&quot;');
+
+    const caBadge = `Solutions Quasar Inc. &bull; <strong style="color:#60A5FA; display:inline-flex; align-items:center; gap:4px;"><span style="background:rgba(96,165,250,0.18); border:1px solid rgba(96,165,250,0.4); border-radius:4px; padding:1px 6px; font-size:10px; font-weight:700;">🇨🇦 CA</span> Twilio : +1 (819) 300-2831</strong>`;
+    const usBadge = `Solutions Quasar Inc. &bull; <strong style="color:var(--gold); display:inline-flex; align-items:center; gap:4px;"><span style="background:rgba(223,165,58,0.18); border:1px solid rgba(223,165,58,0.4); border-radius:4px; padding:1px 6px; font-size:10px; font-weight:700;">🇺🇸 USA</span> Telnyx : +1 (832) 743-6292</strong>`;
 
     const html = `
     <div id="${modalId}" class="modal-overlay" style="display:flex; align-items:center; justify-content:center; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(11, 13, 16, 0.85); z-index:2200; backdrop-filter: blur(6px); padding:1rem;">
@@ -4331,7 +4281,7 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
                     </div>
                     <div>
                         <div class="text-h" style="font-size:1.05rem; margin:0; color:#FFFFFF;">Outreach SMS IA</div>
-                        <div class="text-xs text-muted">Solutions Quasar Inc. &bull; <strong>${isCanadian ? '🇨🇦 Twilio : +1 (819) 300-2831' : '🇺🇸 Telnyx : +1 (832) 743-6292'}</strong></div>
+                        <div id="sms-modal-sender-badge" class="text-xs text-muted">${isCanadian ? caBadge : usBadge}</div>
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px;">
@@ -4385,15 +4335,16 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
                 <div style="display:grid; grid-template-columns: 1fr 1.5fr; gap:12px;">
                     <div class="form-group" style="margin:0;">
                         <label class="form-label text-xs uppercase text-muted font-bold" style="margin-bottom:4px;">Langue du SMS</label>
-                        <select id="sms-language" class="form-input" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:36px; font-size:0.85rem;">
+                        <select id="sms-language" class="form-input" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:38px; font-size:0.85rem; line-height:1.2;">
                             <option value="fr" ${isFr ? 'selected' : ''}>Français (French)</option>
                             <option value="en" ${!isFr ? 'selected' : ''}>English (Anglais)</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin:0;">
                         <label class="form-label text-xs uppercase text-muted font-bold" style="margin-bottom:4px;">Angle d'Accroche IA</label>
-                        <select id="sms-angle" class="form-input" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:36px; font-size:0.85rem;">
-                            <option value="audit" selected>Offre d'Audit IA Gratuit</option>
+                        <select id="sms-angle" class="form-input" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:38px; font-size:0.85rem; line-height:1.2;">
+                            <option value="client_inquiry" selected>🤝 Découverte : Activité & Nouveaux clients (Sans vente)</option>
+                            <option value="audit">Offre d'Audit IA Gratuit</option>
                             <option value="general">Prise de contact & Partenariat</option>
                             <option value="website_upgrade">Modernisation Site & Automatisations</option>
                             <option value="follow_up">Relance / Suivi rapide</option>
@@ -4403,7 +4354,7 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
 
                 <div class="form-group" style="margin:0;">
                     <label class="form-label text-xs uppercase text-muted font-bold" style="margin-bottom:4px;">Consignes Personnalisées pour l'IA (Optionnel)</label>
-                    <input type="text" id="sms-custom-prompt" class="form-input" placeholder="ex: Mentionner qu'on a vu leur page Facebook, proposer un appel de 10 min" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:36px; font-size:0.85rem;">
+                    <input type="text" id="sms-custom-prompt" class="form-input" placeholder="ex: Mentionner leur quartier, demander si le gérant est dispo pour un bref appel" style="background:#0F1217; border-color:rgba(255,255,255,0.1); height:36px; font-size:0.85rem;">
                 </div>
 
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
@@ -4419,7 +4370,7 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
                 </div>
 
                 <div class="text-xs text-muted" style="background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:8px; padding:10px; font-size:0.73rem;">
-                    <span class="text-gold font-bold">Conformité Légale (LCAP / TCPA) :</span> Les SMS de prospection incluent la mention de désabonnement obligatoire <em>[Rép. STOP pour cesser]</em>. Dès qu'un prospect répond, l'IA répond automatiquement.
+                    <span class="text-gold font-bold">Approche 100% Humaine & Conversationnelle :</span> Ce SMS ne vend rien. Il demande si l'entreprise est active, si elle prend de nouveaux clients et propose un bref appel pour en savoir plus. <em>(Mention STOP retirée pour un ton direct d'humain à humain).</em>
                 </div>
             </div>
 
@@ -4434,6 +4385,17 @@ window.openSmsOutreachModal = (leadId, phone, name, preferredLang = null) => {
     `;
 
     document.body.insertAdjacentHTML('beforeend', html);
+
+    const phoneInput = document.getElementById('sms-to');
+    const senderBadge = document.getElementById('sms-modal-sender-badge');
+    if (phoneInput && senderBadge) {
+        phoneInput.addEventListener('input', () => {
+            const raw = phoneInput.value.replace(/\D/g, '');
+            const digits = raw.startsWith('1') ? raw.slice(1) : raw;
+            const isCa = /^(?:204|226|236|249|250|289|306|343|365|367|368|403|416|418|428|431|437|438|450|506|514|519|548|579|581|584|587|604|613|639|647|672|683|705|709|742|753|778|780|782|807|819|825|867|873|879|902|905)/.test(digits);
+            senderBadge.innerHTML = isCa ? caBadge : usBadge;
+        });
+    }
 
     if (defaultPhone) {
         window.generateAiSmsMessage();
@@ -4458,7 +4420,7 @@ window.generateAiSmsMessage = async () => {
     const to = document.getElementById('sms-to')?.value.trim();
     const name = document.getElementById('sms-name')?.value.trim();
     const language = document.getElementById('sms-language')?.value || 'fr';
-    const angle = document.getElementById('sms-angle')?.value || 'audit';
+    const angle = document.getElementById('sms-angle')?.value || 'client_inquiry';
     const customPrompt = document.getElementById('sms-custom-prompt')?.value.trim();
 
     const genBtn = document.getElementById('btn-generate-ai-sms');
@@ -4496,7 +4458,16 @@ window.generateAiSmsMessage = async () => {
         }
     } catch (e) {
         console.error("SMS Generation Error:", e);
-        showToast(e.message, "error");
+        if (textarea && !textarea.value) {
+            if (language === 'en') {
+                textarea.value = `Hi! Are you guys currently active and taking on new clients? Would love to learn more about your business—when's the best time for a quick call? Thanks, Ben`;
+            } else {
+                textarea.value = `Bonjour ! Êtes-vous toujours en activité et prenez-vous de nouveaux clients ? J'aimerais en savoir plus sur votre entreprise—quel serait le meilleur moment pour s'appeler ? Merci, Ben`;
+            }
+            window.updateSmsCharCount();
+        } else {
+            showToast(e.message, "error");
+        }
     } finally {
         if (genBtn) {
             genBtn.innerHTML = originalText;
@@ -4919,13 +4890,17 @@ window.saveLeadDetails = async (leadId) => {
 
         // NEW: Capture Assigned Agent, Status and Preferred Language
         const assigned_agent_id = getVal('edit-assigned-agent');
-        const status = getVal('edit-lead-status');
+        const statusEl = document.querySelector('#lead-detail-overlay #edit-lead-status') || document.getElementById('edit-lead-status');
+        const status = statusEl ? statusEl.value.trim() : '';
         const preferredLanguage = getVal('edit-preferred-language') || getVal('header-preferred-language') || 'fr';
 
         if (!business_name) {
             showToast("Business Name is required.", "error");
             return;
         }
+
+        const existingLead = (masterLeadsCache || []).find(l => l.id === leadId) || null;
+        const resolvedStatus = status || existingLead?.status || 'NEW';
 
         const updateData = {
             business_name,
@@ -4941,7 +4916,10 @@ window.saveLeadDetails = async (leadId) => {
             dm_phone,
             preferredLanguage,
             assigned_agent_id, // Add to payload
-            status: status || 'NEW', // Add status to payload
+            status: resolvedStatus, // Add status to payload
+            statusManualOverride: true,
+            ...(resolvedStatus !== 'MEETING_SCHEDULED' && existingLead?.smsStatus === 'Appointment Booked' ? { smsStatus: '' } : {}),
+            ...(resolvedStatus !== 'MEETING_SCHEDULED' && existingLead?.sequenceStatus === 'STOPPED_MEETING' ? { sequenceStatus: 'STOPPED_MANUAL' } : {}),
             pain_signals: Array.from(document.querySelectorAll('#sidebar-pain-selector .pain-chip.selected')).map(el => el.dataset.value),
             updated_at: new Date().toISOString()
         };
@@ -4959,22 +4937,18 @@ window.saveLeadDetails = async (leadId) => {
                 },
                 body: JSON.stringify({ language: preferredLanguage })
             });
-        } catch (_) {}
+        } catch (_) { }
 
         // Update the header title immediately for UX
         const headerTitle = document.querySelector('.detail-header .text-h');
         if (headerTitle) headerTitle.innerText = business_name;
 
-        // Update Local Cache ID Match across all caches
+        // Update Local Cache ID Match across all caches and refresh counts/views immediately
         syncLeadInAllCaches(leadId, updateData);
+        updateFilterCounts(masterLeadsCache);
+        filterAndRenderActiveLeads(currentMainFilter || 'ALL');
 
         showToast("Lead details updated successfully!", "success");
-
-        // Refresh Grid in background
-        const activeFilter = document.querySelector('button[data-filter].active-filter');
-        if (activeFilter) {
-            loadLeads(activeFilter.dataset.filter, true);
-        }
 
     } catch (error) {
         console.error("Error saving lead:", error);
@@ -5051,7 +5025,7 @@ window.verifyLeadCasl = async (leadId) => {
         if (res.success && res.casl) {
             const statusLabel = res.casl.status === 'ELIGIBLE' ? '🟢 ÉLIGIBLE' : (res.casl.status === 'INELIGIBLE' ? '🔴 REFUSÉ' : '🟠 À VÉRIFIER');
             showToast(`LCAP / CASL : ${statusLabel}. ${res.casl.notes}`, res.casl.status === 'ELIGIBLE' ? 'success' : 'warning');
-            
+
             // Sync in local caches
             syncLeadInAllCaches(leadId, { casl: res.casl });
 
@@ -5540,7 +5514,7 @@ window.openGmailPitchModal = async (leadId) => {
     const initialAngle = (lead.leadCategory === 'directory_only' || lead.has_directory_only)
         ? 'directory_only'
         : ((lead.leadCategory === 'missing_gmb_website' || lead.google_business_missing_website)
-            ? 'missing_gmb_website' 
+            ? 'missing_gmb_website'
             : ((!lead.website || lead.leadCategory === 'no_website') ? 'no_website' : 'audit_overhaul'));
     const defaultTpl = templates[initialAngle] || templates.no_website;
     const initialEmail = lead.dm_email || lead.email || '';
@@ -5778,7 +5752,7 @@ window.openLeadCallModal = async (leadId) => {
         try {
             const snap = await getDoc(doc(db, "leads", leadId));
             if (snap.exists()) lead = { id: snap.id, ...snap.data() };
-        } catch (e) {}
+        } catch (e) { }
     }
 
     if (!lead) return;
@@ -5885,7 +5859,7 @@ window.enrichLeadContactsFromWebsite = async (leadId) => {
         if (data.success) {
             const ext = data.extracted;
             let foundDetails = [];
-            
+
             if (ext.primaryPhone) {
                 const phoneInput = document.getElementById('edit-phone');
                 if (phoneInput) phoneInput.value = ext.primaryPhone;
@@ -5899,7 +5873,7 @@ window.enrichLeadContactsFromWebsite = async (leadId) => {
             if (ext.instagram) {
                 foundDetails.push(`Insta: ${ext.instagram}`);
             }
-            
+
             if (foundDetails.length > 0) {
                 window.showToast(`✅ Trouvé sur le site : ${foundDetails.join(' | ')}`, "success");
             } else {
@@ -5910,6 +5884,101 @@ window.enrichLeadContactsFromWebsite = async (leadId) => {
         }
     } catch (e) {
         window.showToast(`Erreur extraction : ${e.message}`, "error");
+    }
+};
+
+// Where the lead's email came from, and whether it can be prospected in Canada (CASL)
+function renderEmailSourceLine(lead = {}) {
+    const src = lead.email_source;
+    const email = String(lead.email || '').toLowerCase();
+    const published = email && String(lead.public_email || '').toLowerCase() === email;
+    const fb = lead.social_links?.facebook || lead.facebook || '';
+    const a = (url, text) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="color:#60A5FA;">${text}</a>`;
+    let line = '';
+    if (src && src.email) {
+        const label = { facebook: 'page Facebook', website: 'site web', directory: 'annuaire', other: 'autre source' }[src.type] || 'autre source';
+        const who = src.by === 'manual' ? 'confirmé sur' : 'trouvé sur';
+        const link = src.url && /^https?:\/\//.test(src.url) ? ` · ${a(src.url, 'voir la source')}` : '';
+        const casl = published && String(src.email).toLowerCase() === email
+            ? '<span style="color:#4ADE80;">publié par l\'entreprise (LCAP ok)</span>'
+            : src.noSolicitationNotice ? '<span style="color:#FCA5A5;">la page interdit la sollicitation</span>'
+                : '<span style="color:#FBBF24;">pas prouvé publié par l\'entreprise : bloqué au Canada (LCAP), permis aux États-Unis</span>';
+        line = `${escapeHtml(src.email)} · ${who} ${label}${link} · ${casl}`;
+    } else if (fb) {
+        line = `Page Facebook : ${a(fb, 'ouvrir')}`;
+    }
+    // Proof by hand: the user saw the address on the business's own page (Google does not index Facebook contact info)
+    const canConfirm = !(published && src && String(src.email || '').toLowerCase() === email && !src.noSolicitationNotice);
+    const confirm = canConfirm && lead.id ? `
+        <div style="display:flex; gap:4px; margin-top:4px; align-items:center; flex-wrap:wrap;">
+            <input type="url" id="email-proof-url-${lead.id}" class="form-input" value="${escapeHtml(fb || lead.website || '')}" placeholder="URL de la page où le courriel est publié" style="flex:1; min-width:140px; padding:3px 6px; font-size:0.7rem; height:24px;">
+            <button type="button" class="btn btn-xs btn-secondary" style="font-size:0.68rem; padding:3px 7px;" onclick="window.confirmLeadEmailSource('${lead.id}', 'facebook')" title="J'ai vu ce courriel sur la page Facebook officielle de l'entreprise">Vu sur leur Facebook</button>
+            <button type="button" class="btn btn-xs btn-secondary" style="font-size:0.68rem; padding:3px 7px;" onclick="window.confirmLeadEmailSource('${lead.id}', 'website')" title="J'ai vu ce courriel sur le site de l'entreprise">Vu sur leur site</button>
+        </div>` : '';
+    return line + confirm;
+}
+
+window.confirmLeadEmailSource = async (leadId, type) => {
+    const url = document.getElementById(`email-proof-url-${leadId}`)?.value?.trim() || '';
+    const email = document.getElementById('edit-email')?.value?.trim() || '';
+    if (!email) { window.showToast('Entrez d\'abord le courriel du prospect.', 'warning'); return; }
+    if (!/^https?:\/\//i.test(url)) { window.showToast('Indiquez l\'URL de la page où le courriel est publié.', 'warning'); return; }
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const resp = await fetch(`${API_BASE}/api/leads/${leadId}/confirm-email-source`, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type, url, email })
+        });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'Échec');
+        const lead = (window.allLeadsCache || []).find(l => l.id === leadId) || { id: leadId };
+        Object.assign(lead, { email: data.public_email, public_email: data.public_email, email_source: data.email_source });
+        const line = document.getElementById(`lead-email-source-${leadId}`);
+        if (line) line.innerHTML = renderEmailSourceLine(lead);
+        window.showToast(`✅ ${data.public_email} enregistré comme publié par l'entreprise (${type === 'facebook' ? 'Facebook' : 'site'}).`, 'success');
+    } catch (e) {
+        window.showToast(`Erreur : ${e.message}`, 'error');
+    }
+};
+
+window.findLeadPublicEmail = async (leadId) => {
+    const btn = document.getElementById(`btn-find-email-${leadId}`);
+    const original = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="material-icons" style="font-size:14px; animation:spin 1s linear infinite;">sync</span> Recherche du courriel...'; }
+    try {
+        const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
+        const resp = await fetch(`${API_BASE}/api/leads/${leadId}/find-public-email`, { method: 'POST', headers: { 'Authorization': `Bearer ${token}` } });
+        const data = await resp.json();
+        if (!data.success) throw new Error(data.error || 'Recherche impossible');
+        const lead = (window.allLeadsCache || []).find(l => l.id === leadId) || { id: leadId };
+        if (data.facebookUrl && !lead.social_links?.facebook) lead.social_links = { ...(lead.social_links || {}), facebook: data.facebookUrl };
+        const line = document.getElementById(`lead-email-source-${leadId}`);
+        if (!data.found) {
+            if (line) line.innerHTML = renderEmailSourceLine(lead);
+            window.showToast(data.facebookUrl
+                ? 'Aucun courriel visible dans Google. Leur page Facebook est liée sous le bouton : vérifiez-la, puis « Vu sur leur Facebook ».'
+                : 'Aucun courriel public trouvé (Facebook, site, annuaires).', 'warning');
+            return;
+        }
+
+        const emailSource = { email: data.email, type: data.source_type, url: data.source_url, verified: data.verified, noSolicitationNotice: data.no_solicitation_notice, by: 'google' };
+        lead.email_source = emailSource;
+        if (data.applied) lead.email = data.email;
+        if (data.caslOk) lead.public_email = data.email;
+        const input = document.getElementById('edit-email');
+        if (input && data.applied) input.value = data.email;
+        if (line) line.innerHTML = renderEmailSourceLine(lead);
+
+        if (data.differsFromCurrent) {
+            window.showToast(`Trouvé ${data.email}, différent du courriel actuel (${data.currentEmail}) : rien n'a été remplacé.`, 'warning');
+        } else {
+            window.showToast(`✅ Courriel trouvé : ${data.email}${data.caslOk ? ' (publié par l\'entreprise)' : ''}`, 'success');
+        }
+    } catch (e) {
+        window.showToast(`Erreur recherche courriel : ${e.message}`, 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = original; }
     }
 };
 
@@ -5960,30 +6029,20 @@ window.enrichLeadDecisionMakerWithPerplexity = async (leadId) => {
     }
 };
 
-window.navigateToSmsConversation = function(leadId, phone, name) {
+window.navigateToSmsConversation = function (leadId, phone, name) {
     const cleanPhone = (phone || '').replace(/[^\d+]/g, '');
-    const encodedName = encodeURIComponent(name || '');
-    const encodedPhone = encodeURIComponent(cleanPhone || '');
-    const targetHash = `#sms?leadId=${encodeURIComponent(leadId || '')}&phone=${encodedPhone}&name=${encodedName}`;
-    
-    // Close lead detail drawer if open so it doesn't obstruct the SMS view
-    const drawer = document.getElementById('lead-detail-drawer');
-    if (drawer && drawer.classList.contains('open')) {
-        drawer.classList.remove('open');
-    }
-    const overlay = document.getElementById('lead-drawer-overlay');
-    if (overlay) {
-        overlay.classList.remove('active');
-    }
-
-    if (window.location.hash.split('?')[0] === '#sms') {
-        if (typeof window.openSmsThreadForLead === 'function') {
-            window.openSmsThreadForLead(leadId, cleanPhone, name);
-        }
-        window.location.hash = targetHash;
-    } else {
-        window.location.hash = targetHash;
-    }
+    const lead = (masterLeadsCache || []).find(l => l.id === leadId) || null;
+    const demo = leadId ? demosByLeadMap[leadId] : null;
+    const links = demo?.slug
+        ? [{ label: 'Lien de la démo', url: `https://solutionsquasar.ca/d/${demo.slug}` }]
+        : [];
+    openProspectChat({
+        leadId: leadId || null,
+        phone: cleanPhone || lead?.phone || lead?.phone_number || '',
+        name: lead?.dm_name || '',
+        company: lead?.business_name || name || '',
+        links
+    });
 };
 
 

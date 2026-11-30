@@ -32,12 +32,13 @@ function api(apiBase, getToken) {
 
 /**
  * @param {HTMLElement} container
- * @param {{ projectId: string, apiBase: string, getToken: () => Promise<string>, isStaff: boolean }} opts
+ * @param {{ projectId: string, apiBase: string, getToken: () => Promise<string>, isStaff: boolean, booking?: boolean, onAgenda?: () => void }} opts
+ *   booking: false = alerts only (the portal shows booking hours on its Calendar screen)
  */
 export function renderVoice(container, opts) {
     const call = api(opts.apiBase, opts.getToken);
     let d = null, numbers = null;
-    container.innerHTML = `<style>${STYLES}</style><div class="bl" style="max-width:none;"><div id="vc-notice"></div><div id="vc-body" class="bl-dim">${L('Chargement…', 'Loading…')}</div></div>`;
+    container.innerHTML = `<style>${STYLES} .bl > #vc-body { display:flex; flex-direction:column; gap:16px; }</style><div class="bl" style="max-width:none;"><div id="vc-notice"></div><div id="vc-body" class="bl-dim">${L('Chargement…', 'Loading…')}</div></div>`;
     const notice = (type, html) => { container.querySelector('#vc-notice').innerHTML = html ? `<div class="bl-note ${type}">${html}</div>` : ''; };
 
     async function load() {
@@ -97,22 +98,23 @@ export function renderVoice(container, opts) {
             </div>
 
             <form class="bl-card" id="vc-form">
-                <div class="bl-row" data-tip-host style="margin-bottom:10px;"><div class="bl-title" style="flex:1;">${L('Alertes et rendez-vous', 'Alerts and appointments')}</div>
-                    ${tip(L('Les rendez-vous sont pris dans votre Google Agenda (connectez-le plus bas sur cette page), seulement aux heures indiquées ici et quand vous êtes libre.', 'Appointments go into your Google Calendar (connect it further down this page), only during the hours set here and when you are free.'))}</div>
+                <div class="bl-row" data-tip-host style="margin-bottom:10px;"><div class="bl-title" style="flex:1;">${opts.booking === false ? L('Alertes', 'Alerts') : L('Alertes et rendez-vous', 'Alerts and appointments')}</div>
+                    ${opts.booking === false ? tip(L('Où vous prévenir quand quelqu\'un laisse un message au téléphone ou prend un rendez-vous.', 'Where to tell you when someone leaves a phone message or books an appointment.')) : tip(L('Les rendez-vous sont pris dans votre Google Agenda (connectez-le plus bas sur cette page), seulement aux heures indiquées ici et quand vous êtes libre.', 'Appointments go into your Google Calendar (connect it further down this page), only during the hours set here and when you are free.'))}</div>
                 ${!s.alertPhone && !s.alertEmail ? `<div class="bl-note err" style="margin-bottom:12px;">${L('Personne n\'est prévenu des messages laissés au téléphone : remplissez au moins un texto ou un courriel d\'alerte. Les messages restent visibles dans l\'onglet Messages.', 'Nobody is told about messages left on the phone: fill in at least a text or an email alert. Messages stay visible in the Messages tab.')}</div>` : ''}
-                <div class="bl-grid">
+                <div class="bl-grid" ${opts.booking === false ? 'style="grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));"' : ''}>
                     <label class="bl-field">${L('Texto d\'alerte au', 'Text alerts to')}<input class="bl-input" name="alertPhone" type="tel" placeholder="+1 506 555-0123" value="${esc(s.alertPhone)}"></label>
                     <label class="bl-field">${L('Courriel d\'alerte', 'Alert email')}<input class="bl-input" name="alertEmail" type="email" placeholder="vous@entreprise.ca" value="${esc(s.alertEmail)}"></label>
-                    <label class="bl-field">${L('Fuseau horaire', 'Time zone')}<select class="bl-input" name="timeZone">${[...new Set([s.timeZone, ...TIME_ZONES])].map(z => `<option ${z === s.timeZone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
+                    ${opts.booking === false ? '' : `<label class="bl-field">${L('Fuseau horaire', 'Time zone')}<select class="bl-input" name="timeZone">${[...new Set([s.timeZone, ...TIME_ZONES])].map(z => `<option ${z === s.timeZone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>
                     <label class="bl-field">${L('Durée d\'un rendez-vous (min)', 'Appointment length (min)')}<input class="bl-input" name="slotMinutes" type="number" min="10" max="240" step="5" value="${esc(s.slotMinutes)}"></label>
                     <label class="bl-field">${L('Ouverture (heure)', 'Opens (hour)')}<input class="bl-input" name="startHour" type="number" min="0" max="23" value="${esc(s.startHour)}"></label>
                     <label class="bl-field">${L('Fermeture (heure)', 'Closes (hour)')}<input class="bl-input" name="endHour" type="number" min="1" max="24" value="${esc(s.endHour)}"></label>
-                    <label class="bl-field">${L('Délai minimum (heures)', 'Minimum notice (hours)')}<input class="bl-input" name="minNoticeHours" type="number" min="0" max="168" value="${esc(s.minNoticeHours)}"></label>
+                    <label class="bl-field">${L('Délai minimum (heures)', 'Minimum notice (hours)')}<input class="bl-input" name="minNoticeHours" type="number" min="0" max="168" value="${esc(s.minNoticeHours)}"></label>`}
                 </div>
+                ${opts.booking === false ? `<div class="bl-row" style="margin-top:12px;"><span class="bl-dim" style="flex:1;">${L('Les horaires de rendez-vous et votre Google Agenda se règlent dans l\'écran Agenda.', 'Booking hours and your Google Calendar are set on the Calendar screen.')}</span>${opts.onAgenda ? `<button type="button" class="bl-btn ghost" id="vc-agenda"><span class="material-icons">event</span> ${L('Ouvrir l\'agenda', 'Open the calendar')}</button>` : ''}</div>` : `
                 <div class="bl-row" style="margin-top:12px;">${DAYS().map(([n, l]) => `<label class="bl-chip ${s.days.includes(n) ? 'ok' : 'off'}" style="cursor:pointer; padding:6px 12px;"><input type="checkbox" name="day" value="${n}" ${s.days.includes(n) ? 'checked' : ''} style="display:none;">${l}</label>`).join('')}</div>
                 <div class="bl-row" style="margin-top:10px;">
                     <span class="bl-chip ${d.calendarConnected ? 'ok' : 'warn'}" style="white-space:normal; line-height:1.4; padding:4px 10px;">${d.calendarConnected ? L('Google Agenda connecté', 'Google Calendar connected') : L('Google Agenda non connecté : l\'assistant prend un message au lieu de réserver', 'Google Calendar not connected: the assistant takes a message instead of booking')}</span>
-                </div>
+                </div>`}
                 <div class="bl-row" style="margin-top:14px;"><button type="submit" class="bl-btn"><span class="material-icons">save</span> ${L('Enregistrer', 'Save')}</button></div>
             </form>
 
@@ -135,12 +137,13 @@ export function renderVoice(container, opts) {
             try {
                 await call(`/projects/${opts.projectId}/settings`, {
                     method: 'PUT',
-                    body: { alertPhone: v('alertPhone'), alertEmail: v('alertEmail'), timeZone: v('timeZone'), slotMinutes: v('slotMinutes'), startHour: v('startHour'), endHour: v('endHour'), minNoticeHours: v('minNoticeHours'), days: [...f.querySelectorAll('[name=day]:checked')].map(i => Number(i.value)) }
+                    body: opts.booking === false ? { alertPhone: v('alertPhone'), alertEmail: v('alertEmail') } : { alertPhone: v('alertPhone'), alertEmail: v('alertEmail'), timeZone: v('timeZone'), slotMinutes: v('slotMinutes'), startHour: v('startHour'), endHour: v('endHour'), minNoticeHours: v('minNoticeHours'), days: [...f.querySelectorAll('[name=day]:checked')].map(i => Number(i.value)) }
                 });
                 notice('ok', L('Réglages enregistrés.', 'Settings saved.'));
                 await load();
             } catch (err) { notice('err', esc(err.message)); if (btn) btn.disabled = false; }
         });
+        body.querySelector('#vc-agenda')?.addEventListener('click', () => opts.onAgenda?.());
         body.querySelector('#vc-link')?.addEventListener('click', async (e) => {
             const id = body.querySelector('#vc-number').value;
             if (!id) return notice('err', L('Choisissez un numéro.', 'Pick a number.'));

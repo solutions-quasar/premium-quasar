@@ -67,9 +67,73 @@ export const REGIONS_LIST = {
         { id: 'MA', label: 'Massachusetts (MA) - Boston, Worcester, Cambridge, Lowell...' },
         { id: 'WA', label: 'Washington (WA) - Seattle, Spokane, Tacoma, Vancouver...' },
         { id: 'CO', label: 'Colorado (CO) - Denver, Colorado Springs, Aurora, Boulder...' },
-        { id: 'AZ', label: 'Arizona (AZ) - Phoenix, Tucson, Scottsdale, Mesa, Chandler...' }
+        { id: 'AZ', label: 'Arizona (AZ) - Phoenix, Tucson, Scottsdale, Mesa, Chandler...' },
+        { id: 'TN', label: 'Tennessee (TN) - Nashville, Memphis, Knoxville, Chattanooga...' },
+        { id: 'PA', label: 'Pennsylvania (PA) - Philadelphia, Pittsburgh, Allentown, Erie...' }
     ]
 };
+
+/**
+ * Provinces / states to tick (several at once). Nothing ticked = every region of the chosen country, in rotation.
+ * `boxId` is the container id; read the ticked ones with readTickedRegions(boxId).
+ */
+export function buildRegionChecklistHtml(boxId, selectedCountry, ticked = []) {
+    const sel = new Set(Array.isArray(ticked) ? ticked : []);
+    const groups = selectedCountry === 'CA' ? [['🇨🇦 Canada', REGIONS_LIST.CA]]
+        : selectedCountry === 'US' ? [['🇺🇸 USA', REGIONS_LIST.US]]
+            : [['🇨🇦 Canada', REGIONS_LIST.CA], ['🇺🇸 USA', REGIONS_LIST.US]];
+    const box = (r) => {
+        const name = r.label.split(' - ')[0];
+        return `<label title="${escapeHtml(r.label)}" style="display:flex; align-items:center; gap:6px; padding:4px 6px; border-radius:5px; cursor:pointer; font-size:0.8rem; color:#CBD5E1; white-space:nowrap; min-width:0;">
+            <input type="checkbox" value="${r.id}" ${sel.has(r.id) ? 'checked' : ''} onchange="window.updateRegionChecklistCount('${boxId}')" style="accent-color:#DFA53A; cursor:pointer; flex:none;"><span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(name)}</span></label>`;
+    };
+    return groups.map(([title, list]) => `
+        <div style="font-size:0.68rem; font-weight:700; color:#94A3B8; text-transform:uppercase; margin:6px 2px 2px;">${title}</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:2px;">
+            ${list.filter(r => r.id !== 'ALL' && r.id !== 'CA_US').map(box).join('')}
+        </div>`).join('');
+}
+
+/** Ticked provinces / states of a checklist (empty = all of the country). */
+export function readTickedRegions(boxId) {
+    return [...document.querySelectorAll(`#${boxId} input[type=checkbox]:checked`)].map(i => i.value);
+}
+
+/** "3 sélectionnés" / "Tous (rotation)" under a checklist. */
+window.updateRegionChecklistCount = (boxId) => {
+    const n = readTickedRegions(boxId).length;
+    const el = document.getElementById(`${boxId}-count`);
+    if (el) el.textContent = n ? `${n} sélectionné${n > 1 ? 's' : ''}` : 'Aucun coché = tous (rotation)';
+};
+
+/** Tick / untick every box of a checklist. */
+window.setRegionChecklist = (boxId, on) => {
+    document.querySelectorAll(`#${boxId} input[type=checkbox]`).forEach(i => { i.checked = on; });
+    window.updateRegionChecklistCount(boxId);
+};
+
+/** Full field: title row (count + Tout / Aucun) and the checklist. */
+export function buildRegionChecklistField(boxId, selectedCountry, ticked = [], labelStyle = '') {
+    const n = (Array.isArray(ticked) ? ticked : []).length;
+    return `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;">
+            <label style="${labelStyle}">Provinces ou États :</label>
+            <span style="display:flex; gap:8px; align-items:center; font-size:0.72rem;">
+                <span id="${boxId}-count" style="color:#94A3B8;">${n ? `${n} sélectionné${n > 1 ? 's' : ''}` : 'Aucun coché = tous (rotation)'}</span>
+                <a href="javascript:void(0)" onclick="window.setRegionChecklist('${boxId}', true)" style="color:#DFA53A;">Tout</a>
+                <a href="javascript:void(0)" onclick="window.setRegionChecklist('${boxId}', false)" style="color:#DFA53A;">Aucun</a>
+            </span>
+        </div>
+        <div id="${boxId}" style="max-height:210px; overflow:auto; background:#090B0F; border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:4px 6px 6px;">
+            ${buildRegionChecklistHtml(boxId, selectedCountry, ticked)}
+        </div>`;
+}
+
+/** Saved regions of a config: the ticked list, else the former single region. */
+export function configRegions(cfg = {}) {
+    if (Array.isArray(cfg.targetRegions) && cfg.targetRegions.length) return cfg.targetRegions;
+    return cfg.targetRegion && cfg.targetRegion !== 'ALL' ? [cfg.targetRegion] : [];
+}
 
 export const INDUSTRIES_LIST = [
     { id: 'ALL', label: '🔄 Rotation Toutes Professions (Multi-Secteurs)' },
@@ -241,12 +305,13 @@ function renderHunterUI(container) {
     const isAutopilotActive = autopilotConfig.isActive === true;
     const freq = autopilotConfig.frequencyHours || 6;
     const batch = autopilotConfig.leadsPerBatch || 10;
+    const dailyTarget = autopilotConfig.dailyLeadTarget ?? 300;
     const filter = autopilotConfig.websiteFilter || 'NO_WEBSITE';
     const totalHunted = autopilotConfig.totalLeadsHunted || 0;
     const lastSummary = autopilotConfig.lastRunSummary;
 
     const targetCountry = autopilotConfig.targetCountry || 'CA';
-    const targetRegion = autopilotConfig.targetRegion || 'ALL';
+    const targetRegions = configRegions(autopilotConfig);
     const targetIndustry = autopilotConfig.targetIndustry || 'ALL';
     const customIndustry = autopilotConfig.customIndustry || '';
 
@@ -309,14 +374,8 @@ function renderHunterUI(container) {
                     </select>
                 </div>
 
-                <div class="hunter-field-group">
-                    <label class="hunter-label">
-                        ${HUNTER_SVGS.mapPin}
-                        <span>Province ou État</span>
-                    </label>
-                    <select id="autopilot-region" class="hunter-select">
-                        ${buildRegionOptionsHtml(targetCountry, targetRegion)}
-                    </select>
+                <div class="hunter-field-group" style="grid-column:1 / -1;">
+                    ${buildRegionChecklistField('autopilot-regions', targetCountry, targetRegions, 'font-size:0.78rem; font-weight:600; color:#94A3B8;')}
                 </div>
 
                 <div class="hunter-field-group">
@@ -362,6 +421,8 @@ function renderHunterUI(container) {
                 <div class="hunter-field-group">
                     <label class="hunter-label">Fréquence des cycles</label>
                     <select id="autopilot-frequency" class="hunter-select">
+                        <option value="0.25" ${freq === 0.25 ? 'selected' : ''}>En continu (toutes les 15 min)</option>
+                        <option value="1" ${freq === 1 ? 'selected' : ''}>Toutes les heures</option>
                         <option value="2" ${freq === 2 ? 'selected' : ''}>Toutes les 2 heures</option>
                         <option value="4" ${freq === 4 ? 'selected' : ''}>Toutes les 4 heures</option>
                         <option value="6" ${freq === 6 ? 'selected' : ''}>Toutes les 6 heures (Recommandé)</option>
@@ -377,6 +438,14 @@ function renderHunterUI(container) {
                         <option value="10" ${batch === 10 ? 'selected' : ''}>10 leads qualifiés (Recommandé)</option>
                         <option value="15" ${batch === 15 ? 'selected' : ''}>15 leads qualifiés</option>
                         <option value="25" ${batch === 25 ? 'selected' : ''}>25 leads qualifiés</option>
+                        <option value="50" ${batch === 50 ? 'selected' : ''}>50 leads qualifiés</option>
+                    </select>
+                </div>
+
+                <div class="hunter-field-group">
+                    <label class="hunter-label">Plafond par jour</label>
+                    <select id="autopilot-daily-target" class="hunter-select">
+                        ${[100, 200, 300, 400, 600, 0].map(v => `<option value="${v}" ${dailyTarget === v ? 'selected' : ''}>${v ? `${v} leads / jour` : 'Aucun plafond'}</option>`).join('')}
                     </select>
                 </div>
 
@@ -933,7 +1002,7 @@ export async function runAgentJob() {
                         log(`  > Scraping website contact signals: ${website}...`);
                         const enrichResp = await fetch(`${API_BASE}/api/leads/enrich-website`, {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${await auth.currentUser?.getIdToken() || localStorage.getItem('authToken')}` },
                             body: JSON.stringify({ website, businessName: name, address: place.formattedAddress })
                         });
                         const enrichData = await enrichResp.json();
@@ -1112,9 +1181,10 @@ window.toggleHunterManualAccordion = () => {
 };
 
 window.handleAutopilotCountryChange = (country) => {
-    const regionSelect = document.getElementById('autopilot-region');
-    if (regionSelect) {
-        regionSelect.innerHTML = buildRegionOptionsHtml(country, 'ALL');
+    const box = document.getElementById('autopilot-regions');
+    if (box) {
+        box.innerHTML = buildRegionChecklistHtml('autopilot-regions', country, readTickedRegions('autopilot-regions'));
+        window.updateRegionChecklistCount('autopilot-regions');
     }
 };
 
@@ -1132,15 +1202,17 @@ window.saveHunterAutopilotConfig = async () => {
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
         const isActive = document.getElementById('autopilot-toggle')?.checked;
-        const frequencyHours = parseInt(document.getElementById('autopilot-frequency')?.value, 10) || 6;
+        const frequencyHours = parseFloat(document.getElementById('autopilot-frequency')?.value) || 6;
         const leadsPerBatch = parseInt(document.getElementById('autopilot-batch')?.value, 10) || 10;
+        const dailyLeadTarget = parseInt(document.getElementById('autopilot-daily-target')?.value, 10) || 0;
         const websiteFilter = document.getElementById('autopilot-filter')?.value || 'NO_WEBSITE';
         const autoAuditAndSequence = document.getElementById('autopilot-auto-pipeline')?.checked;
         const adminAlertsEnabled = document.getElementById('autopilot-admin-alerts')?.checked;
         const apiKey = document.getElementById('autopilot-api-key')?.value.trim() || localStorage.getItem(STORAGE_KEY_API) || '';
 
         const targetCountry = document.getElementById('autopilot-country')?.value || 'CA';
-        const targetRegion = document.getElementById('autopilot-region')?.value || 'ALL';
+        const targetRegions = readTickedRegions('autopilot-regions');
+        const targetRegion = targetRegions.length === 1 ? targetRegions[0] : 'ALL';
         const targetIndustry = document.getElementById('autopilot-industry')?.value || 'ALL';
         const customIndustry = document.getElementById('autopilot-custom-industry')?.value.trim() || '';
 
@@ -1158,12 +1230,14 @@ window.saveHunterAutopilotConfig = async () => {
                 isActive: Boolean(isActive),
                 frequencyHours,
                 leadsPerBatch,
+                dailyLeadTarget,
                 websiteFilter,
                 autoAuditAndSequence: Boolean(autoAuditAndSequence),
                 adminAlertsEnabled: Boolean(adminAlertsEnabled),
                 apiKey,
                 targetCountry,
                 targetRegion,
+                targetRegions,
                 targetIndustry,
                 customIndustry
             })
@@ -1198,7 +1272,9 @@ window.runHunterAutopilotNow = async () => {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
 
         const targetCountry = document.getElementById('autopilot-country')?.value || autopilotConfig.targetCountry || 'CA';
-        const targetRegion = document.getElementById('autopilot-region')?.value || autopilotConfig.targetRegion || 'ALL';
+        const ticked = document.getElementById('autopilot-regions') ? readTickedRegions('autopilot-regions') : configRegions(autopilotConfig);
+        // One manual search: one of the ticked regions (picked at random), or the whole country
+        const targetRegion = ticked.length ? ticked[Math.floor(Math.random() * ticked.length)] : 'ALL';
         const targetIndustry = document.getElementById('autopilot-industry')?.value || autopilotConfig.targetIndustry || 'ALL';
         const customIndustry = document.getElementById('autopilot-custom-industry')?.value.trim() || autopilotConfig.customIndustry || '';
 
@@ -1273,7 +1349,8 @@ export async function initAiActivityFeed() {
 
     // 2. Open Server-Sent Events (SSE) Stream
     try {
-        const sseUrl = `${API_BASE}/api/ai/activity/stream`;
+        const sseToken = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken') || '';
+        const sseUrl = `${API_BASE}/api/ai/activity/stream?token=${encodeURIComponent(sseToken)}`;
         aiActivityEventSource = new EventSource(sseUrl);
 
         const badge = document.getElementById('ai-feed-sse-badge');
@@ -1410,7 +1487,7 @@ function renderAiFeedItemHtml(ev) {
             <div class="hunter-sms-bubble">
                 <div style="font-size:0.75rem; color:${isSimulated ? '#FBBF24' : '#4ADE80'}; font-weight:600; margin-bottom:5px; display:flex; align-items:center; gap:6px;">
                     <span style="display:inline-flex;">${HUNTER_SVGS.message}</span>
-                    <span>${isSimulated ? 'Simulation SMS (Dry-Run)' : 'SMS Expédié en Production (Twilio)'}</span>
+                    <span>${isSimulated ? 'Simulation SMS (Dry-Run)' : (meta.provider === 'telnyx' ? '🇺🇸 SMS Expédié en Production (Telnyx USA)' : '🇨🇦 SMS Expédié en Production (Twilio Canada)')}</span>
                     ${recipient ? `<span style="margin-left:auto; color:#94A3B8; font-size:0.75rem;">Destinataire : <strong style="color:#F1F5F9;">${escapeHtml(recipient)}</strong></span>` : ''}
                 </div>
                 <div style="color:#E2E8F0; font-size:0.83rem; line-height:1.45; white-space:pre-wrap;">"${escapeHtml(smsContent)}"</div>

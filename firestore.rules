@@ -7,18 +7,33 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.role == 'client';
     }
     
-    // Internal Quasar staff check: authenticated users who are NOT external portal clients
+    // Quasar team: only accounts with the custom claim staff == true (set by erp/backend/scripts/set-staff.js).
+    // Anonymous or self-created accounts get nothing.
     function isStaff() {
-      return request.auth != null && (!('role' in request.auth.token) || request.auth.token.role != 'client');
+      return request.auth != null && request.auth.token.staff == true;
     }
 
     // Public Demos & Mockup Appointments
+    // Public pages open one demo (by id, or by slug with limit(1)); only the team can list them all
     match /demos/{demoId} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if isStaff() || request.query.limit <= 1;
       allow write: if isStaff();
-      
+
+      // Request form of a demo site: anyone may create one well-formed request; the demo ERP reads the last 20
       match /mockup_appointments/{appId} {
-        allow read, write: if true;
+        allow get: if true;
+        allow list: if isStaff() || request.query.limit <= 20;
+        allow create: if request.resource.data.keys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'service', 'message', 'lang', 'status', 'createdAt'])
+          && request.resource.data.firstName is string && request.resource.data.firstName.size() <= 80
+          && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
+          && request.resource.data.email is string && request.resource.data.email.size() <= 200
+          && request.resource.data.phone is string && request.resource.data.phone.size() <= 40
+          && request.resource.data.get('service', '') is string && request.resource.data.get('service', '').size() <= 200
+          && request.resource.data.get('message', '') is string && request.resource.data.get('message', '').size() <= 3000
+          && request.resource.data.status == 'NEW'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if isStaff();
       }
     }
 
@@ -39,10 +54,25 @@ service cloud.firestore {
       allow read: if isStaff() || (isClient() && request.auth.token.projectId == projectId);
       allow write: if isStaff();
     }
+    // Client portal feed (written by the server): the project's client reads it and may only mark items read
+    match /ai_projects/{projectId}/portal_events/{eventId} {
+      allow read: if isStaff() || (isClient() && request.auth.token.projectId == projectId);
+      allow update: if (isStaff() || (isClient() && request.auth.token.projectId == projectId))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isStaff();
+    }
     match /ai_invitations/{token} {
       allow read, write: if isStaff();
     }
     match /leads/{leadId} {
+      allow read, write: if isStaff();
+    }
+    // Client prospecting campaigns: staff only. Clients see their results only through /api/campaign-portal.
+    // campaigns/{id}/private/* (webhook secret, encrypted mailbox password) is server-only: no rule allows it.
+    match /campaigns/{campaignId}/{sub}/{document=**} {
+      allow read, write: if isStaff() && sub != 'private';
+    }
+    match /campaigns/{campaignId} {
       allow read, write: if isStaff();
     }
     match /clients/{clientId} {

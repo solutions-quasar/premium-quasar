@@ -1,11 +1,15 @@
 import { db, auth } from '../firebase-config.js';
-import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, query, where, getDocs, doc, getDoc, updateDoc, addDoc, deleteDoc, onSnapshot, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm, erpAlert } from '../services/uiService.js';
+import { mountCallPanel, api, getWebRtcDevice } from './coldcall_live.js?v=8';
+import { openColdCallSimulator } from './coldcall_simulator.js?v=7';
+import { mountAuditSheet } from './coldcall_audit.js?v=10';
+window.openColdCallSimulator = openColdCallSimulator;
 
 // --- STATE ---
-let currentScriptId = null;
 let currentLeadId = null;
+let currentLeadData = null;
 let currentCategory = 'ALL';
 let currentSettings = {
     targetCalls: 20,
@@ -14,12 +18,19 @@ let currentSettings = {
     targetRevenue: 1000
 };
 
+/** Category of a lead: what its complete audit measured. Before that, only "no website" can be known; the rest is "to audit". */
+export function resolveLeadAuditCategory(data) {
+    const c = data?.full_audit?.category;
+    if (categoryLabels[c]) return c;
+    return data && !data.website && !data.website_url ? 'NO_WEBSITE' : 'TO_AUDIT';
+}
+
 const categoryLabels = {
-    'GENERAL': 'General Pitch',
-    'NO_WEBSITE': 'No Website Fix',
-    'DATED_DESIGN': 'Modernization',
-    'BAD_RANKING': 'SEO / Visibility',
-    'OTHER': 'Custom'
+    'NO_WEBSITE': 'Sans site',
+    'DATED_DESIGN': 'Site à améliorer',
+    'BAD_RANKING': 'Peu visible sur Google',
+    'GOOD_SITE': 'Site solide (assistant IA)',
+    'TO_AUDIT': 'À auditer'
 };
 
 const timezoneMap = {
@@ -108,37 +119,81 @@ function formatLeadTime(timezone) {
 }
 
 // --- INITIALIZATION ---
+// --- STATE FOR LEADS & PAGINATION ---
+let allApprovedLeads = [];
+let leadCurrentPage = 1;
+const LEAD_PAGE_SIZE = 25;
+let leadSearchQuery = '';
+
 export async function initColdCall() {
     console.log('Initializing Cold Call Module...');
 
     // Load Settings
     await loadSettings();
 
+    const parallelLinesStored = parseInt(localStorage.getItem('cc_parallel_lines') || '3', 10);
+
     const container = document.getElementById('view-coldcall');
     container.innerHTML = `
-        <!-- Top Stats Bar -->
-        <div id="cc-stats-bar" class="card" style="display:flex; justify-content:space-between; align-items:center; padding:1rem; margin-bottom:1rem; flex-wrap:wrap; gap:10px;">
-             <!-- Injected via renderStats() -->
+        <!-- Power Dialer Session Bar -->
+        <div id="cc-session-bar" class="card" style="display:flex; justify-content:space-between; align-items:center; padding:0.75rem 1.25rem; margin-bottom:1rem; flex-wrap:wrap; gap:12px; background:linear-gradient(135deg, rgba(223, 165, 58, 0.08) 0%, rgba(20, 20, 25, 0.95) 100%); border:1px solid var(--gold-dim); border-radius:10px;">
+            <!-- Audio mode indicator -->
+            <div style="display:flex; align-items:center; gap:10px;">
+                <div id="cc-audio-status-pill" style="display:flex; align-items:center; gap:6px; background:rgba(22,163,74,0.15); border:1px solid #16a34a; padding:5px 12px; border-radius:20px; font-size:0.82rem; color:#4ade80; font-weight:600;">
+                    <span class="material-icons" style="font-size:1.1rem;">headset_mic</span>
+                    <span id="cc-audio-status-text">Casque & Micro (WebRTC)</span>
+                </div>
+            </div>
+
+            <!-- Parallel lines selector (1 à 10) -->
+            <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:0.82rem; color:var(--text-muted); font-weight:600;">Lignes en simultané :</span>
+                <div id="cc-lines-selector" style="display:flex; gap:4px;">
+                    <button class="btn btn-xs cc-line-pill ${parallelLinesStored === 1 ? 'btn-primary active' : ''}" onclick="setParallelLines(1)">1</button>
+                    <button class="btn btn-xs cc-line-pill ${parallelLinesStored === 2 ? 'btn-primary active' : ''}" onclick="setParallelLines(2)">2</button>
+                    <button class="btn btn-xs cc-line-pill ${parallelLinesStored === 3 ? 'btn-primary active' : ''}" onclick="setParallelLines(3)" title="Recommandé : Moins de 1% d'abandon, cadence optimale">3 ⭐</button>
+                    <button class="btn btn-xs cc-line-pill ${parallelLinesStored === 5 ? 'btn-primary active' : ''}" onclick="setParallelLines(5)">5</button>
+                    <button class="btn btn-xs cc-line-pill ${parallelLinesStored === 10 ? 'btn-primary active' : ''}" onclick="setParallelLines(10)" title="10 lignes en parallèle">10</button>
+                </div>
+            </div>
+
+            <!-- Session Controls & AI Simulator -->
+            <div style="display:flex; align-items:center; gap:10px;">
+                <button id="cc-simulator-btn" class="btn btn-secondary btn-sm" style="font-weight:700; display:flex; align-items:center; gap:6px; padding:7px 14px; border:1px solid #38bdf8; color:#38bdf8; background:rgba(56,189,248,0.1);" onclick="window.openColdCallSimulator()" title="S'entraîner avec des entreprises fictives et une IA vocale">
+                    <span class="material-icons" style="font-size:1.15rem; color:#38bdf8;">psychology</span>
+                    <span>Simulateur Vocal IA</span>
+                </button>
+                <span id="cc-session-status" style="font-size:0.82rem; color:var(--text-muted); margin-left:6px;">Prêt</span>
+                <button id="cc-session-btn" class="btn btn-primary btn-sm" style="font-weight:700; display:flex; align-items:center; gap:6px; padding:7px 16px;" onclick="toggleColdCallSession()">
+                    <span class="material-icons" id="cc-session-icon" style="font-size:1.15rem;">play_arrow</span>
+                    <span id="cc-session-btn-text">Démarrer Session Multi-Lignes</span>
+                </button>
+            </div>
         </div>
 
-        <div style="display:grid; grid-template-columns: 350px 1fr; gap:1rem; height: calc(100vh - 140px);">
+        <div id="cc-layout-container" style="display:grid; grid-template-columns: 320px 1fr; gap:1rem; height: calc(100vh - 150px); transition: all 0.3s ease;">
             
-            <!-- LEFT: Lead List -->
-            <div class="card" style="display:flex; flex-direction:column; padding:0; overflow:hidden;">
-                <div style="padding:1rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                    <div class="text-h text-gold" style="margin:0;">Call List</div>
-                    <button class="btn btn-sm" onclick="openScriptsManager()">Scripts</button>
+            <!-- LEFT: Lead List with Search & Pagination -->
+            <div id="cc-left-col" class="card" style="display:flex; flex-direction:column; padding:0; overflow:hidden;">
+                <div style="padding:0.75rem 1rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="text-h text-gold" style="margin:0; font-size:1.05rem;">Call List</span>
+                        <span class="material-icons text-muted hover-icon" style="font-size:1rem; cursor:pointer;" onclick="loadApprovedLeads(currentCategory, true)" title="Recharger les leads">refresh</span>
+                    </div>
                 </div>
                 
-                <!-- Filters and Sort -->
-                <div style="padding:0.5rem; display:flex; flex-direction:column; gap:10px; border-bottom:1px solid var(--border);">
-                    <div style="display:flex; gap:5px; overflow-x:auto;">
-                         <button class="btn btn-sm btn-primary cc-filter" data-cat="ALL">All</button>
-                         <button class="btn btn-sm cc-filter" data-cat="NO_WEBSITE">No Web</button>
-                         <button class="btn btn-sm cc-filter" data-cat="DATED_DESIGN">Dated</button>
-                         <button class="btn btn-sm cc-filter" data-cat="BAD_RANKING">SEO</button>
+                <!-- Filters and Quick Search -->
+                <div style="padding:0.5rem; display:flex; flex-direction:column; gap:6px; border-bottom:1px solid var(--border);">
+                    <div style="display:flex; gap:4px; overflow-x:auto;">
+                         <button class="btn btn-xs btn-primary cc-filter" data-cat="ALL">All</button>
+                         <button class="btn btn-xs cc-filter" data-cat="NO_WEBSITE">Sans site</button>
+                         <button class="btn btn-xs cc-filter" data-cat="DATED_DESIGN">À améliorer</button>
+                         <button class="btn btn-xs cc-filter" data-cat="BAD_RANKING">Google</button>
+                         <button class="btn btn-xs cc-filter" data-cat="GOOD_SITE">Solides</button>
+                         <button class="btn btn-xs cc-filter" data-cat="TO_AUDIT">À auditer</button>
                     </div>
-                    <select id="cc-sort-select" onchange="handleSortChange()" style="background:var(--bg-dark); color:var(--text-main); border:1px solid var(--border); padding:6px 10px; border-radius:4px; font-size:0.8rem; cursor:pointer; width:100%; outline:none;">
+                    <input type="text" id="cc-lead-search" placeholder="🔍 Filtrer prospect, ville, tél..." class="form-input" style="font-size:0.76rem; padding:4px 8px; width:100%; border-radius:4px; outline:none;" oninput="handleLeadSearch(this.value)">
+                    <select id="cc-sort-select" onchange="handleSortChange()" style="background:var(--bg-dark); color:var(--text-main); border:1px solid var(--border); padding:4px 8px; border-radius:4px; font-size:0.75rem; cursor:pointer; width:100%; outline:none;">
                         <option value="date_desc">Date Added (Newest First)</option>
                         <option value="date_asc">Date Added (Oldest First)</option>
                         <option value="name_asc">Business Name (A-Z)</option>
@@ -147,7 +202,16 @@ export async function initColdCall() {
                 </div>
 
                 <div id="cc-lead-list" style="flex:1; overflow-y:auto;">
-                    <div class="text-center text-muted mt-3">Loading leads...</div>
+                    <div class="text-center text-muted mt-3">Chargement des leads...</div>
+                </div>
+
+                <!-- Fast Pagination Controls -->
+                <div id="cc-pagination-bar" style="padding:6px 12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; background:var(--bg-dark);">
+                    <span id="cc-page-info" style="color:var(--text-muted); font-weight:600;">1 - 25</span>
+                    <div style="display:flex; gap:4px;">
+                        <button class="btn btn-xs" id="cc-prev-page-btn" onclick="changeLeadPage(-1)" style="padding:2px 8px;" title="Page précédente">◀</button>
+                        <button class="btn btn-xs" id="cc-next-page-btn" onclick="changeLeadPage(1)" style="padding:2px 8px;" title="Page suivante">▶</button>
+                    </div>
                 </div>
             </div>
 
@@ -165,143 +229,19 @@ export async function initColdCall() {
         <div id="cc-modal-container"></div>
     `;
 
-    renderStats();
     loadApprovedLeads('ALL');
     setupFilterListeners();
 }
 
-// --- LOADERS ---
+// --- LOADERS & PAGINATION ---
 async function loadSettings() {
     const saved = localStorage.getItem('cc_settings');
     if (saved) currentSettings = JSON.parse(saved);
 }
 
-async function renderStats() {
-    const bar = document.getElementById('cc-stats-bar');
-    if (!bar) return;
-
-    // TODO: Connect 'Actual' to real logs later. For now, 0 or mock.
-    // TODO: Connect 'Actual' to real logs later. For now, 0 or mock.
-    bar.innerHTML = `
-        <div style="display:flex; align-items:center; margin-right:15px; border-right:1px solid var(--border); padding-right:15px; cursor:pointer;" onclick="editTargets()" title="Edit Targets">
-            <span class="material-icons text-gold" style="font-size:1.5rem; margin-right:8px;">track_changes</span>
-            <div class="text-h" style="font-size:1rem;">Targets</div>
-        </div>
-        <div class="stat-item" style="padding: 0 10px;">
-            <div class="text-xs text-muted">Calls</div>
-            <div class="text-h" style="font-size:1rem;"><span id="cc-stat-calls">0</span> / <span class="text-gold edit-target" onclick="editTargets()">${currentSettings.targetCalls}</span></div>
-        </div>
-        <div class="stat-item" style="padding: 0 10px;">
-            <div class="text-xs text-muted">Meetings</div>
-            <div class="text-h" style="font-size:1rem;"><span id="cc-stat-meetings">0</span> / <span class="text-gold edit-target" onclick="editTargets()">${currentSettings.targetMeetings}</span></div>
-        </div>
-        <div class="stat-item" style="padding: 0 10px;">
-            <div class="text-xs text-muted">Sales</div>
-            <div class="text-h" style="font-size:1rem;"><span id="cc-stat-sales">0</span> / <span class="text-gold edit-target" onclick="editTargets()">${currentSettings.targetSales}</span></div>
-        </div>
-        <div class="stat-item" style="padding: 0 10px;">
-            <div class="text-xs text-muted">Revenue</div>
-            <div class="text-h" style="font-size:1rem;">$<span id="cc-stat-revenue">0</span> / <span class="text-gold edit-target" onclick="editTargets()">${currentSettings.targetRevenue}</span></div>
-        </div>
-    `;
-
-    try {
-        const leadsSnap = await getDocs(collection(db, "leads"));
-        let callsCount = 0;
-        let meetingsCount = 0;
-        let salesCount = 0;
-        let revenueTotal = 0;
-
-        leadsSnap.forEach(docSnap => {
-            const d = docSnap.data();
-            const status = (d.status || '').toUpperCase();
-            if (d.lastCallDate || d.last_contacted || ['CONTACTED', 'INTERESTED', 'CALLBACK', 'NOT_INTERESTED', 'MEETING_BOOKED', 'MEETING_SCHEDULED', 'CLIENT'].includes(status)) {
-                callsCount++;
-            }
-            if (['MEETING_BOOKED', 'MEETING_SCHEDULED'].includes(status)) {
-                meetingsCount++;
-            }
-            if (['CLIENT', 'CONVERTED', 'CLOSED_WON'].includes(status)) {
-                salesCount++;
-                revenueTotal += parseFloat(d.revenue || d.deal_value || d.value || 0) || 0;
-            }
-        });
-
-        const callsEl = document.getElementById('cc-stat-calls');
-        const meetingsEl = document.getElementById('cc-stat-meetings');
-        const salesEl = document.getElementById('cc-stat-sales');
-        const revenueEl = document.getElementById('cc-stat-revenue');
-
-        if (callsEl) callsEl.innerText = callsCount;
-        if (meetingsEl) meetingsEl.innerText = meetingsCount;
-        if (salesEl) salesEl.innerText = salesCount;
-        if (revenueEl) revenueEl.innerText = revenueTotal.toLocaleString('en-CA', { maximumFractionDigits: 0 });
-    } catch (err) {
-        console.warn("Error computing coldcall performance stats:", err);
-    }
-}
-const renderPerformanceHeader = renderStats;
-/*
-        </div>
-    `;
-}
-
-*/
-async function loadApprovedLeads(categoryFilter) {
-    const list = document.getElementById('cc-lead-list');
-    list.innerHTML = '<div class="text-center text-muted mt-3"><div class="spinner-border"></div></div>';
-
-    const user = auth.currentUser;
-    if (!user) {
-        list.innerHTML = `<div class="text-center text-danger p-3">Please sign in to view calls.</div>`;
-        return;
-    }
-
-    // 1. Find the current user's "Team Member ID" by email
-    // This assumes the 'team' collection has documents with an 'email' field matching auth.currentUser.email
-    let currentAgentId = null;
-    try {
-        const teamQuery = query(collection(db, "team"), where("email", "==", user.email));
-        const teamSnap = await getDocs(teamQuery);
-        if (!teamSnap.empty) {
-            currentAgentId = teamSnap.docs[0].id;
-        } else {
-            console.warn("Current user not found in 'team' collection. Showing NO leads.");
-        }
-    } catch (e) {
-        console.error("Error fetching team profile:", e);
-    }
-
-    let q = query(
-        collection(db, "leads"),
-        where("status", "in", ["APPROVED", "CONTACT_QUEUED", "CONTACTED"])
-    );
-
-    const snapshot = await getDocs(q);
-    let leads = [];
-    snapshot.forEach(doc => {
-        const d = doc.data();
-        d.id = doc.id;
-        leads.push(d);
-    });
-
-    // 2. Filter by Assigned Agent
-    if (currentAgentId) {
-        // Strict filtering: User must be assigned
-        leads = leads.filter(l => l.assigned_agent_id === currentAgentId);
-    } else {
-        // If user is not in the team list, they shouldn't see any leads (or maybe all if admin?)
-        // Per request: "only be the assigned lead to the current sales person"
-        // So if no agent profile found -> empty list.
-        leads = [];
-    }
-
-    if (categoryFilter !== 'ALL') {
-        leads = leads.filter(l => l.lead_quality_category === categoryFilter);
-    }
-
+function sortApprovedLeads() {
     const sortVal = document.getElementById('cc-sort-select') ? document.getElementById('cc-sort-select').value : 'date_desc';
-    leads.sort((a, b) => {
+    allApprovedLeads.sort((a, b) => {
         if (sortVal === 'name_asc') {
             return (a.business_name || '').localeCompare(b.business_name || '');
         } else if (sortVal === 'name_desc') {
@@ -316,33 +256,146 @@ async function loadApprovedLeads(categoryFilter) {
             return dateB - dateA;
         }
     });
+}
 
-    if (leads.length === 0) {
-        list.innerHTML = `<div class="text-center text-muted p-3">No leads assigned to you.</div>`;
+function renderLeadPage() {
+    const list = document.getElementById('cc-lead-list');
+    const pageInfo = document.getElementById('cc-page-info');
+    const prevBtn = document.getElementById('cc-prev-page-btn');
+    const nextBtn = document.getElementById('cc-next-page-btn');
+    if (!list) return;
+
+    let filtered = allApprovedLeads;
+
+    // Filter by Category
+    if (currentCategory !== 'ALL') {
+        filtered = filtered.filter(l => resolveLeadAuditCategory(l) === currentCategory);
+    }
+
+    // Filter by Search Query
+    if (leadSearchQuery) {
+        const q = leadSearchQuery.toLowerCase().trim();
+        filtered = filtered.filter(l =>
+            (l.business_name || '').toLowerCase().includes(q) ||
+            (l.city || '').toLowerCase().includes(q) ||
+            (l.phone || '').includes(q) ||
+            (l.dm_name || '').toLowerCase().includes(q)
+        );
+    }
+
+    const totalCount = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / LEAD_PAGE_SIZE));
+    if (leadCurrentPage > totalPages) leadCurrentPage = totalPages;
+    if (leadCurrentPage < 1) leadCurrentPage = 1;
+
+    const startIdx = (leadCurrentPage - 1) * LEAD_PAGE_SIZE;
+    const endIdx = Math.min(startIdx + LEAD_PAGE_SIZE, totalCount);
+    const pagedLeads = filtered.slice(startIdx, endIdx);
+
+    if (pageInfo) {
+        pageInfo.innerText = totalCount > 0 ? `${startIdx + 1} - ${endIdx} / ${totalCount}` : '0 / 0';
+    }
+    if (prevBtn) prevBtn.disabled = leadCurrentPage <= 1;
+    if (nextBtn) nextBtn.disabled = leadCurrentPage >= totalPages;
+
+    if (pagedLeads.length === 0) {
+        list.innerHTML = `<div class="text-center text-muted p-3">Aucun lead trouvé.</div>`;
         return;
     }
 
-    list.innerHTML = leads.map(l => {
+    list.innerHTML = pagedLeads.map(l => {
         const tz = getLeadTimezone(l);
         const localTime = formatLeadTime(tz);
+        const isActive = currentLeadId && l.id === currentLeadId;
         return `
-            <div class="cc-list-item" onclick="selectColdCallLead('${l.id}')">
+            <div class="cc-list-item ${isActive ? 'active-lead' : ''}" onclick="selectColdCallLead('${l.id}')">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <div style="font-weight:bold;">${l.business_name}</div>
-                    <div class="text-muted" style="font-size: 0.7rem; font-weight: normal;">
+                    <div style="font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">${l.business_name}</div>
+                    <div class="text-muted" style="font-size: 0.7rem; font-weight: normal; flex-shrink:0;">
                         ${localTime.split(' ').slice(0, 2).join(' ')}
                     </div>
                 </div>
-                <div class="text-xs text-muted">${l.city} • ${l.lead_quality_category || 'Other'}</div>
+                <div class="text-xs text-muted" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${l.city || 'Ville non spécifiée'} • ${categoryLabels[resolveLeadAuditCategory(l)]}</div>
             </div>
         `;
     }).join('');
-
-    // Auto-select first lead
-    if (leads.length > 0) {
-        selectColdCallLead(leads[0].id);
-    }
 }
+
+window.changeLeadPage = (delta) => {
+    leadCurrentPage += delta;
+    renderLeadPage();
+    const list = document.getElementById('cc-lead-list');
+    if (list) list.scrollTop = 0;
+};
+
+window.handleLeadSearch = (val) => {
+    leadSearchQuery = val;
+    leadCurrentPage = 1;
+    renderLeadPage();
+};
+
+window.loadApprovedLeads = async function(categoryFilter, forceReload = false) {
+    if (categoryFilter) currentCategory = categoryFilter;
+
+    if (allApprovedLeads.length > 0 && !forceReload) {
+        sortApprovedLeads();
+        leadCurrentPage = 1;
+        renderLeadPage();
+        return;
+    }
+
+    const list = document.getElementById('cc-lead-list');
+    if (list) list.innerHTML = '<div class="text-center text-muted mt-3"><div class="spinner-border"></div></div>';
+
+    const user = auth.currentUser;
+    if (!user) {
+        if (list) list.innerHTML = `<div class="text-center text-danger p-3">Please sign in to view calls.</div>`;
+        return;
+    }
+
+    let currentAgentId = null;
+    try {
+        const teamQuery = query(collection(db, "team"), where("email", "==", user.email));
+        const teamSnap = await getDocs(teamQuery);
+        if (!teamSnap.empty) currentAgentId = teamSnap.docs[0].id;
+    } catch (e) {
+        console.warn("Team lookup:", e);
+    }
+
+    try {
+        // High performance query with limit to prevent Firestore connection timeouts
+        const q = query(
+            collection(db, "leads"),
+            where("status", "in", ["APPROVED", "CONTACT_QUEUED", "CONTACTED"]),
+            limit(300)
+        );
+
+        const snapshot = await getDocs(q);
+        let leads = [];
+        snapshot.forEach(doc => {
+            const d = doc.data();
+            d.id = doc.id;
+            leads.push(d);
+        });
+
+        allApprovedLeads = leads.filter(l => !l.assigned_agent_id || (currentAgentId && l.assigned_agent_id === currentAgentId));
+        window.currentLoadedLeads = allApprovedLeads;
+
+        sortApprovedLeads();
+        leadCurrentPage = 1;
+        renderLeadPage();
+
+        let wanted = null;
+        try { wanted = sessionStorage.getItem('ccOpenLead'); sessionStorage.removeItem('ccOpenLead'); } catch (_) { }
+        if (wanted) selectColdCallLead(wanted);
+        else if (allApprovedLeads.length > 0 && !currentLeadId) selectColdCallLead(allApprovedLeads[0].id);
+
+    } catch (err) {
+        console.error("Error loading approved leads:", err);
+        if (list) list.innerHTML = `<div class="text-center text-danger p-3">Erreur de chargement: ${err.message}</div>`;
+    }
+};
+const loadApprovedLeads = window.loadApprovedLeads;
 
 function setupFilterListeners() {
     document.querySelectorAll('.cc-filter').forEach(btn => {
@@ -350,7 +403,8 @@ function setupFilterListeners() {
             document.querySelectorAll('.cc-filter').forEach(b => b.classList.remove('btn-primary'));
             e.target.classList.add('btn-primary');
             currentCategory = e.target.dataset.cat;
-            loadApprovedLeads(currentCategory);
+            leadCurrentPage = 1;
+            renderLeadPage();
         });
     });
 }
@@ -384,258 +438,100 @@ window.selectColdCallLead = async (id) => {
         const tz = getLeadTimezone(data);
         const localTime = formatLeadTime(tz);
 
-        // Fetch All Scripts for Dropdown
-        let allScripts = [];
-        try {
-            const scriptsSnap = await getDocs(collection(db, "scripts"));
-            scriptsSnap.forEach(doc => {
-                allScripts.push({ id: doc.id, ...doc.data() });
-            });
-        } catch (e) { console.error("Error loading scripts", e); }
+        // Determine prospect language (English default for US & Canada ROC, French for QC)
+        const isQcLead = /\b(QC|Qu[ée]bec)\b/i.test(`${data.address || ''} ${data.province || ''} ${data.state || ''}`) || data.language === 'fr';
+        const leadLang = localStorage.getItem('ccLang:' + id) || (isQcLead ? 'fr' : 'en');
 
-        // Find Best Script Match (Default)
-        const category = data.lead_quality_category || 'OTHER';
-        let activeScript = null;
+        currentLeadData = data;
+        const activeCategory = resolveLeadAuditCategory(data);
 
-        if (data.selected_script_id) {
-            activeScript = allScripts.find(s => s.id === data.selected_script_id);
-        }
-
-        if (!activeScript) {
-            activeScript = allScripts.find(s => s.category === category) || allScripts[0] || null;
-        }
-
-        // Store scripts globally for local switching
-        window.availableScripts = allScripts;
-
-        // Organize and Sort Scripts
-        allScripts.sort((a, b) => {
-            const catA = categoryLabels[a.category] || a.category;
-            const catB = categoryLabels[b.category] || b.category;
-            if (catA !== catB) return catA.localeCompare(catB);
-            return a.title.localeCompare(b.title);
-        });
-
-        // Generate Script Options with Grouping
-        let scriptOptions = '<option value="">-- Choose a Script --</option>';
-        let lastCategory = null;
-        allScripts.forEach(s => {
-            const catLabel = categoryLabels[s.category] || s.category;
-            if (catLabel !== lastCategory) {
-                if (lastCategory !== null) scriptOptions += '</optgroup>';
-                scriptOptions += `<optgroup label="${catLabel}">`;
-                lastCategory = catLabel;
-            }
-            const isSelected = activeScript && s.id === activeScript.id ? 'selected' : '';
-            scriptOptions += `<option value="${s.id}" ${isSelected}>${s.title}</option>`;
-        });
-        if (lastCategory !== null) scriptOptions += '</optgroup>';
-
-        // Generate Sidebar Script List
-        let sidebarScriptsHtml = '';
-        allScripts.forEach(s => {
-            const isActive = activeScript && s.id === activeScript.id;
-            sidebarScriptsHtml += `
-                <div class="sidebar-script-item ${isActive ? 'active' : ''}" 
-                     data-script-id="${s.id}"
-                     onclick="updateScriptView('${s.id}')"
-                     style="padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 0.8rem; margin-bottom: 4px; border: 1px solid ${isActive ? 'var(--gold)' : 'transparent'}; background: ${isActive ? 'rgba(223, 165, 58, 0.1)' : 'rgba(255,255,255,0.03)'}; transition: all 0.2s;">
-                    <div style="font-weight: ${isActive ? 'bold' : 'normal'}; color: ${isActive ? 'var(--gold)' : 'var(--text-main)'};">${s.title}</div>
-                    <div style="font-size: 0.65rem; color: var(--text-muted);">${categoryLabels[s.category] || s.category}</div>
-                </div>
-            `;
-        });
-
+        const safeBusinessName = (data.business_name || '').replace(/'/g, "\\'");
+        const cleanWebsite = data.website ? data.website.replace(/^https?:\/\//i, '').split('/')[0] : '';
+        const websiteLinkHtml = cleanWebsite ? `<a href="${data.website}" target="_blank" style="color:#60a5fa; text-decoration:none;">🌐 ${cleanWebsite}</a>` : '';
 
         workspace.innerHTML = `
-            <div style="display:flex; flex:1; overflow:hidden;">
-                <!-- Main Content: Script & Data -->
-                <div style="flex:1; padding:1.5rem; overflow-y:auto; border-right:1px solid var(--border);">
-                    
-                    <!-- Lead Header -->
-                    <div style="display:flex; justify-content:space-between; margin-bottom:1.5rem; align-items: flex-start; gap: 20px;">
-                        
-                        <!-- LEFT: Lead Info (Fixed Width) -->
-                        <div style="width:300px;">
-                            
-                            <!-- Business Name -->
-                            <div class="field-container" id="field-container-business_name">
-                                <div style="display:flex; align-items:center; gap:10px; margin-bottom:5px;">
-                                    <div class="text-h" style="font-size:1.8rem; line-height:1.2;">${data.business_name}</div>
-                                    <span class="material-icons text-muted hover-icon" style="font-size:1.1rem; cursor:pointer;" 
-                                          onclick="enableInlineEdit('${id}', 'business_name', '${data.business_name.replace(/'/g, "\\'")}')" 
-                                          title="Edit Name">edit</span>
-                                </div>
-                                <div style="display:flex; align-items:center; gap:6px; margin-bottom:10px;">
-                                    <span class="material-icons text-muted" style="font-size:0.9rem;">schedule</span>
-                                    <span style="font-size:0.75rem; color:var(--text-muted);">Local Time: ${localTime}</span>
-                                </div>
-                                <!-- Pain Points -->
-                                <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px;">
-                                    ${data.pain_signals && data.pain_signals.length > 0 ?
-                data.pain_signals.map(s =>
-                    `<span style="background:rgba(244, 67, 54, 0.15); color:var(--danger); border:1px solid var(--danger); padding:3px 8px; border-radius:4px; font-size:0.7rem; font-weight:bold; letter-spacing:0.5px;">${s.replace(/_/g, ' ')}</span>`
-                ).join('')
-                : ''}
-                                </div>
-                            </div>
-
-                            <!-- Phone -->
-                            <div class="field-container" id="field-container-phone" style="margin-bottom:5px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons text-gold" style="font-size:1rem;">phone</span>
-                                    <span style="font-size:1rem; font-weight:500;">${data.phone || 'No Phone'}</span>
-                                    <span class="material-icons text-muted hover-icon" style="font-size:0.9rem; cursor:pointer;" 
-                                          onclick="enableInlineEdit('${id}', 'phone', '${data.phone ? data.phone.replace(/'/g, "\\'") : ''}')" 
-                                          title="Edit Phone">edit</span>
-                                </div>
-                            </div>
-
-                            <!-- Email -->
-                            <div class="field-container" id="field-container-email" style="margin-bottom:5px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons text-gold" style="font-size:1rem;">email</span>
-                                    <span style="font-size:1rem; font-weight:500;">${data.email || 'No Email'}</span>
-                                    <span class="material-icons text-muted hover-icon" style="font-size:0.9rem; cursor:pointer;" 
-                                          onclick="enableInlineEdit('${id}', 'email', '${data.email ? data.email.replace(/'/g, "\\'") : ''}')" 
-                                          title="Edit Email">edit</span>
-                                </div>
-                            </div>
-
-                            <!-- Website -->
-                            <div class="field-container" id="field-container-website">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons text-gold" style="font-size:1rem;">language</span>
-                                    <a href="${data.website}" target="_blank" class="hover-underline" style="font-size:0.9rem; text-decoration:none; color: #60a5fa;">
-                                        ${data.website ? (data.website.startsWith('http') ? new URL(data.website).hostname : data.website) : 'No Website'}
-                                    </a>
-                                    <span class="material-icons text-muted hover-icon" style="font-size:0.9rem; cursor:pointer;" 
-                                          onclick="enableInlineEdit('${id}', 'website', '${data.website ? data.website.replace(/'/g, "\\'") : ''}')" 
-                                          title="Edit URL">edit</span>
-                                </div>
-                            </div>
+            <div style="flex:1; padding:1.25rem 1.5rem; overflow-y:auto; display:flex; flex-direction:column; gap:14px;">
+                
+                <!-- Lead Header & Key Context -->
+                <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:10px; padding:0.9rem 1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                    <div>
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <div class="text-h" style="font-size:1.6rem; margin:0; line-height:1.2;">${data.business_name}</div>
+                            <span class="material-icons text-muted hover-icon" style="font-size:1.05rem; cursor:pointer;" 
+                                  onclick="enableInlineEdit('${id}', 'business_name', '${safeBusinessName}')" 
+                                  title="Edit Name">edit</span>
+                            <span style="font-size:0.75rem; background:rgba(223,165,58,0.15); color:var(--gold); border:1px solid rgba(223,165,58,0.3); padding:2px 8px; border-radius:12px;">🕒 ${localTime}</span>
+                            <span style="font-size:0.75rem; background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.3); padding:2px 8px; border-radius:12px; display:inline-flex; align-items:center; gap:4px;" title="Catégorie issue de l'audit IA">
+                                <span class="material-icons" style="font-size:0.9rem;">psychology</span>
+                                Audit : <b>${categoryLabels[activeCategory] || activeCategory}</b>
+                            </span>
                         </div>
-                        
-                        <!-- MIDDLE: Decision Maker Info (Centered) -->
-                        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;">
-                        ${(data.dm_name || data.dm_email || data.dm_phone) ? `
-                             <div class="text-xs text-muted uppercase mb-2" style="letter-spacing:1px; color:#DFA53A; font-weight:bold;">Decision Maker</div>
-                             
-                             ${data.dm_name ? `
-                             <div class="field-container" style="margin-bottom:2px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons" style="font-size:1rem; color:#DFA53A;">person</span>
-                                    <span style="font-size:1.1rem; font-weight:600;">${data.dm_name}</span>
-                                </div>
-                             </div>` : ''}
-
-                             ${data.dm_phone ? `
-                             <div class="field-container" style="margin-bottom:2px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons" style="font-size:1rem; color:#DFA53A;">contact_phone</span>
-                                    <span style="font-size:1rem; font-weight:500;">${data.dm_phone}</span>
-                                </div>
-                             </div>` : ''}
-
-                             ${data.dm_email ? `
-                             <div class="field-container" style="margin-bottom:2px;">
-                                <div style="display:flex; align-items:center; gap:8px;">
-                                    <span class="material-icons" style="font-size:1rem; color:#DFA53A;">alternate_email</span>
-                                    <span style="font-size:1rem; font-weight:500;">${data.dm_email}</span>
-                                </div>
-                             </div>` : ''}
-                        ` : ''}
+                        <div style="display:flex; align-items:center; gap:14px; margin-top:6px; font-size:0.86rem; color:var(--text-muted); flex-wrap:wrap;">
+                            <span>📍 ${data.city || 'Ville non spécifiée'}</span>
+                            ${data.dm_name ? `<span style="color:#DFA53A;">👤 Décideur : <b>${data.dm_name}</b></span>` : ''}
+                            <span style="color:var(--text-main);">📞 ${data.dm_phone || data.phone || 'Pas de numéro'}</span>
+                            ${websiteLinkHtml}
                         </div>
-
-                        <!-- RIGHT: Script Selector -->
-                        <div style="width:250px; text-align:right;">
-                             <label class="text-xs text-muted uppercase mb-1" style="display:block;">Call Script</label>
-                             <select onchange="updateScriptView(this.value)" 
-                                     style="width:100%; background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); padding:8px; border-radius:6px; font-size:0.9rem; cursor:pointer; outline:none;">
-                                ${scriptOptions || '<option value="">No Scripts Available</option>'}
-                            </select>
-                            <div class="text-xs text-muted mt-1" style="cursor:pointer; text-decoration:underline;" onclick="openScriptsManager()">Manage Scripts</div>
-                        </div>
-
                     </div>
 
-                    <!-- Script Section -->
-                    <div class="card" style="background:#000; border:1px solid var(--gold-dim);">
-                        <div style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding:10px;">
-                            <span class="text-gold font-bold" id="script-display-title">SCRIPT: ${activeScript ? activeScript.title : 'None Selected'}</span>
-                        </div>
-                        <div id="script-display-content" style="padding:1.5rem; line-height:1.6; font-size:1rem; white-space:pre-wrap;">${activeScript ? activeScript.content : 'No script found. Please add one in the Scripts Manager.'}</div>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button class="btn btn-sm" onclick="toggleLeadList()" style="display:flex; align-items:center; gap:5px; font-size:0.8rem; border:1px solid var(--border);">
+                            <span class="material-icons" id="cc-toggle-list-icon" style="font-size:1rem;">fullscreen</span>
+                            <span id="cc-toggle-list-text">Mode Focus</span>
+                        </button>
                     </div>
-
-                    <!-- Notes -->
-                    <div class="form-group mt-3">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <label class="form-label">Call Notes</label>
-                            <span id="save-status" class="text-xs text-muted" style="font-style:italic; opacity:0;">Saved</span>
-                        </div>
-                        <textarea id="cc-notes" class="form-input" rows="5" placeholder="Jotted down notes..." 
-                                  oninput="autoSaveNotes('${id}', this.value)">${data.notes || ''}</textarea>
-                    </div>
-
                 </div>
 
-                <!-- Right Actions Sidebar -->
-                <div style="width:250px; padding:1.5rem; background:var(--bg-card);">
-                    <div class="text-h text-sm uppercase text-muted mb-2">Actions</div>
+                <!-- FICHE D'APPEL : audit complet du lead -->
+                <div id="cc-audit-sheet"></div>
 
-                    <button class="btn btn-block mb-2" onclick="openMeetingModal()">
-                        <span class="material-icons text-sm">videocam</span> Book Meeting
-                    </button>
+                <!-- APPEL EN DIRECT & TÉLÉRUPTEUR DE QUALIFICATION -->
+                <div id="cc-live-call"></div>
 
-                    <div class="divider" style="margin:1rem 0; border-top:1px solid var(--border);"></div>
-
-                    <div class="text-h text-sm uppercase text-muted mb-2">Log Outcome</div>
-                    <button class="btn btn-block mb-2" style="border-color:var(--success); color:var(--success);" onclick="logOutcome('INTERESTED')">Interested</button>
-                    <button class="btn btn-block mb-2" style="border-color:var(--warning); color:var(--warning);" onclick="logOutcome('CALLBACK')">Call Back Later</button>
-                    <button class="btn btn-block mb-4" style="border-color:var(--danger); color:var(--danger);" onclick="logOutcome('NOT_INTERESTED')">Not Interested</button>
-
-                    <!-- NEW: SCRIPT LIBRARY -->
-                    <div class="divider" style="margin:1rem 0; border-top:1px solid var(--border);"></div>
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                        <div class="text-h text-sm uppercase text-muted" style="margin:0;">Script Library</div>
-                        <span class="material-icons text-muted" style="font-size:1.1rem; cursor:pointer;" onclick="openScriptsManager()" title="Manage Scripts">settings</span>
+                <!-- BARRE D'ACTIONS RAPIDES & RÉSULTAT DE L'APPEL -->
+                <div class="card" style="padding:0.9rem 1.25rem; border:1px solid var(--border); border-radius:10px; background:var(--bg-card); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                        <button class="btn btn-primary btn-sm" onclick="openMeetingModal()" style="font-weight:700; display:flex; align-items:center; gap:5px;">
+                            <span class="material-icons" style="font-size:1.1rem;">event</span> Réserver Démo
+                        </button>
+                        <div style="height:22px; width:1px; background:var(--border); margin:0 4px;"></div>
+                        <button class="btn btn-sm" style="border-color:var(--success); color:var(--success); font-weight:600;" onclick="logOutcome('INTERESTED')">
+                            ⭐ Intéressé
+                        </button>
+                        <button class="btn btn-sm" style="border-color:var(--warning); color:var(--warning); font-weight:600;" onclick="logOutcome('CALLBACK')">
+                            ⏰ Rappeler plus tard
+                        </button>
+                        <button class="btn btn-sm" style="border-color:var(--danger); color:var(--danger); font-weight:600;" onclick="logOutcome('NOT_INTERESTED')">
+                            ❌ Pas intéressé
+                        </button>
                     </div>
-                    <div id="quick-script-library" style="max-height: 250px; overflow-y: auto; padding-right: 5px;">
-                        ${sidebarScriptsHtml}
-                    </div>
 
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <button class="btn btn-sm" style="border:1px solid var(--border); display:flex; align-items:center; gap:4px;" onclick="const el = document.getElementById('cc-notes-box'); el.style.display = el.style.display === 'none' ? 'block' : 'none';">
+                            <span class="material-icons" style="font-size:0.95rem;">edit_note</span> Notes
+                        </button>
+                    </div>
                 </div>
+
+                <!--Notes pliables-- >
+        <div id="cc-notes-box" style="display:none; background:var(--bg-card); border:1px solid var(--border); border-radius:8px; padding:12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <span style="font-size:0.8rem; font-weight:600; color:var(--text-muted);">Notes d'appel</span>
+                <span id="save-status" class="text-xs text-muted" style="font-style:italic; opacity:0;">Enregistré</span>
             </div>
-        `;
+            <textarea id="cc-notes" class="form-input" rows="3" placeholder="Notes prises pendant l'appel..." oninput="autoSaveNotes('${id}', this.value)">${data.notes || ''}</textarea>
+        </div>
+            </div >
+            `;
+        const auditHost = document.getElementById('cc-audit-sheet');
+        if (auditHost) mountAuditSheet(auditHost, data, { lang: leadLang });
+        const liveHost = document.getElementById('cc-live-call');
+        if (liveHost) mountCallPanel(liveHost, data).catch(e => console.error('Call panel', e));
     } catch (e) {
         console.error("Error loading cold call lead:", e);
         document.getElementById('cc-workspace').innerHTML = `<div class="text-center p-4 text-danger">Error loading data: ${e.message}</div>`;
     }
 };
-
-async function getBestScript(category) {
-    if (!category) category = 'GENERAL';
-
-    try {
-        // Try exact category match
-        let q = query(collection(db, "scripts"), where("category", "==", category));
-        let snap = await getDocs(q);
-
-        if (!snap.empty) return snap.docs[0].data();
-
-        // Fallback to GENERAL
-        if (category !== 'GENERAL') {
-            q = query(collection(db, "scripts"), where("category", "==", "GENERAL"));
-            snap = await getDocs(q);
-            if (!snap.empty) return snap.docs[0].data();
-        }
-
-        return null;
-    } catch (e) {
-        console.warn("Script fetch error (likely index or network):", e);
-        return null;
-    }
-}
 
 // --- TARGETS ---
 window.editTargets = () => {
@@ -643,7 +539,7 @@ window.editTargets = () => {
 
     modalHost.innerHTML = `
         <div class="crm-modal-overlay" onclick="document.getElementById('cc-modal-container').innerHTML=''">
-            <div class="crm-modal-content" style="max-width:400px;" onclick="event.stopPropagation()">
+        <div class="crm-modal-content" style="max-width:400px;" onclick="event.stopPropagation()">
             <div class="crm-modal-header">
                 <div class="text-h">Set Targets</div>
                 <button class="icon-btn" onclick="document.getElementById('cc-modal-container').innerHTML=''"><span class="material-icons">close</span></button>
@@ -669,7 +565,7 @@ window.editTargets = () => {
             </div>
         </div>
         </div >
-    `;
+            `;
 };
 
 window.saveTargets = () => {
@@ -683,134 +579,6 @@ window.saveTargets = () => {
     renderStats(); // Refresh UI
 };
 
-// --- SCRIPTS MANAGER ---
-window.openScriptsManager = async () => {
-    const modalHost = document.getElementById('cc-modal-container');
-
-    // Fetch all scripts
-    const snap = await getDocs(collection(db, "scripts"));
-    let scriptsHtml = '';
-    snap.forEach(doc => {
-        const d = doc.data();
-        scriptsHtml += `
-    <div class="list-item" onclick="editScript('${doc.id}')">
-        <div>
-            <div style="font-weight:bold;">${d.title}</div>
-            <div class="text-xs text-muted">Category: ${d.category}</div>
-        </div>
-    </div>
-    `;
-    });
-
-    modalHost.innerHTML = `
-    <div class="crm-modal-overlay" onclick="document.getElementById('cc-modal-container').innerHTML=''">
-        <div class="crm-modal-content" onclick="event.stopPropagation()">
-            <div class="crm-modal-header">
-                <div class="text-h">Scripts Manager</div>
-                <button class="icon-btn" onclick="createNewScript()"><span class="material-icons">add</span></button>
-            </div>
-            <div class="crm-modal-body">
-                <div id="script-list">
-                    ${scriptsHtml || '<p class="text-muted text-center">No scripts yet.</p>'}
-                </div>
-                <hr class="my-3" style="border:0; border-top:1px solid var(--border);">
-                    <div id="script-editor" style="display:none;">
-                        <input type="hidden" id="edit-script-id">
-                            <div class="form-group">
-                                <label class="form-label" for="edit-script-title">Title</label>
-                                <input type="text" id="edit-script-title" class="form-input">
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="edit-script-cat">Category</label>
-                                <select id="edit-script-cat" class="form-input" style="color:white; background:var(--bg-dark);">
-                                    <option value="GENERAL">General</option>
-                                    <option value="NO_WEBSITE">No Website</option>
-                                    <option value="DATED_DESIGN">Dated Design</option>
-                                    <option value="BAD_RANKING">Bad Ranking (SEO)</option>
-                                    <option value="OTHER">Other</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label class="form-label" for="edit-script-body">Script Body</label>
-                                <textarea id="edit-script-body" class="form-input" rows="10"></textarea>
-                            </div>
-                            <button class="btn btn-primary btn-block" onclick="saveScript()">Save Script</button>
-                            <button class="btn btn-block btn-text text-danger mt-2" onclick="deleteScript()">Delete</button>
-                    </div>
-            </div>
-        </div>
-    </div>
-    `;
-};
-
-window.createNewScript = () => {
-    document.getElementById('script-editor').style.display = 'block';
-    document.getElementById('edit-script-id').value = '';
-    document.getElementById('edit-script-title').value = '';
-    document.getElementById('edit-script-body').value = '';
-};
-
-window.editScript = async (id) => {
-    const snap = await getDoc(doc(db, "scripts", id));
-    if (!snap.exists()) return;
-    const d = snap.data();
-
-    document.getElementById('script-editor').style.display = 'block';
-    document.getElementById('edit-script-id').value = id;
-    document.getElementById('edit-script-title').value = d.title;
-    document.getElementById('edit-script-cat').value = d.category;
-    document.getElementById('edit-script-body').value = d.content;
-};
-
-window.saveScript = async () => {
-    const id = document.getElementById('edit-script-id').value;
-    const data = {
-        title: document.getElementById('edit-script-title').value,
-        category: document.getElementById('edit-script-cat').value,
-        content: document.getElementById('edit-script-body').value,
-        updated_at: new Date().toISOString()
-    };
-
-    if (id) {
-        await updateDoc(doc(db, "scripts", id), data);
-    } else {
-        await addDoc(collection(db, "scripts"), data);
-    }
-
-    // Refresh
-    openScriptsManager();
-};
-
-window.deleteScript = async () => {
-    const id = document.getElementById('edit-script-id').value;
-    if (id && window.showConfirmModal) {
-        return window.showConfirmModal({
-            title: 'Supprimer le script',
-            message: 'Êtes-vous sûr de vouloir supprimer ce script ?',
-            confirmText: 'Supprimer',
-            cancelText: 'Annuler',
-            onConfirm: async () => {
-                try {
-                    await deleteDoc(doc(db, "scripts", id));
-                    if (window.showToast) window.showToast('Script supprimé', 'success');
-                    openScriptsManager();
-                } catch (e) {
-                    console.error("Error deleting script:", e);
-                    if (window.showToast) window.showToast("Erreur lors de la suppression", "error");
-                }
-            }
-        });
-    }
-    if (id && await erpConfirm("Delete script?")) {
-        // Deletion logic omitted for brevity (Firebase deleteDoc needed in import)
-        // Ideally: await deleteDoc(doc(db, "scripts", id));
-        await deleteDoc(doc(db, "scripts", id));
-        if (window.showToast) window.showToast('Script supprimé', 'success');
-        openScriptsManager();
-    }
-};
-
-// --- MEETING LOGIC ---
 window.openMeetingModal = () => {
     console.log('openMeetingModal called. LeadId:', currentLeadId);
 
@@ -850,8 +618,8 @@ window.openMeetingModal = () => {
                     </button>
                 </div>
             </div>
-        </div>
-    `;
+        </div >
+            `;
 
     // Set default value to tomorrow 10am
     const tomorrow = new Date();
@@ -891,10 +659,10 @@ window.confirmMeetingBooking = async () => {
     // 1. Save to Internal ERP Calendar (Firestore)
     try {
         await addDoc(collection(db, "events"), {
-            title: `Meeting: ${businessName}`,
+            title: `Meeting: ${ businessName }`,
             start: startTime.toISOString(),
             end: endTime.toISOString(),
-            description: `Phone: ${phone}\nEmail: ${email}\nNotes: ${notes}`,
+            description: `Phone: ${ phone }\nEmail: ${ email }\nNotes: ${ notes }`,
             leadId: currentLeadId,
             type: 'meeting',
             leadName: businessName,
@@ -915,37 +683,37 @@ window.confirmMeetingBooking = async () => {
 
     const gCalUrl = new URL("https://calendar.google.com/calendar/render");
     gCalUrl.searchParams.append("action", "TEMPLATE");
-    gCalUrl.searchParams.append("text", `Meeting with ${businessName}`);
-    gCalUrl.searchParams.append("dates", `${formatGCal(startTime)}/${formatGCal(endTime)}`);
+    gCalUrl.searchParams.append("text", `Meeting with ${ businessName } `);
+    gCalUrl.searchParams.append("dates", `${ formatGCal(startTime) }/${formatGCal(endTime)}`);
 
-    const details = "Meeting Solutions Quasar Inc.";
+        const details = "Meeting Solutions Quasar Inc.";
 
-    gCalUrl.searchParams.append("details", details);
-    gCalUrl.searchParams.append("location", "Google Meet");
+        gCalUrl.searchParams.append("details", details);
+        gCalUrl.searchParams.append("location", "Google Meet");
 
-    // Only add guest if it looks like an email
-    if (email && email.includes('@')) {
-        gCalUrl.searchParams.append("add", email);
-    }
+        // Only add guest if it looks like an email
+        if (email && email.includes('@')) {
+            gCalUrl.searchParams.append("add", email);
+        }
 
-    window.open(gCalUrl.toString(), '_blank');
+        window.open(gCalUrl.toString(), '_blank');
 
-    // Log Outcome Automatically
-    logOutcome('MEETING_BOOKED');
-};
+        // Log Outcome Automatically
+        logOutcome('MEETING_BOOKED');
+    };
 
-window.logOutcome = async (outcome) => {
-    if (!currentLeadId) return;
+    window.logOutcome = async (outcome) => {
+        if (!currentLeadId) return;
 
-    const notes = document.getElementById('cc-notes').value;
+        const notes = document.getElementById('cc-notes').value;
 
-    // Optimistic UI update: Remove from list immediately
-    const listItem = document.querySelector(`.cc-list-item[onclick*="${currentLeadId}"]`);
-    if (listItem) {
-        listItem.style.display = 'none'; // Animate out?
-        listItem.remove();
-    }
-    document.getElementById('cc-workspace').innerHTML = `
+        // Optimistic UI update: Remove from list immediately
+        const listItem = document.querySelector(`.cc-list-item[onclick*="${currentLeadId}"]`);
+        if (listItem) {
+            listItem.style.display = 'none'; // Animate out?
+            listItem.remove();
+        }
+        document.getElementById('cc-workspace').innerHTML = `
         <div style="padding:2rem; text-align:center; color:var(--text-muted); margin-top:10%;">
             <span class="material-icons text-success" style="font-size:3rem;">check_circle</span>
             <p>Outcome Logged: ${outcome.replace('_', ' ')}</p>
@@ -953,98 +721,77 @@ window.logOutcome = async (outcome) => {
         </div>
     `;
 
-    try {
-        await updateDoc(doc(db, "leads", currentLeadId), {
-            status: outcome,
-            notes: notes, // Ensure latest notes are saved
-            last_contacted: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-        });
+        try {
+            await updateDoc(doc(db, "leads", currentLeadId), {
+                status: outcome,
+                notes: notes, // Ensure latest notes are saved
+                last_contacted: new Date().toISOString(),
+                updated_at: new Date().toISOString()
+            });
 
-        // Refresh Lists if needed, or just rely on removal
-        renderStats(); // Update stats counters
+            // Refresh Lists if needed, or just rely on removal
+            renderStats(); // Update stats counters
 
-    } catch (e) {
-        console.error("Error logging outcome:", e);
-        if (window.showToast) window.showToast("Error saving outcome: " + e.message, "error");
-        // Revert UI changes if needed, but for now simple error is enough
-    }
-};
-
-// --- CHANGE CATEGORY LOGIC ---
-window.changeLeadCategory = async (id, newCategory) => {
-    if (!newCategory) return;
-    try {
-        await updateDoc(doc(db, "leads", id), {
-            lead_quality_category: newCategory,
-            updated_at: new Date().toISOString()
-        });
-        // Reload the workspace (updates script)
-        selectColdCallLead(id);
-
-        // Optional: Reload list if we want to reflect change in list immediately, 
-        // but that might reset scroll position. For now, workspace update is key.
-
-    } catch (e) {
-        console.error(e);
-        if (window.showToast) window.showToast('Error updating category.', 'error');
-    }
-};
-
-// --- INLINE EDIT LOGIC ---
-window.enableInlineEdit = (id, field, currentValue) => {
-    const container = document.getElementById(`field-container-${field}`);
-    if (!container) return;
-
-    // Save style for restoration if needed
-    // const originalHTML = container.innerHTML; 
-
-    // Create Input
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.value = currentValue;
-    input.className = 'form-input';
-    input.style.width = '100%';
-    input.style.padding = '8px';
-    input.style.fontSize = field === 'business_name' ? '1.5rem' : '1rem';
-
-    // Save on Blur or Enter
-    const save = () => {
-        if (input.dataset.saving === 'true') return; // Prevent double firing
-        input.dataset.saving = 'true';
-        confirmInlineEdit(id, field, input.value, container);
-    };
-
-    input.onblur = save;
-    input.onkeydown = (e) => {
-        if (e.key === 'Enter') {
-            input.blur(); // Triggers save
+        } catch (e) {
+            console.error("Error logging outcome:", e);
+            if (window.showToast) window.showToast("Error saving outcome: " + e.message, "error");
+            // Revert UI changes if needed, but for now simple error is enough
         }
     };
 
-    container.innerHTML = '';
-    container.appendChild(input);
-    input.focus();
-};
+    window.enableInlineEdit = (id, field, currentValue) => {
+        const container = document.getElementById(`field-container-${field}`);
+        if (!container) return;
 
-window.confirmInlineEdit = async (id, field, newValue, container) => {
-    // Optimistic UI update or wait? Let's wait for firestore to be safe, or just render "read" state.
-    // If we want to be instant, we render read state immediately.
+        // Save style for restoration if needed
+        // const originalHTML = container.innerHTML; 
 
-    // 1. Update DB
-    if (newValue) {
-        updateLeadField(id, field, newValue);
-    }
+        // Create Input
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = currentValue;
+        input.className = 'form-input';
+        input.style.width = '100%';
+        input.style.padding = '8px';
+        input.style.fontSize = field === 'business_name' ? '1.5rem' : '1rem';
 
-    // 2. Render Read State back
-    // We need to reconstruct the HTML based on field type. 
-    // This is a bit duplicative of the main render function but ensures smooth UX without full reload.
+        // Save on Blur or Enter
+        const save = () => {
+            if (input.dataset.saving === 'true') return; // Prevent double firing
+            input.dataset.saving = 'true';
+            confirmInlineEdit(id, field, input.value, container);
+        };
 
-    let html = '';
-    const safeValue = newValue.replace(/'/g, "\\'"); // escape for onclick
+        input.onblur = save;
+        input.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                input.blur(); // Triggers save
+            }
+        };
 
-    if (field === 'business_name') {
-        html = `
+        container.innerHTML = '';
+        container.appendChild(input);
+        input.focus();
+    };
+
+    window.confirmInlineEdit = async (id, field, newValue, container) => {
+        // Optimistic UI update or wait? Let's wait for firestore to be safe, or just render "read" state.
+        // If we want to be instant, we render read state immediately.
+
+        // 1. Update DB
+        if (newValue) {
+            updateLeadField(id, field, newValue);
+        }
+
+        // 2. Render Read State back
+        // We need to reconstruct the HTML based on field type. 
+        // This is a bit duplicative of the main render function but ensures smooth UX without full reload.
+
+        let html = '';
+        const safeValue = newValue.replace(/'/g, "\\'"); // escape for onclick
+
+        if (field === 'business_name') {
+            html = `
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
                 <div class="text-h" style="font-size:1.8rem; line-height:1.2;">${newValue}</div>
                 <span class="material-icons text-muted hover-icon" style="font-size:1.1rem; cursor:pointer;" 
@@ -1052,8 +799,8 @@ window.confirmInlineEdit = async (id, field, newValue, container) => {
                       title="Edit Name">edit</span>
             </div>
         `;
-    } else if (field === 'phone') {
-        html = `
+        } else if (field === 'phone') {
+            html = `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span class="material-icons text-gold" style="font-size:1rem;">phone</span>
                 <span style="font-size:1rem; font-weight:500;">${newValue || 'No Phone'}</span>
@@ -1062,8 +809,8 @@ window.confirmInlineEdit = async (id, field, newValue, container) => {
                       title="Edit Phone">edit</span>
             </div>
         `;
-    } else if (field === 'email') {
-        html = `
+        } else if (field === 'email') {
+            html = `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span class="material-icons text-gold" style="font-size:1rem;">email</span>
                 <span style="font-size:1rem; font-weight:500;">${newValue || 'No Email'}</span>
@@ -1072,10 +819,10 @@ window.confirmInlineEdit = async (id, field, newValue, container) => {
                       title="Edit Email">edit</span>
             </div>
         `;
-    } else if (field === 'website') {
-        let displayUrl = 'No Website';
-        try { displayUrl = new URL(newValue).hostname; } catch (e) { displayUrl = newValue || 'No Website'; }
-        html = `
+        } else if (field === 'website') {
+            let displayUrl = 'No Website';
+            try { displayUrl = new URL(newValue).hostname; } catch (e) { displayUrl = newValue || 'No Website'; }
+            html = `
             <div style="display:flex; align-items:center; gap:8px;">
                 <span class="material-icons text-gold" style="font-size:1rem;">language</span>
                 <a href="${newValue}" target="_blank" class="hover-underline" style="font-size:0.9rem; text-decoration:none; color: #60a5fa;">
@@ -1086,111 +833,193 @@ window.confirmInlineEdit = async (id, field, newValue, container) => {
                       title="Edit URL">edit</span>
             </div>
         `;
-    }
-
-    container.innerHTML = html;
-};
-
-// --- UPDATE FIELD LOGIC ---
-// (Kept as is, but remove promptUpdateLeadField if it exists above this block in previous version)
-window.updateLeadField = async (id, field, value) => {
-    try {
-        await updateDoc(doc(db, "leads", id), {
-            [field]: value,
-            updated_at: new Date().toISOString()
-        });
-
-        // Update list item text immediately if name changed
-        if (field === 'business_name') {
-            loadApprovedLeads(document.querySelector('.cc-filter.btn-primary').dataset.cat);
         }
 
-    } catch (e) {
-        console.error(e);
-        if (window.showToast) window.showToast('Error saving change.', 'error');
-    }
-};
+        container.innerHTML = html;
+    };
 
-// --- NOTES AUTO-SAVE LOGIC ---
-let saveTimer = null;
-window.autoSaveNotes = (id, text) => {
-    // Show "Saving..." immediately
-    const status = document.getElementById('save-status');
-    if (status) {
-        status.innerText = 'Saving...';
-        status.style.opacity = '1';
-        status.className = 'text-xs text-warning';
-    }
-
-    // Clear previous timer
-    if (saveTimer) clearTimeout(saveTimer);
-
-    // Set new timer (Debounce 1s)
-    saveTimer = setTimeout(async () => {
+    // --- UPDATE FIELD LOGIC ---
+    // (Kept as is, but remove promptUpdateLeadField if it exists above this block in previous version)
+    window.updateLeadField = async (id, field, value) => {
         try {
             await updateDoc(doc(db, "leads", id), {
-                notes: text
+                [field]: value,
+                updated_at: new Date().toISOString()
             });
-            if (status) {
-                status.innerText = 'Saved';
-                status.className = 'text-xs text-success';
-                setTimeout(() => { if (status) status.style.opacity = '0'; }, 2000);
+
+            // Update list item text immediately if name changed
+            if (field === 'business_name') {
+                loadApprovedLeads(document.querySelector('.cc-filter.btn-primary').dataset.cat);
             }
+
         } catch (e) {
-            console.error("Auto-save failed", e);
-            if (status) {
-                status.innerText = 'Error Saving';
-                status.className = 'text-xs text-danger';
-            }
+            console.error(e);
+            if (window.showToast) window.showToast('Error saving change.', 'error');
         }
-    }, 1000);
-};
+    };
 
-// Explicitly expose functions to global scope for HTML onclick handlers
-window.updateScriptView = async (scriptId) => {
-    if (!window.availableScripts) return;
-    const script = window.availableScripts.find(s => s.id === scriptId);
+    // --- NOTES AUTO-SAVE LOGIC ---
+    let saveTimer = null;
+    window.autoSaveNotes = (id, text) => {
+        // Show "Saving..." immediately
+        const status = document.getElementById('save-status');
+        if (status) {
+            status.innerText = 'Saving...';
+            status.style.opacity = '1';
+            status.className = 'text-xs text-warning';
+        }
 
-    // Update UI immediately
-    if (script) {
-        document.getElementById('script-display-title').innerText = `SCRIPT: ${script.title}`;
-        document.getElementById('script-display-content').innerText = script.content;
+        // Clear previous timer
+        if (saveTimer) clearTimeout(saveTimer);
 
-        // Update Dropdown value if called from sidebar
-        const select = document.querySelector('#cc-workspace select');
-        if (select) select.value = scriptId;
+        // Set new timer (Debounce 1s)
+        saveTimer = setTimeout(async () => {
+            try {
+                await updateDoc(doc(db, "leads", id), {
+                    notes: text
+                });
+                if (status) {
+                    status.innerText = 'Saved';
+                    status.className = 'text-xs text-success';
+                    setTimeout(() => { if (status) status.style.opacity = '0'; }, 2000);
+                }
+            } catch (e) {
+                console.error("Auto-save failed", e);
+                if (status) {
+                    status.innerText = 'Error Saving';
+                    status.className = 'text-xs text-danger';
+                }
+            }
+        }, 1000);
+    };
 
-        // Update Sidebar highlights
-        document.querySelectorAll('.sidebar-script-item').forEach(el => {
-            el.classList.remove('active');
-            el.style.border = '1px solid transparent';
-            el.style.background = 'rgba(255,255,255,0.03)';
-            el.style.fontWeight = 'normal';
+    // Explicitly expose functions to global scope for HTML onclick handlers
+    // The call script and the sheet follow the language of the call panel
+    window.onColdCallLangChange = (newLang) => window.auditSheetLang?.(newLang);
+
+    // --- POWER DIALER MULTI-LINE SESSIONS & ERGONOMICS ---
+    let activeSessionId = null;
+    let sessionUnsub = null;
+
+    window.setParallelLines = (count) => {
+        localStorage.setItem('cc_parallel_lines', count);
+        document.querySelectorAll('.cc-line-pill').forEach(btn => {
+            const val = parseInt(btn.innerText, 10);
+            btn.classList.toggle('btn-primary', val === count);
+            btn.classList.toggle('active', val === count);
         });
-        // Find and highlight using data attribute
-        const activeItem = document.querySelector(`.sidebar-script-item[data-script-id="${scriptId}"]`);
-        if (activeItem) {
-            activeItem.classList.add('active');
-            activeItem.style.border = '1px solid var(--gold)';
-            activeItem.style.background = 'rgba(223, 165, 58, 0.1)';
-            activeItem.style.fontWeight = 'bold';
-            activeItem.querySelector('div').style.color = 'var(--gold)';
-        }
-    }
+    };
 
-    // Save to Firestore
-    if (currentLeadId && script) {
+    window.toggleLeadList = () => {
+        const leftCol = document.getElementById('cc-left-col');
+        const layout = document.getElementById('cc-layout-container');
+        const btnText = document.getElementById('cc-toggle-list-text');
+        const btnIcon = document.getElementById('cc-toggle-list-icon');
+        if (!leftCol || !layout) return;
+
+        const isHidden = leftCol.style.display === 'none';
+        if (isHidden) {
+            leftCol.style.display = 'flex';
+            layout.style.gridTemplateColumns = '320px 1fr';
+            if (btnText) btnText.textContent = 'Mode Focus';
+            if (btnIcon) btnIcon.textContent = 'fullscreen';
+        } else {
+            leftCol.style.display = 'none';
+            layout.style.gridTemplateColumns = '1fr';
+            if (btnText) btnText.textContent = 'Afficher Liste';
+            if (btnIcon) btnIcon.textContent = 'fullscreen_exit';
+        }
+    };
+
+    window.toggleColdCallSession = async () => {
+        const btn = document.getElementById('cc-session-btn');
+        const btnText = document.getElementById('cc-session-btn-text');
+        const btnIcon = document.getElementById('cc-session-icon');
+        const statusText = document.getElementById('cc-session-status');
+
+        if (activeSessionId) {
+            try {
+                if (btn) btn.disabled = true;
+                if (statusText) statusText.textContent = 'Arrêt de la session...';
+                await api(`/sessions/${activeSessionId}/stop`, { method: 'POST' });
+                if (sessionUnsub) { sessionUnsub(); sessionUnsub = null; }
+                activeSessionId = null;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.className = 'btn btn-primary btn-sm';
+                }
+                if (btnText) btnText.textContent = 'Démarrer Session Multi-Lignes';
+                if (btnIcon) btnIcon.textContent = 'play_arrow';
+                if (statusText) statusText.textContent = 'Prêt';
+            } catch (e) {
+                erpAlert('Erreur arrêt de session: ' + e.message);
+                if (btn) btn.disabled = false;
+            }
+            return;
+        }
+
+        const lines = parseInt(localStorage.getItem('cc_parallel_lines') || '3', 10);
+        const leads = window.currentLoadedLeads || [];
+        const eligibleLeadIds = leads
+            .filter(l => !['CLIENT', 'CONVERTED', 'NOT_INTERESTED'].includes((l.status || '').toUpperCase()))
+            .map(l => l.id);
+
+        if (!eligibleLeadIds.length) {
+            erpAlert('Aucun lead disponible pour lancer la session.');
+            return;
+        }
+
         try {
-            await updateDoc(doc(db, "leads", currentLeadId), {
-                selected_script_id: scriptId,
-                lead_quality_category: script.category // Keep category in sync with script
-            });
-            console.log("Script preference saved.");
-        } catch (e) {
-            console.error("Error saving script preference:", e);
-        }
-    }
-};
+            if (btn) btn.disabled = true;
+            if (statusText) statusText.textContent = 'Connexion casque (WebRTC)...';
 
-window.initColdCall = initColdCall;
-console.log('hacker_voice_im_in: Cold Call Module Loaded');
+            await getWebRtcDevice();
+
+            const res = await api('/sessions', {
+                method: 'POST',
+                body: JSON.stringify({
+                    mode: 'webrtc',
+                    parallelLines: lines,
+                    leadIds: eligibleLeadIds
+                })
+            });
+
+            activeSessionId = res.sessionId;
+            if (btn) {
+                btn.disabled = false;
+                btn.className = 'btn btn-danger btn-sm';
+            }
+            if (btnText) btnText.textContent = 'Arrêter la Session';
+            if (btnIcon) btnIcon.textContent = 'stop';
+            if (statusText) statusText.textContent = `En cours (${lines} lignes simultanées)`;
+
+            sessionUnsub = onSnapshot(doc(db, 'cc_sessions', activeSessionId), (snap) => {
+                if (!snap.exists()) return;
+                const data = snap.data();
+                if (data.status === 'ended') {
+                    activeSessionId = null;
+                    if (btn) btn.className = 'btn btn-primary btn-sm';
+                    if (btnText) btnText.textContent = 'Démarrer Session Multi-Lignes';
+                    if (btnIcon) btnIcon.textContent = 'play_arrow';
+                    if (statusText) statusText.textContent = 'Session terminée';
+                    if (sessionUnsub) { sessionUnsub(); sessionUnsub = null; }
+                    return;
+                }
+
+                if (data.activeLeadId && data.activeLeadId !== currentLeadId) {
+                    window.selectColdCallLead(data.activeLeadId);
+                    if (statusText) statusText.textContent = `En ligne avec : ${data.activeBusiness || 'Prospect'}`;
+                } else if (data.status === 'dialing-batch') {
+                    if (statusText) statusText.textContent = `Appel de ${data.currentBatch?.length || lines} lignes en simultané...`;
+                }
+            });
+        } catch (e) {
+            console.error('Erreur démarrage session:', e);
+            erpAlert('Impossible de démarrer la session: ' + e.message);
+            if (btn) btn.disabled = false;
+            if (statusText) statusText.textContent = 'Erreur';
+        }
+    };
+
+    window.initColdCall = initColdCall;
+    console.log('hacker_voice_im_in: Cold Call Module Loaded');

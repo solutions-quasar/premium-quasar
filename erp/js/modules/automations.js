@@ -1,7 +1,8 @@
-import { db } from '../firebase-config.js';
+import { db, auth } from '../firebase-config.js';
 import { collection, query, getDocs, orderBy, onSnapshot, where, doc, getDoc, updateDoc, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { openSequencesConfigModal } from './sequences.js';
+import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 export async function initAutomations() {
     console.log('Initializing Automations Module...');
@@ -863,7 +864,7 @@ window.saveWorkflow = async () => {
     const orphans = designerNodes.filter(n => n.type !== 'goal' && !designerEdges.some(e => e.source === n.id));
     if (orphans.length > 0) {
         const list = orphans.map(n => n.type.toUpperCase()).join(', ');
-        if (!confirm(`UNCONNECTED NODES FOUND: ${list}\n\nThese steps will not execute unless connected to a next node. Save anyway?`)) return;
+        if (!(await window.erpConfirm(`UNCONNECTED NODES FOUND: ${list}\n\nThese steps will not execute unless connected to a next node. Save anyway?`))) return;
     }
 
     try {
@@ -1621,7 +1622,7 @@ async function runSearchIntelligence(query, instanceId = null) {
         if (instanceId) logActivity(instanceId, `Initiating Neural Search for: ${query}...`);
 
         const backendUrl = "http://localhost:5000"; // Assuming local backend
-        const resp = await fetch(`${backendUrl}/api/neural/search?q=${encodeURIComponent(query)}`);
+        const resp = await fetch(`${backendUrl}/api/neural/search?q=${encodeURIComponent(query)}`, { headers: { 'Authorization': `Bearer ${await auth.currentUser?.getIdToken() || localStorage.getItem('authToken')}` } });
         const searchData = await resp.json();
 
         if (!searchData.success || !searchData.results?.length) {

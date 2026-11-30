@@ -8,10 +8,14 @@ const isEn = () => { if (window.MP_LANG) return window.MP_LANG !== 'fr'; try { r
 const L = (fr, en) => (isEn() ? en : fr);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD' }).format(Number(n || 0));
+// Name or description in English when the price list has one and the page is in English
+const tx = (x, k) => (isEn() && x?.[k + 'En']) ? x[k + 'En'] : (x?.[k] || '');
 const date = (iso) => iso ? new Date(iso).toLocaleDateString(isEn() ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
 export const STYLES = `
 .bl { display:flex; flex-direction:column; gap:14px; max-width:860px; }
+.bl > #bl-body { display:flex; flex-direction:column; gap:16px; }
+.bl > #bl-body > .bl-status { margin-bottom:0; }
 .bl-card { background:var(--bg-card, #121418); border:1px solid var(--border, #2d3139); border-radius:16px; padding:16px; }
 .bl-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .bl-title { font-weight:700; font-size:1.05rem; }
@@ -39,6 +43,14 @@ export const STYLES = `
 .bl-inv { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--border, #2d3139); font-size:.85rem; flex-wrap:wrap; }
 .bl-inv:first-child { border-top:0; }
 .bl-note { padding:10px 12px; border-radius:10px; font-size:.82rem; }
+.bl-status { display:flex; gap:12px; align-items:flex-start; padding:14px 16px; border-radius:14px; border:1px solid; margin-bottom:14px; }
+.bl-status .material-icons { font-size:1.5rem; }
+.bl-status-t { font-weight:700; font-size:1rem; }
+.bl-status-d { font-size:.85rem; color:var(--text-dim, #94a3b8); margin-top:3px; line-height:1.45; }
+.bl-status.ok { background:#3ecf8e12; border-color:#3ecf8e66; } .bl-status.ok .material-icons { color:#3ecf8e; }
+.bl-status.info { background:rgba(91,141,239,.08); border-color:rgba(91,141,239,.45); } .bl-status.info .material-icons { color:#5b8def; }
+.bl-status.warn { background:#f5a52412; border-color:#f5a52466; } .bl-status.warn .material-icons { color:#f5a524; }
+.bl-status.err { background:#ef444412; border-color:#ef444466; } .bl-status.err .material-icons { color:#ef4444; }
 .bl-note.ok { background:#3ecf8e14; border:1px solid #3ecf8e55; }
 .bl-note.err { background:#ef444414; border:1px solid #ef444455; }
 .bl-note.info { background:rgba(223,165,58,.08); border:1px solid rgba(223,165,58,.3); }
@@ -118,8 +130,36 @@ function totals(offer, chosen) {
     return { monthly, once, included, minutes, pct, discounted: off(monthly), first: off(monthly + once) };
 }
 
-function offerHtml(offer, chosen, { cta, staffExtra = '' } = {}) {
+// ---------- Taxes (rates from the ERP tax rules, see backend billing/taxes.js) ----------
+
+const ratePct = (r) => `${isEn() ? r : String(r).replace('.', ',')} %`;
+/** Tax lines and total for an amount, or null when the tax is unknown here (Stripe Tax) or none applies. */
+function taxBreakdown(tax, amount) {
+    if (!tax || tax.mode !== 'erp' || !tax.taxes?.length) return null;
+    const lines = tax.taxes.map(t => ({ name: t.name, rate: t.rate, amount: Math.round(amount * t.rate) / 100 }));
+    return { lines, total: Math.round((amount + lines.reduce((n, l) => n + l.amount, 0)) * 100) / 100 };
+}
+/** Short text after an amount: "+ TPS + TVQ", "" when no tax applies, "+ taxes" when Stripe decides. */
+function taxSuffix(tax) {
+    if (!tax || tax.mode === 'stripe') return L('+ taxes', '+ taxes');
+    if (tax.mode === 'none' || tax.exempt) return '';
+    return tax.taxes?.length ? `+ ${tax.label}` : L('+ taxes', '+ taxes');
+}
+/** Tax lines + total with taxes, under a "first payment" amount. */
+function taxLinesHtml(tax, amount, { lineClass = 'bl-total', bigClass = 'bl-total' } = {}) {
+    const b = taxBreakdown(tax, amount);
+    if (b) {
+        return b.lines.map(l => `<div class="${lineClass}" style="color:var(--text-dim, #94a3b8);"><span>${esc(l.name)} (${ratePct(l.rate)})</span><span>${money(l.amount)}</span></div>`).join('')
+            + `<div class="${bigClass}" style="font-weight:700;"><span>${L('Total avec taxes', 'Total with taxes')}</span><strong>${money(b.total)}</strong></div>`;
+    }
+    if (tax?.mode === 'erp' && tax.exempt) return `<div class="bl-dim" style="font-size:.78rem; text-align:right;">${L('Aucune taxe canadienne (client hors Canada)', 'No Canadian tax (client outside Canada)')}</div>`;
+    return '';
+}
+
+function offerHtml(offer, chosen, { cta, staffExtra = '', locked = () => false, tax = null } = {}) {
     const t = totals(offer, chosen);
+    const suffix = taxSuffix(tax);
+    const shownTaxes = !!taxBreakdown(tax, t.first);
     const d = offer.discount || {};
     const discountLabel = d.percent ? (d.months ? L(`-${d.percent} % pendant ${d.months} mois`, `-${d.percent}% for ${d.months} months`) : L(`-${d.percent} % en permanence`, `-${d.percent}% ongoing`)) : '';
     const included = offer.options.filter(o => o.mode === 'included');
@@ -129,31 +169,38 @@ function offerHtml(offer, chosen, { cta, staffExtra = '' } = {}) {
     return `
         ${offer.note ? `<div class="bl-note info" style="white-space:pre-wrap;">${esc(offer.note)}</div>` : ''}
         <div class="bl-card">
-            <div class="bl-row" data-tip-host><div class="bl-title" style="flex:1;">${esc(offer.base.name)}</div>${tip(L(`Votre forfait inclut ${t.included} conversations IA par mois. Une conversation IA = un client à qui l'assistant a répondu pendant le mois, quel que soit le nombre de messages. Au-delà, chaque conversation coûte ${money(offer.overageUnitPrice)}.`, `Your plan includes ${t.included} AI conversations per month. One AI conversation = one customer the assistant replied to during the month, whatever the number of messages. Beyond that, each conversation costs ${money(offer.overageUnitPrice)}.`))}</div>
-            ${offer.base.description ? `<div class="bl-dim" style="margin-top:4px;">${esc(offer.base.description)}</div>` : ''}
+            <div class="bl-row" data-tip-host><div class="bl-title" style="flex:1;">${esc(tx(offer.base, 'name'))}</div>${tip(L(`Votre forfait inclut ${t.included} conversations IA par mois. Une conversation IA = un client à qui l'assistant a répondu pendant le mois, quel que soit le nombre de messages. Au-delà, chaque conversation coûte ${money(offer.overageUnitPrice)}.`, `Your plan includes ${t.included} AI conversations per month. One AI conversation = one customer the assistant replied to during the month, whatever the number of messages. Beyond that, each conversation costs ${money(offer.overageUnitPrice)}.`))}</div>
+            ${offer.base.description ? `<div class="bl-dim" style="margin-top:4px;">${esc(tx(offer.base, 'description'))}</div>` : ''}
             <div style="margin-top:10px;"><span class="bl-big">${money(offer.base.monthly)}</span> <span class="bl-dim">/ ${L('mois', 'month')}</span></div>
             <div class="bl-dim">${L(`${offer.base.includedConversations} conversations IA incluses, puis ${money(offer.overageUnitPrice)} par conversation`, `${offer.base.includedConversations} AI conversations included, then ${money(offer.overageUnitPrice)} per conversation`)}</div>
             ${included.length || offer.customItems.length ? `<div style="margin-top:12px;">${[
-                ...included.map(o => `<div class="bl-total"><span>✓ ${esc(o.name)}${minutesLine(o)}</span><strong>${o.monthly ? `+${money(o.monthly)}` : L('Inclus', 'Included')}</strong></div>`),
+                ...included.map(o => `<div class="bl-total"><span>✓ ${esc(tx(o, 'name'))}${minutesLine(o)}</span><strong>${o.monthly ? `+${money(o.monthly)}` : L('Inclus', 'Included')}</strong></div>`),
                 ...offer.customItems.map(i => `<div class="bl-total"><span>✓ ${esc(i.name)}${i.description ? `<br><span class="bl-dim">${esc(i.description)}</span>` : ''}</span><strong style="white-space:nowrap;">${money(i.amount)}${i.type === 'monthly' ? `/${L('mois', 'mo')}` : ` (${L('une fois', 'once')})`}</strong></div>`)
             ].join('')}</div>` : ''}
         </div>
         ${optional.length ? `
         <div class="bl-card">
             <div class="bl-title" style="margin-bottom:6px;">${L('Options', 'Add-ons')}</div>
-            ${optional.map(o => `
+            ${optional.map(o => locked(o) ? `
+                <div class="bl-opt">
+                    <span class="bl-chip off" style="flex-shrink:0;">${L('Sur demande', 'On request')}</span>
+                    <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">${esc(tx(o, 'description'))}</span>${minutesLine(o)}</span>
+                    <strong style="white-space:nowrap;">+${money(o.monthly)}</strong>
+                </div>` : `
                 <label class="bl-opt" style="cursor:pointer;">
                     <span class="bl-switch"><input type="checkbox" data-pick="${esc(o.key)}" ${chosen.has(o.key) ? 'checked' : ''}><span></span></span>
-                    <span style="flex:1; min-width:0;"><strong>${esc(o.name)}</strong><br><span class="bl-dim">${esc(o.description)}</span>${minutesLine(o)}</span>
+                    <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">${esc(tx(o, 'description'))}</span>${minutesLine(o)}</span>
                     <strong style="white-space:nowrap;">+${money(o.monthly)}</strong>
                 </label>`).join('')}
+            ${optional.some(locked) ? `<div class="bl-dim" style="margin-top:8px;">${L('Ces options sont mises en place par l\'équipe Quasar. Demandez-les avec le bouton « Demander un changement ».', 'These add-ons are set up by the Quasar team. Ask for them with the "Request a change" button.')}</div>` : ''}
         </div>` : ''}
         <div class="bl-card">
             ${staffExtra}
             <div class="bl-total"><span>${L('Abonnement mensuel', 'Monthly subscription')}</span><strong>${money(t.monthly)}</strong></div>
             ${t.pct ? `<div class="bl-total" style="color:#3ecf8e;"><span>${L('Remise', 'Discount')} (${discountLabel})</span><strong>${money(t.discounted)}</strong></div>` : ''}
             ${t.once ? `<div class="bl-total"><span>${L('Frais uniques (installation…)', 'One-time fees (setup…)')}</span><strong>${money(t.once)}</strong></div>` : ''}
-            <div class="bl-total" style="border-top:1px solid var(--border, #2d3139); margin-top:6px; padding-top:10px;"><span>${L('Premier paiement', 'First payment')}${t.pct && t.once ? ` <span class="bl-dim">(${L('remise incluse', 'discount included')})</span>` : ''}</span><strong>${money(t.first)} <span class="bl-dim">+ ${L('taxes', 'taxes')}</span></strong></div>
+            <div class="bl-total" style="border-top:1px solid var(--border, #2d3139); margin-top:6px; padding-top:10px;"><span>${L('Premier paiement', 'First payment')}${t.pct && t.once ? ` <span class="bl-dim">(${L('remise incluse', 'discount included')})</span>` : ''}</span><strong>${money(t.first)}${suffix && !shownTaxes ? ` <span class="bl-dim">${esc(suffix)}</span>` : ''}</strong></div>
+            ${taxLinesHtml(tax, t.first)}
             <div class="bl-dim" style="margin:6px 0 12px;">${L('Paiement sécurisé par Stripe. Résiliable en tout temps, sans frais.', 'Secure payment by Stripe. Cancel anytime, no fees.')}</div>
             <div class="bl-row">${cta}</div>
         </div>`;
@@ -197,8 +244,22 @@ export function renderProjectBilling(container, opts) {
         if (!d.stripe) { body.innerHTML = `<div class="bl-note info">${L('La facturation n\'est pas encore activée.', 'Billing is not set up yet.')}</div>`; return; }
         const subscribed = d.subscription && d.subscription.status !== 'canceled';
         if (opts.isStaff && state.editing) { renderOfferEditor(body, d); return; }
-        body.innerHTML = (opts.isStaff ? staffBar(d, subscribed) : '') + (subscribed ? subscribedView(d) : notSubscribedView(d));
+        body.innerHTML = (opts.isStaff ? staffBar(d, subscribed) : '') + statusBanner(d, subscribed) + (subscribed ? subscribedView(d) : notSubscribedView(d));
         bind(d);
+    }
+
+    // First thing on the screen: is there a subscription, and what happens next
+    function statusBanner(d, subscribed) {
+        const s = d.subscription;
+        const box = (cls, icon, title, text) => `<div class="bl-status ${cls}"><span class="material-icons">${icon}</span><div><div class="bl-status-t">${title}</div>${text ? `<div class="bl-status-d">${text}</div>` : ''}</div></div>`;
+        if (subscribed) {
+            if (s.status === 'past_due' || s.status === 'unpaid') return box('err', 'credit_card_off', L('Abonnement actif · paiement en retard', 'Subscription active · payment overdue'), L('Le dernier paiement a échoué. Mettez à jour votre carte ci-dessous pour éviter une interruption.', 'The last payment failed. Update your card below to avoid an interruption.'));
+            if (s.cancelAtPeriodEnd) return box('warn', 'event_busy', L(`Abonnement actif jusqu'au ${date(s.periodEnd)}`, `Subscription active until ${date(s.periodEnd)}`), L('Il ne sera pas renouvelé. Vous pouvez le réactiver depuis « Paiement, factures et résiliation ».', 'It will not renew. You can reactivate it from "Payment, invoices and cancellation".'));
+            if (s.status === 'trialing') return box('ok', 'hourglass_top', L('Période d\'essai en cours', 'Trial in progress'), s.periodEnd ? L(`Premier paiement le ${date(s.periodEnd)}.`, `First payment on ${date(s.periodEnd)}.`) : '');
+            return box('ok', 'check_circle', L('Abonnement actif', 'Subscription active'), d.upcoming ? L(`Prochain paiement : ${money(d.upcoming.total)} le ${date(d.upcoming.date)}.`, `Next payment: ${money(d.upcoming.total)} on ${date(d.upcoming.date)}.`) : (s.periodEnd ? L(`Renouvellement le ${date(s.periodEnd)}.`, `Renews on ${date(s.periodEnd)}.`) : ''));
+        }
+        if (s && s.status === 'canceled') return box('warn', 'pause_circle', L('Abonnement terminé', 'Subscription ended'), L('Votre assistant est en pause. Choisissez vos options ci-dessous pour vous réabonner.', 'Your assistant is paused. Pick your options below to subscribe again.'));
+        return box('info', 'info', L('Aucun abonnement actif pour l\'instant', 'No active subscription yet'), L('Voici votre offre. Choisissez vos options, puis cliquez sur « S\'abonner ». Rien n\'est prélevé avant votre confirmation sur la page de paiement sécurisée de Stripe.', 'Here is your offer. Pick your options, then click "Subscribe". Nothing is charged until you confirm on Stripe\'s secure payment page.'));
     }
 
     function staffBar(d, subscribed) {
@@ -209,11 +270,33 @@ export function renderProjectBilling(container, opts) {
                         <div class="bl-dim">${d.offer.isDefault ? L('Basée sur la grille publique. Personnalisez-la pour ce client.', 'Based on the public price list. Customise it for this client.') : L(`Personnalisée${d.offer.updatedAt ? ` le ${date(d.offer.updatedAt)}` : ''}.`, `Customised${d.offer.updatedAt ? ` on ${date(d.offer.updatedAt)}` : ''}.`)}${subscribed ? ` ${L('Les changements s\'appliquent aux nouveaux paiements, pas à l\'abonnement en cours.', 'Changes apply to new checkouts, not to the current subscription.')}` : ''}</div></div>
                     ${tip(L('1. Personnalisez l\'offre (prix, quota, options incluses, lignes sur mesure, remise). 2. Copiez le lien de proposition et envoyez-le au client : il voit son offre et paie en ligne. Il la voit aussi dans son portail, onglet Subscription.', '1. Customise the offer (prices, quota, included add-ons, custom lines, discount). 2. Copy the proposal link and send it to the client: they see their offer and pay online. They also see it in their portal, Subscription tab.'))}
                 </div>
+                ${taxRow(d)}
                 <div class="bl-row" style="margin-top:12px;">
                     <button class="bl-btn" id="bl-edit"><span class="material-icons">tune</span> ${L('Personnaliser l\'offre', 'Customise the offer')}</button>
                     ${!subscribed ? `<button class="bl-btn ghost" id="bl-link"><span class="material-icons">link</span> ${L('Copier le lien de proposition', 'Copy the proposal link')}</button>` : ''}
                 </div>
             </div>`;
+    }
+
+    // Staff: which taxes this client pays (ERP tax rules), and the province choice
+    function taxRow(d) {
+        const t = d.tax || {};
+        if (t.mode !== 'erp') {
+            return `<div class="bl-dim" style="margin-top:10px;"><span class="material-icons" style="font-size:1rem; vertical-align:text-bottom;">receipt_long</span> ${t.mode === 'stripe' ? L('Taxes calculées par Stripe Tax (grille de prix).', 'Taxes computed by Stripe Tax (price list).') : L('Taxes désactivées dans la grille de prix.', 'Taxes turned off in the price list.')}</div>`;
+        }
+        const source = { project: L('choisie pour ce projet', 'set for this project'), client: L('du client CRM', 'from the CRM client'), default: L('règle par défaut', 'default rule') }[t.source] || '';
+        const now = t.exempt ? L('Exempté : aucune taxe', 'Exempt: no tax') : t.province ? `${esc(t.province)} · ${esc(t.label)} (${ratePct(t.percent)})` : '';
+        return `
+            <div class="bl-row" style="margin-top:12px; gap:8px;">
+                <span class="material-icons" style="font-size:1.1rem; color:var(--gold, #dfa53a);">receipt_long</span>
+                <span style="flex:1; min-width:180px; font-size:.85rem;"><strong>${L('Taxes', 'Taxes')}</strong> : ${now || `<span style="color:#ef4444;">${L('aucune province', 'no province')}</span>`}${now && source ? ` <span class="bl-dim">(${source})</span>` : ''}</span>
+                <select class="bl-input" id="bl-tax" style="max-width:280px;">
+                    <option value="" ${!t.override ? 'selected' : ''}>${L('Suivre le client CRM', 'Follow the CRM client')}</option>
+                    ${(t.provinces || []).map(p => `<option value="${esc(p)}" ${t.override === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                    <option value="EXEMPT" ${t.override === 'EXEMPT' ? 'selected' : ''}>${L('Exempté : hors Canada (ex. États-Unis)', 'Exempt: outside Canada (e.g. USA)')}</option>
+                </select>
+            </div>
+            ${!t.province ? `<div class="bl-note err" style="margin-top:8px;">${L('Aucune province de taxe pour ce client : il paierait sans taxes. Choisissez sa province ici, ou dans sa fiche CRM (« Default Tax Province »). Les taux se règlent dans Ventes › Paramètres › Règles de taxes.', 'No tax province for this client: they would pay without taxes. Pick their province here, or in their CRM record ("Default Tax Province"). Rates are set in Sales › Settings › Tax rules.')}</div>` : ''}`;
     }
 
     function notSubscribedView(d) {
@@ -222,7 +305,61 @@ export function renderProjectBilling(container, opts) {
         const offer = state.withSetup ? d.offer : { ...d.offer, setupFee: 0, customItems: d.offer.customItems.filter(i => i.type === 'monthly') };
         return offerHtml(offer, state.picked, {
             staffExtra,
+            locked: (o) => !opts.isStaff && !o.selfService,
+            tax: d.tax,
             cta: `<button class="bl-btn" id="bl-subscribe"><span class="material-icons">lock</span> ${opts.isStaff ? L('Ouvrir le paiement', 'Open checkout') : L('S\'abonner', 'Subscribe')}</button>`
+        }) + requestCard(d);
+    }
+
+    // Premium service: the client asks, the Quasar team does it
+    function requestCard(d) {
+        if (opts.isStaff) return '';
+        return `<div class="bl-card"><div class="bl-row" style="gap:12px;">
+            <span class="material-icons" style="color:var(--gold, #dfa53a); font-size:1.6rem;">support_agent</span>
+            <div style="flex:1; min-width:200px;"><div class="bl-title" style="font-size:1rem;">${L('Un changement à votre forfait ?', 'A change to your plan?')}</div>
+                <div class="bl-dim">${L('Ajouter ou retirer une option, plus de conversations, une question : l\'équipe Quasar s\'occupe de tout pour vous.', 'Add or remove an add-on, more conversations, a question: the Quasar team takes care of everything for you.')}</div></div>
+            <button class="bl-btn ghost" id="bl-request"><span class="material-icons">edit_note</span> ${L('Demander un changement', 'Request a change')}</button>
+        </div></div>`;
+    }
+
+    function openRequest(d) {
+        const s = d.subscription;
+        const optional = d.offer.options.filter(o => o.mode === 'optional');
+        const active = new Set((s && s.status !== 'canceled') ? (s.options || []) : [...state.picked]);
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed; inset:0; z-index:10000; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; padding:16px;';
+        ov.innerHTML = `<div class="bl-card" style="width:min(520px,100%); max-height:90vh; overflow-y:auto; margin:0;">
+            <div class="bl-title">${L('Demander un changement', 'Request a change')}</div>
+            <div class="bl-dim" style="margin:4px 0 12px;">${L('Cochez les options souhaitées. L\'équipe Quasar fait la mise en place et ajuste votre abonnement : rien n\'est facturé avant que ce soit prêt.', 'Check the add-ons you want. The Quasar team sets them up and adjusts your subscription: nothing is billed before it is ready.')}</div>
+            ${optional.map(o => `<label class="bl-opt" style="cursor:pointer;"><span class="bl-switch"><input type="checkbox" data-want="${esc(o.key)}" ${active.has(o.key) ? 'checked' : ''}><span></span></span>
+                <span style="flex:1; min-width:0;"><strong>${esc(tx(o, 'name'))}</strong><br><span class="bl-dim">+${money(o.monthly)}/${L('mois', 'mo')}</span></span></label>`).join('')}
+            <textarea id="bl-req-msg" rows="3" placeholder="${L('Précisions (facultatif)', 'Details (optional)')}" style="width:100%; box-sizing:border-box; margin-top:12px; background:var(--bg-dark, #0d0f12); color:inherit; border:1px solid var(--border, #2d3139); border-radius:8px; padding:10px; font:inherit;"></textarea>
+            <div id="bl-req-err"></div>
+            <div class="bl-row" style="justify-content:flex-end; margin-top:12px;">
+                <button class="bl-btn ghost" data-x>${L('Annuler', 'Cancel')}</button>
+                <button class="bl-btn" id="bl-req-send"><span class="material-icons">send</span> ${L('Envoyer la demande', 'Send the request')}</button>
+            </div></div>`;
+        document.body.appendChild(ov);
+        const close = () => ov.remove();
+        ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+        ov.querySelector('[data-x]').addEventListener('click', close);
+        ov.querySelector('#bl-req-send').addEventListener('click', async (e) => {
+            const btn = e.currentTarget;
+            const want = new Set([...ov.querySelectorAll('[data-want]:checked')].map(i => i.dataset.want));
+            const add = optional.map(o => o.key).filter(k => want.has(k) && !active.has(k));
+            const remove = optional.map(o => o.key).filter(k => !want.has(k) && active.has(k));
+            const message = ov.querySelector('#bl-req-msg').value.trim();
+            if (!add.length && !remove.length && !message) { ov.querySelector('#bl-req-err').innerHTML = `<div class="bl-note err" style="margin-top:10px;">${L('Cochez ou décochez une option, ou écrivez un message.', 'Check or uncheck an add-on, or write a message.')}</div>`; return; }
+            btn.disabled = true;
+            try {
+                await call(`/projects/${opts.projectId}/change-request`, { method: 'POST', body: { add, remove, message } });
+                close();
+                notice('ok', L('Demande envoyée. L\'équipe Quasar s\'en occupe et vous prévient dès que c\'est fait.', 'Request sent. The Quasar team is on it and will tell you as soon as it is done.'));
+                container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (err) {
+                btn.disabled = false;
+                ov.querySelector('#bl-req-err').innerHTML = `<div class="bl-note err" style="margin-top:10px;">${esc(err.message)}</div>`;
+            }
         });
     }
 
@@ -235,9 +372,9 @@ export function renderProjectBilling(container, opts) {
         const included = o.options.filter(x => x.mode === 'included');
         return `
             <div class="bl-card">
-                <div class="bl-row"><div class="bl-title" style="flex:1;">${esc(o.base.name)}</div><span class="bl-chip ${cls}">${label}</span></div>
-                <div style="margin-top:8px;"><span class="bl-big">${money(s.monthly)}</span> <span class="bl-dim">/ ${L('mois', 'month')} + ${L('taxes', 'taxes')}</span></div>
-                ${included.length ? `<div class="bl-dim" style="margin-top:6px;">${L('Inclus', 'Included')} : ${included.map(x => esc(x.name)).join(', ')}</div>` : ''}
+                <div class="bl-row"><div class="bl-title" style="flex:1;">${esc(tx(o.base, 'name'))}</div><span class="bl-chip ${cls}">${label}</span></div>
+                <div style="margin-top:8px;"><span class="bl-big">${money(s.monthly)}</span> <span class="bl-dim">/ ${L('mois', 'month')}${taxSuffix(d.tax) ? ` ${esc(taxSuffix(d.tax))}` : ''}</span></div>
+                ${included.length ? `<div class="bl-dim" style="margin-top:6px;">${L('Inclus', 'Included')} : ${included.map(x => esc(tx(x, 'name'))).join(', ')}</div>` : ''}
                 ${s.cancelAtPeriodEnd ? `<div class="bl-note info" style="margin-top:10px;">${L(`L'abonnement se termine le ${date(s.periodEnd)}.`, `The subscription ends on ${date(s.periodEnd)}.`)}</div>` : ''}
                 ${s.status === 'past_due' || s.status === 'unpaid' ? `<div class="bl-note err" style="margin-top:10px;">${L('Le dernier paiement a échoué. Mettez à jour votre carte pour éviter une interruption du service.', 'The last payment failed. Update your card to avoid a service interruption.')}</div>` : ''}
                 ${d.upcoming ? `<div class="bl-dim" style="margin-top:8px;">${L('Prochaine facture', 'Next invoice')} : <strong style="color:var(--text-main,#fff);">${money(d.upcoming.total)}</strong> ${L('le', 'on')} ${date(d.upcoming.date)}</div>` : ''}
@@ -261,13 +398,16 @@ export function renderProjectBilling(container, opts) {
             </div>
             ${optional.length ? `
             <div class="bl-card">
-                <div class="bl-row" data-tip-host style="margin-bottom:6px;"><div class="bl-title" style="flex:1;">${L('Options', 'Add-ons')}</div>${tip(L('Ajoutez ou retirez une option à tout moment. Le montant est ajusté au prorata sur votre prochaine facture.', 'Add or remove an add-on at any time. The amount is prorated on your next invoice.'))}</div>
+                <div class="bl-row" data-tip-host style="margin-bottom:6px;"><div class="bl-title" style="flex:1;">${L('Options', 'Add-ons')}</div>${tip(opts.isStaff ? L('Ajoutez ou retirez une option pour ce client. Le montant est ajusté au prorata sur sa prochaine facture.', 'Add or remove an add-on for this client. The amount is prorated on their next invoice.') : L('Pour ajouter ou retirer une option, utilisez « Demander un changement » : l\'équipe Quasar s\'occupe de la mise en place et de votre abonnement.', 'To add or remove an add-on, use "Request a change": the Quasar team handles the setup and your subscription.'))}</div>
                 ${optional.map(x => `
                     <div class="bl-opt">
-                        <span style="flex:1; min-width:0;"><strong>${esc(x.name)}</strong><br><span class="bl-dim">${esc(x.description)} · ${money(x.monthly)}/${L('mois', 'mo')}${x.includedMinutes ? ` · ${L(`${x.includedMinutes} min incluses`, `${x.includedMinutes} min included`)}` : ''}</span></span>
-                        <label class="bl-switch"><input type="checkbox" data-opt="${esc(x.key)}" ${s.options.includes(x.key) ? 'checked' : ''}><span></span></label>
+                        <span style="flex:1; min-width:0;"><strong>${esc(tx(x, 'name'))}</strong><br><span class="bl-dim">${esc(tx(x, 'description'))} · ${money(x.monthly)}/${L('mois', 'mo')}${x.includedMinutes ? ` · ${L(`${x.includedMinutes} min incluses`, `${x.includedMinutes} min included`)}` : ''}</span></span>
+                        ${opts.isStaff || x.selfService
+                            ? `<label class="bl-switch"><input type="checkbox" data-opt="${esc(x.key)}" ${s.options.includes(x.key) ? 'checked' : ''}><span></span></label>`
+                            : `<span class="bl-chip ${s.options.includes(x.key) ? 'ok' : 'off'}">${s.options.includes(x.key) ? L('Actif', 'Active') : L('Sur demande', 'On request')}</span>`}
                     </div>`).join('')}
             </div>` : ''}
+            ${requestCard(d)}
             <div class="bl-card">
                 <div class="bl-title" style="margin-bottom:6px;">${L('Factures', 'Invoices')}</div>
                 ${d.invoices.length ? d.invoices.map(i => `
@@ -281,12 +421,24 @@ export function renderProjectBilling(container, opts) {
     }
 
     function bind(d) {
+        container.querySelector('#bl-request')?.addEventListener('click', () => openRequest(d));
         container.querySelectorAll('[data-pick]').forEach(i => i.addEventListener('change', () => {
             i.checked ? state.picked.add(i.dataset.pick) : state.picked.delete(i.dataset.pick);
             render();
         }));
         container.querySelector('#bl-setup')?.addEventListener('change', (e) => { state.withSetup = e.target.checked; render(); });
         container.querySelector('#bl-edit')?.addEventListener('click', () => { state.editing = true; render(); });
+        container.querySelector('#bl-tax')?.addEventListener('change', async (e) => {
+            const sel = e.currentTarget;
+            sel.disabled = true;
+            try {
+                const r = await call(`/projects/${opts.projectId}/tax`, { method: 'PUT', body: { province: sel.value } });
+                notice('ok', r.subscription?.applied
+                    ? L('Taxes mises à jour. L\'abonnement en cours les applique dès la prochaine facture.', 'Taxes updated. The current subscription applies them from the next invoice.')
+                    : L('Taxes mises à jour pour les prochains paiements.', 'Taxes updated for the next payments.'));
+                await load();
+            } catch (err) { notice('err', esc(err.message)); sel.disabled = false; }
+        });
         container.querySelector('#bl-link')?.addEventListener('click', async (e) => {
             const btn = e.currentTarget;
             btn.disabled = true;
@@ -326,8 +478,8 @@ export function renderProjectBilling(container, opts) {
             try {
                 await call(`/projects/${opts.projectId}/options`, { method: 'POST', body: { key: o.key, enabled: input.checked } });
                 notice('ok', input.checked
-                    ? L(`Option « ${esc(o.name)} » ajoutée. Le montant est ajusté au prorata sur la prochaine facture.`, `Add-on "${esc(o.name)}" added. The amount is prorated on the next invoice.`)
-                    : L(`Option « ${esc(o.name)} » retirée.`, `Add-on "${esc(o.name)}" removed.`));
+                    ? L(`Option « ${esc(tx(o, 'name'))} » ajoutée. Le montant est ajusté au prorata sur la prochaine facture.`, `Add-on "${esc(tx(o, 'name'))}" added. The amount is prorated on the next invoice.`)
+                    : L(`Option « ${esc(tx(o, 'name'))} » retirée.`, `Add-on "${esc(tx(o, 'name'))}" removed.`));
                 await load();
             } catch (e) { input.checked = !input.checked; input.disabled = false; notice('err', esc(e.message)); }
         }));
@@ -450,7 +602,7 @@ export function renderProjectBilling(container, opts) {
             body.querySelector('#bo-sum').innerHTML = `
                 <div><div class="k">${L('Par mois', 'Per month')}</div><div class="v">${money(monthly)}</div>${offered ? `<div class="k" style="margin:4px 0 0;">${L(`+ jusqu'à ${money(offered)} d'options`, `+ up to ${money(offered)} in add-ons`)}</div>` : ''}</div>
                 <div><div class="k">${L('Une fois', 'One time')}</div><div class="v">${money(once)}</div></div>
-                <div><div class="k">${L('Premier paiement', 'First payment')}</div><div class="v">${money(first)} <small>+ ${L('taxes', 'taxes')}</small></div>${pct ? `<div class="k" style="margin:4px 0 0; color:#3ecf8e;">${L(`remise de ${pct} % incluse`, `${pct}% discount included`)}</div>` : ''}</div>`;
+                <div><div class="k">${L('Premier paiement', 'First payment')}</div><div class="v">${money(first)}${taxSuffix(d.tax) ? ` <small>${esc(taxSuffix(d.tax))}</small>` : ''}</div>${pct ? `<div class="k" style="margin:4px 0 0; color:#3ecf8e;">${L(`remise de ${pct} % incluse`, `${pct}% discount included`)}</div>` : ''}</div>`;
         };
         let dirty = false;
         const changed = () => { if (!dirty) { dirty = true; const m = body.querySelector('#bo-msg'); m.textContent = L('Modifications non enregistrées', 'Unsaved changes'); m.classList.add('dirty'); } summary(); };
@@ -609,7 +761,9 @@ export function renderProposal(container, { apiBase, proposalId }) {
                 ${t.once ? `<div class="pp-sep"></div><div class="pp-dim" style="margin-bottom:6px;">${L('Une seule fois', 'One time')}</div>${o.setupFee ? line(L('Installation', 'Setup'), o.setupFee) : ''}${t.onceItems.map(i => line(esc(i.name), i.amount)).join('')}` : ''}
                 <div class="pp-sep"></div>
                 <div class="pp-big"><span style="font-weight:700;">${L('Aujourd\'hui', 'Today')}</span><span class="v">${money(t.today)}</span></div>
-                <div class="pp-dim" style="font-size:.75rem; text-align:right;">${L('+ taxes applicables', '+ applicable taxes')}${t.pct && t.once ? ` · ${L('remise incluse', 'discount included')}` : ''}</div>
+                ${taxBreakdown(d.tax, t.today)
+                    ? `${taxLinesHtml(d.tax, t.today, { lineClass: 'pp-line', bigClass: 'pp-big' })}${t.pct && t.once ? `<div class="pp-dim" style="font-size:.75rem; text-align:right;">${L('remise incluse', 'discount included')}</div>` : ''}`
+                    : `<div class="pp-dim" style="font-size:.75rem; text-align:right;">${d.tax?.mode === 'none' || d.tax?.exempt ? L('Aucune taxe', 'No tax') : L('+ taxes applicables', '+ applicable taxes')}${t.pct && t.once ? ` · ${L('remise incluse', 'discount included')}` : ''}</div>`}
                 ${d.expired ? `<div class="bl-note err" style="margin-top:14px;">${L('Cette proposition a expiré. Écrivez-nous pour la renouveler.', 'This proposal has expired. Write to us to renew it.')}</div>` : `
                 <label class="pp-terms"><input type="checkbox" id="pp-terms" ${state.terms ? 'checked' : ''}><span>${L('J\'accepte les <a href="/terms.html" target="_blank" rel="noopener">conditions d\'utilisation</a> et la <a href="/privacy.html" target="_blank" rel="noopener">politique de confidentialité</a>. Abonnement mensuel, résiliable en tout temps.', 'I accept the <a href="/terms.html" target="_blank" rel="noopener">terms of service</a> and the <a href="/privacy.html" target="_blank" rel="noopener">privacy policy</a>. Monthly subscription, cancel anytime.')}</span></label>
                 ${state.error ? `<div class="bl-note err" style="margin-bottom:10px;">${esc(state.error)}</div>` : ''}
@@ -912,7 +1066,14 @@ export function renderCatalogEditor(container, opts) {
                         ${field(L('Prix par conversation au-delà du quota ($)', 'Price per conversation over quota ($)'), 'overage.unitPrice', cat.overage.unitPrice, 'number', '0.01')}
                         ${field(L('Prix par minute d\'appel au-delà des minutes incluses ($)', 'Price per call minute over the included minutes ($)'), 'minuteOverage.unitPrice', cat.minuteOverage?.unitPrice ?? 0.4, 'number', '0.01')}
                     </div>
-                    <label class="bl-row" style="margin-top:12px; cursor:pointer;"><span class="bl-switch"><input type="checkbox" name="automaticTax" ${cat.automaticTax ? 'checked' : ''}><span></span></span><span class="bl-dim">${L('Taxes automatiques Stripe Tax (à activer d\'abord dans Stripe)', 'Automatic taxes with Stripe Tax (turn it on in Stripe first)')}</span></label>
+                    <label class="bl-field" style="margin-top:12px; max-width:520px;">${L('Taxes', 'Taxes')}
+                        <select class="bl-input" name="taxMode">
+                            <option value="erp" ${(cat.taxMode || 'erp') === 'erp' ? 'selected' : ''}>${L('Règles de taxes de l\'ERP (recommandé)', 'ERP tax rules (recommended)')}</option>
+                            <option value="stripe" ${cat.taxMode === 'stripe' ? 'selected' : ''}>${L('Stripe Tax (calcul automatique par Stripe, frais en plus)', 'Stripe Tax (computed by Stripe, extra fees)')}</option>
+                            <option value="none" ${cat.taxMode === 'none' ? 'selected' : ''}>${L('Aucune taxe', 'No tax')}</option>
+                        </select>
+                        <span class="bl-dim" style="font-weight:400;">${L('ERP : les taux viennent de Ventes › Paramètres › Règles de taxes, selon la province du client (fiche CRM ou choix dans l\'onglet Forfait du projet). Un client hors Canada se met en « Exempté ».', 'ERP: rates come from Sales › Settings › Tax rules, by the client\'s province (CRM record or the project\'s Plan tab). A client outside Canada is set to "Exempt".')}</span>
+                    </label>
                 </div>
                 <div class="bl-card">
                     <div class="bl-title" style="margin-bottom:4px;">${L('Page de proposition : textes par défaut', 'Proposal page: default texts')}</div>
@@ -946,7 +1107,7 @@ export function renderCatalogEditor(container, opts) {
             const publish = e.submitter?.dataset.publish === '1';
             const v = (n) => form.querySelector(`[name="${n}"]`).value;
             const payload = {
-                automaticTax: form.querySelector('[name=automaticTax]').checked,
+                taxMode: form.querySelector('[name=taxMode]').value,
                 base: { name: v('base.name'), description: v('base.description'), nameEn: v('base.nameEn'), descriptionEn: v('base.descriptionEn'), monthly: v('base.monthly'), includedConversations: v('base.includedConversations') },
                 setupFee: { name: v('setupFee.name'), amount: v('setupFee.amount') },
                 overage: { unitPrice: v('overage.unitPrice') },
@@ -955,7 +1116,8 @@ export function renderCatalogEditor(container, opts) {
                 options: [...form.querySelectorAll('[data-option]')].map(r => ({
                     key: r.querySelector('[name=key]').value, name: r.querySelector('[name=name]').value, description: r.querySelector('[name=description]').value,
                     nameEn: r.querySelector('[name=nameEn]').value, descriptionEn: r.querySelector('[name=descriptionEn]').value,
-                    monthly: r.querySelector('[name=monthly]').value, extraConversations: r.querySelector('[name=extra]').value, includedMinutes: r.querySelector('[name=minutes]').value
+                    monthly: r.querySelector('[name=monthly]').value, extraConversations: r.querySelector('[name=extra]').value, includedMinutes: r.querySelector('[name=minutes]').value,
+                    selfService: r.querySelector('[name=selfService]').checked
                 }))
             };
             const btns = form.querySelectorAll('button[type=submit]');
@@ -984,6 +1146,8 @@ export function renderCatalogEditor(container, opts) {
                     <label class="bl-field" style="grid-column:1/-1;">${L('Description', 'Description')}<input class="bl-input" name="description" value="${esc(o.description)}"></label>
                     <label class="bl-field">${L('Nom en anglais', 'English name')}<input class="bl-input" name="nameEn" value="${esc(o.nameEn || '')}"></label>
                     <label class="bl-field" style="grid-column:span 2;">${L('Description en anglais', 'English description')}<input class="bl-input" name="descriptionEn" value="${esc(o.descriptionEn || '')}"></label>
+                    <label class="bl-row" style="grid-column:1/-1; cursor:pointer; gap:10px;"><span class="bl-switch"><input type="checkbox" name="selfService" ${o.selfService ? 'checked' : ''}><span></span></span>
+                        <span><strong>${L('Libre-service', 'Self-service')}</strong> <span class="bl-dim">${L('· le client peut l\'ajouter ou la retirer lui-même dans son portail. Désactivé : il envoie une demande à l\'équipe.', '· the client can add or remove it alone in their portal. Off: they send a request to the team.')}</span></span></label>
                 </div>
                 <button type="button" class="bl-btn ghost" data-remove style="min-height:40px;" title="${L('Retirer', 'Remove')}"><span class="material-icons">delete_outline</span></button>
             </div>`;

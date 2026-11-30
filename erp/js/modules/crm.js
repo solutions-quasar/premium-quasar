@@ -9,7 +9,27 @@ export async function initCRM() {
     if (!container) return;
 
     container.innerHTML = `
-        <div class="view-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
+        <style>
+            /* Phones: less margin, compact header, one clean line per client (name, then company · email) */
+            @media (max-width:600px){
+                #view-crm{margin:-14px -14px 0;width:calc(100% + 28px)}
+                #view-crm .crm-head{gap:10px;margin-bottom:12px!important;align-items:flex-start!important}
+                #view-crm .crm-head .text-h{font-size:1.2rem!important;gap:8px!important}
+                #view-crm .crm-head .text-h .material-icons{font-size:1.4rem!important}
+                #view-crm .crm-head .text-sm{font-size:.78rem}
+                #view-crm .crm-head .btn{padding:0 12px;height:40px;font-size:.8rem;white-space:nowrap}
+                #view-crm .form-group{margin-bottom:12px!important}
+                #client-list{gap:8px!important}
+                #client-list .client-item{padding:12px!important;gap:10px;border-radius:12px}
+                #client-list .ci-l{gap:10px!important;min-width:0;flex:1}
+                #client-list .ci-l .avatar{width:36px!important;height:36px!important;flex-shrink:0}
+                #client-list .ci-t{min-width:0}
+                #client-list .ci-t>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+                #client-list .ci-r{flex-direction:column;align-items:flex-end!important;gap:5px!important;flex-shrink:0}
+                #client-list .ci-r .badge{padding:2px 8px!important;font-size:10px!important}
+            }
+        </style>
+        <div class="view-header crm-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 2rem;">
             <div>
                 <div class="text-h text-gold" style="font-size: 1.5rem; display:flex; align-items:center; gap:10px;">
                     <span class="material-icons" style="font-size: 1.8rem;">groups</span> 
@@ -121,16 +141,16 @@ async function loadClients() {
             card.onmouseout = () => { card.style.transform = 'translateX(0)'; card.style.background = 'var(--bg-card)'; };
 
             card.innerHTML = `
-                <div style="display:flex; align-items:center; gap: 15px;">
+                <div class="ci-l" style="display:flex; align-items:center; gap: 15px;">
                     <div class="avatar" style="width:42px; height:42px; border-radius:50%; background:rgba(223, 165, 58, 0.1); color:var(--gold); display:flex; align-items:center; justify-content:center; font-weight:bold; border: 1px solid rgba(223, 165, 58, 0.2);">
                         ${(client.name || '?').charAt(0)}
                     </div>
-                    <div>
+                    <div class="ci-t">
                         <div class="text-h" style="font-size:1rem; margin:0; color:var(--text-main); font-weight:600;">${client.name}</div>
                         <div class="text-sm text-muted">${client.company} <span style="opacity:0.5; margin: 0 4px;">•</span> ${client.email || t('crm_no_email')}</div>
                     </div>
                 </div>
-                <div style="display:flex; align-items:center; gap: 8px;">
+                <div class="ci-r" style="display:flex; align-items:center; gap: 8px;">
                     <span class="badge" style="background:rgba(223,165,58,0.12); color:var(--gold); font-size:10px; font-weight:700; padding:3px 7px; border-radius:4px; border:1px solid rgba(223,165,58,0.25);">
                         🌐 ${(client.preferredLanguage || 'fr').toUpperCase()}
                     </span>
@@ -149,207 +169,98 @@ async function loadClients() {
 
 // --- MODAL LOGIC ---
 
+// Client sheet: crm_client_sheet.js draws it, this loads the data and wires the actions
+// The sheet lives on <body>: inside the page, a parent of the CRM view moves "fixed" elements (it was offset and cut)
+const sheetHost = () => {
+    let h = document.getElementById('crm-sheet-host');
+    if (!h) { h = document.createElement('div'); h.id = 'crm-sheet-host'; document.body.appendChild(h); }
+    return h;
+};
+const closeDetail = () => { const h = document.getElementById('crm-sheet-host'); if (h) h.innerHTML = ''; };
+// Leaving the Clients page closes the sheet
+window.addEventListener('hashchange', () => { if (location.hash.split('?')[0] !== '#crm') closeDetail(); });
+
+async function ensureTaxRules() {
+    // The Sales screen loads the tax rules; from here, read them once
+    if (window.salesSettings?.taxRules?.length) return;
+    try {
+        const s = await getDoc(doc(db, 'settings', 'sales'));
+        if (s.exists()) window.salesSettings = { snippets: {}, ...(window.salesSettings || {}), ...s.data(), taxRules: s.data().taxRules || [] };
+    } catch (_) { }
+}
+
+// Go to a page, then run an action once its module is on screen
+function goThen(hash, ready, run) {
+    if (location.hash.split('?')[0] !== hash) location.hash = hash;
+    let n = 0;
+    const tick = () => { if (ready()) setTimeout(run, 150); else if (n++ < 40) setTimeout(tick, 100); };
+    tick();
+}
+
+async function openQuoteFor(client, quote) {
+    let host = document.getElementById('global-sales-modal-host');
+    if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261125a');
+    const reopen = () => window.openCRMDetail(encodeURIComponent(JSON.stringify(client)));
+    const ctx = {
+        host,
+        onClose: () => { host.innerHTML = ''; reopen(); },
+        onOpenInvoice: (inv) => { host.innerHTML = ''; openInvoice(inv); }
+    };
+    closeDetail();
+    if (quote) return openQuoteEditor(quote, ctx);
+    const rules = window.salesSettings?.taxRules || [];
+    const rule = rules.find(r => r.province === client.defaultTaxProvince)
+        || rules.find(r => `${client.state || ''} ${client.city || ''}`.toLowerCase().includes(String(r.province).toLowerCase()));
+    openQuoteEditor(null, {
+        ...ctx,
+        prefill: {
+            clientId: client.id, clientName: client.name || '', clientCompany: client.company || '',
+            clientEmail: client.email || '', clientPhone: client.phone || '', clientAddress: client.address || '',
+            clientCity: [client.city, client.state].filter(Boolean).join(', ') + (client.zip ? ` ${client.zip}` : ''),
+            clientLanguage: client.preferredLanguage === 'en' ? 'en' : 'fr',
+            ...(rule ? { taxProvince: rule.province, taxes: rule.taxes.map(x => ({ name: x.name, rate: Number(x.rate) || 0, ...(x.number ? { number: x.number } : {}) })) } : {})
+        }
+    });
+}
+
+function openInvoice(inv) {
+    closeDetail();
+    goThen('#sales',
+        () => typeof window.openSalesEditor === 'function' && typeof window.switchSalesTab === 'function' && document.querySelector('#view-sales.active #btn-sales-main-action'),
+        () => { window.switchSalesTab('invoices'); window.openSalesEditor(encodeURIComponent(JSON.stringify(inv)).replace(/'/g, '%27')); });
+}
+
 window.openCRMDetail = async (json) => {
     const client = JSON.parse(decodeURIComponent(json));
-    const host = document.getElementById('crm-modal-host');
+    const host = sheetHost();
 
-    // Show loading state first
+    // Loading state first
     host.innerHTML = `
-        <div class="crm-modal-overlay" style="z-index: 10000; background: rgba(0,0,0,0.85); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(4px);">
+        <div class="crm-modal-overlay" style="z-index: 10000; background: var(--bg-dark); display: flex; align-items: center; justify-content: center; padding: 0; left: ${(() => { const m = document.getElementById('main-content'); return m && innerWidth >= 1024 ? Math.max(0, Math.round(m.getBoundingClientRect().left)) : 0; })()}px; width: auto; right: 0;">
             <div class="text-gold" style="display:flex; align-items:center; gap:10px;">
                 <span class="material-icons rotating">refresh</span> ${t('btn_loading')}
             </div>
         </div>
     `;
 
-    // Fetch Financials
-    const [quotes, invoices] = await Promise.all([
+    const [quotes, invoices, { openClientSheet }] = await Promise.all([
         fetchClientDocs('quotes', client.name),
-        fetchClientDocs('invoices', client.name)
+        fetchClientDocs('invoices', client.name),
+        import('./crm_client_sheet.js?v=4'),
+        ensureTaxRules()
     ]);
 
-    const totalRevenue = invoices
-        .filter(inv => inv.status === 'Paid')
-        .reduce((sum, inv) => sum + (parseFloat(inv.total) || 0), 0);
-
-    host.innerHTML = `
-        <div class="crm-modal-overlay" style="z-index: 10000; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; backdrop-filter: blur(4px);" onclick="if(event.target === this) document.getElementById('crm-modal-host').innerHTML=''">
-            <div style="width: 100%; height: 100%; background: var(--bg-dark); display: flex; flex-direction: column; overflow: hidden;" onclick="event.stopPropagation()">
-                
-                <!-- HEADER -->
-                <div style="flex: 0 0 auto; padding: 1.5rem 2.5rem; border-bottom: 1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:var(--bg-card);">
-                    <div style="display:flex; align-items:center; gap:20px;">
-                        <div class="avatar" style="width:50px; height:50px; border-radius:12px; background:var(--gold); color:black; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:1.4rem; box-shadow: 0 4px 15px rgba(223, 165, 58, 0.3);">
-                            ${(client.name || '?').charAt(0)}
-                        </div>
-                        <div>
-                            <h2 class="text-h" style="font-size:1.5rem; margin:0; color:var(--text-main);">${client.name}</h2>
-                            <div class="text-xs text-muted font-mono" style="opacity:0.6;">UUID: ${client.id}</div>
-                        </div>
-                    </div>
-                    <button class="icon-btn" onclick="document.getElementById('crm-modal-host').innerHTML=''"><span class="material-icons">close</span></button>
-                </div>
-
-                <!-- BODY -->
-                <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 2.5rem; display: flex; flex-direction: column; gap: 30px;">
-                    
-                    <!-- Top Summary Stats -->
-                     <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:25px;">
-                        <div class="card" style="text-align:center; padding:1.8rem; background: linear-gradient(135deg, rgba(223, 165, 58, 0.05), transparent); border: 1px solid rgba(223, 165, 58, 0.1);">
-                            <div class="text-muted text-xs uppercase tracking-widest mb-1">${t('crm_lifetime_revenue')}</div>
-                            <div class="text-gold text-h" style="font-size:2rem;">$${totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-                        </div>
-                        <div class="card" style="text-align:center; padding:1.8rem; background: rgba(255,255,255,0.02);">
-                            <div class="text-muted text-xs uppercase tracking-widest mb-1">${t('crm_total_invoices')}</div>
-                            <div class="text-white text-h" style="font-size:2rem;">${invoices.length}</div>
-                        </div>
-                        <div class="card" style="text-align:center; padding:1.8rem; background: rgba(255,255,255,0.02);">
-                            <div class="text-muted text-xs uppercase tracking-widest mb-1">${t('crm_total_quotes')}</div>
-                            <div class="text-white text-h" style="font-size:2rem;">${quotes.length}</div>
-                        </div>
-                    </div>
-
-                    <div style="display:grid; grid-template-columns: 1fr 2fr; gap:40px; align-items:start;">
-                        
-                        <!-- LEFT COL: Info -->
-                        <div class="card" style="padding:2rem; background: rgba(255,255,255,0.015);">
-                            <div class="text-gold font-bold mb-4" style="display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); padding-bottom:12px; font-size: 1.1rem;">
-                                <span class="material-icons" style="font-size:20px;">contact_page</span> ${t('crm_company_info')}
-                            </div>
-                            
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_name')}</label>
-                                <input type="text" id="edit-name" class="form-input" value="${client.name || ''}" placeholder="Full Name">
-                            </div>
-
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_company_name')}</label>
-                                <input type="text" id="edit-company" class="form-input" value="${client.company || ''}" placeholder="Company Name">
-                            </div>
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_email')}</label>
-                                <input type="email" id="edit-email" class="form-input" value="${client.email || ''}" placeholder="email@example.com">
-                            </div>
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_phone')}</label>
-                                <input type="text" id="edit-phone" class="form-input" value="${client.phone || ''}" placeholder="+1...">
-                            </div>
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_address')}</label>
-                                <input type="text" id="edit-address" class="form-input" value="${client.address || ''}" placeholder="Street Address">
-                            </div>
-                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px;" class="mb-4">
-                                <div class="form-group">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_city')}</label>
-                                    <input type="text" id="edit-city" class="form-input" value="${client.city || ''}">
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label text-xs uppercase text-muted tracking-wider">${t('crm_state')}</label>
-                                    <input type="text" id="edit-state" class="form-input" value="${client.state || ''}">
-                                </div>
-                            </div>
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">Status</label>
-                                <select id="edit-status" class="form-input" style="background:var(--bg-dark); border:1px solid var(--border); color:var(--text-main);">
-                                    <option value="Active" ${client.status === 'Active' ? 'selected' : ''}>${t('crm_status_active')}</option>
-                                    <option value="Lead" ${client.status === 'Lead' ? 'selected' : ''}>${t('crm_status_prospect')}</option>
-                                    <option value="Inactive" ${client.status === 'Inactive' ? 'selected' : ''}>${t('crm_status_inactive')}</option>
-                                </select>
-                            </div>
-
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">Default Tax Province</label>
-                                <select id="edit-tax-province" class="form-input" style="background:var(--bg-dark); border:1px solid var(--border); color:var(--text-main);">
-                                    <option value="">${t('sales_select_placeholder') || 'None (Follow Address)'}</option>
-                                    ${(window.salesSettings?.taxRules || []).map(r => `
-                                        <option value="${r.province}" ${client.defaultTaxProvince === r.province ? 'selected' : ''}>${r.province}</option>
-                                    `).join('')}
-                                </select>
-                                <div class="text-xs text-muted mt-1" style="font-style:italic;">Automatically applies taxes for this province in Invoices/Quotes.</div>
-                            </div>
-
-                            <div class="form-group mb-4">
-                                <label class="form-label text-xs uppercase text-muted tracking-wider">Preferred Communication Language</label>
-                                <select id="edit-preferred-language" class="form-input" style="background:var(--bg-dark); border:1px solid var(--border); color:var(--text-main);">
-                                    <option value="fr" ${client.preferredLanguage === 'fr' || !client.preferredLanguage ? 'selected' : ''}>Français (French)</option>
-                                    <option value="en" ${client.preferredLanguage === 'en' ? 'selected' : ''}>English (Anglais)</option>
-                                </select>
-                                <div class="text-xs text-muted mt-1" style="font-style:italic;">All subscription invitations, invoices, and app communications will be sent in this language.</div>
-                            </div>
-
-                             <button class="btn btn-primary btn-block" style="margin-top:20px; font-weight:bold; letter-spacing:1px;" id="btn-save-client" onclick="saveClientChanges('${client.id}')">
-                                <span class="material-icons" style="font-size:18px;">save</span> ${t('btn_save').toUpperCase()}
-                            </button>
-
-                            ${client.phone ? `
-                            <button type="button" class="btn btn-outline-gold btn-block" style="margin-top:10px; font-weight:bold; letter-spacing:1px; display:flex; align-items:center; justify-content:center; gap:8px;" onclick="window.openSmsOutreachModal(null, '${(client.phone || '').replace(/'/g, "\\'")}', '${(client.name || client.company || '').replace(/'/g, "\\'")}', '${client.preferredLanguage || 'fr'}')">
-                                <span class="material-icons" style="font-size:18px;">textsms</span> ENVOYER UN SMS IA
-                            </button>
-                            ` : ''}
-                        </div>
-
-                        <!-- RIGHT COL: Financials -->
-                        <div style="display:flex; flex-direction:column; gap:30px;">
-                            
-                            <!-- Invoices List -->
-                            <div class="card" style="padding:0; overflow:hidden; border: 1px solid var(--border);">
-                                <div style="padding:15px 25px; background:rgba(255,255,255,0.03); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                                    <div class="text-h" style="font-size:1.1rem; display:flex; align-items:center; gap:8px;">
-                                        <span class="material-icons text-gold" style="font-size:20px;">receipt</span> ${t('crm_invoices')}
-                                    </div>
-                                    <span class="badge badge-grey" style="font-size:10px;">${invoices.length} ${t('crm_found')}</span>
-                                </div>
-                                <div style="max-height:350px; overflow-y:auto; background: rgba(0,0,0,0.1);">
-                                    ${invoices.length > 0 ? invoices.map(inv => `
-                                        <div style="display:flex; justify-content:space-between; align-items:center; padding:15px 25px; border-bottom:1px solid var(--border); transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
-                                            <div>
-                                                <div style="font-weight:bold; color:var(--text-main);">#${inv.number}</div>
-                                                <div class="text-xs text-muted">${new Date(inv.createdAt).toLocaleDateString()}</div>
-                                            </div>
-                                            <div style="text-align:right;">
-                                                <div class="text-gold font-bold" style="font-size:1.1rem;">$${parseFloat(inv.total).toFixed(2)}</div>
-                                                <span class="badge-status status-${inv.status.toLowerCase()}" style="font-size:9px; padding:2px 8px; border-radius:4px;">${inv.status}</span>
-                                            </div>
-                                        </div>
-                                    `).join('') : `<div style="padding:40px; text-align:center; color:var(--text-muted); font-style:italic;">${t('crm_no_invoices')}</div>`}
-                                </div>
-                            </div>
-
-                            <!-- Quotes List -->
-                            <div class="card" style="padding:0; overflow:hidden; border: 1px solid var(--border);">
-                                <div style="padding:15px 25px; background:rgba(255,255,255,0.03); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                                    <div class="text-h" style="font-size:1.1rem; display:flex; align-items:center; gap:8px;">
-                                        <span class="material-icons text-info" style="font-size:20px;">description</span> ${t('crm_quotes')}
-                                    </div>
-                                    <span class="badge badge-grey" style="font-size:10px;">${quotes.length} ${t('crm_found')}</span>
-                                </div>
-                                <div style="max-height:350px; overflow-y:auto; background: rgba(0,0,0,0.1);">
-                                    ${quotes.length > 0 ? quotes.map(q => `
-                                        <div style="display:flex; justify-content:space-between; align-items:center; padding:15px 25px; border-bottom:1px solid var(--border); transition: background 0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.02)'" onmouseout="this.style.background='transparent'">
-                                            <div>
-                                                <div style="font-weight:bold; color:var(--text-main);">#${q.number}</div>
-                                                <div class="text-xs text-muted">${new Date(q.createdAt).toLocaleDateString()}</div>
-                                            </div>
-                                            <div style="text-align:right;">
-                                                <div class="text-gold font-bold" style="font-size:1.1rem;">$${parseFloat(q.total).toFixed(2)}</div>
-                                                <span class="badge-status status-${q.status.toLowerCase()}" style="font-size:9px; padding:2px 8px; border-radius:4px;">${q.status}</span>
-                                            </div>
-                                        </div>
-                                    `).join('') : `<div style="padding:40px; text-align:center; color:var(--text-muted); font-style:italic;">${t('crm_no_quotes')}</div>`}
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div style="flex: 0 0 auto; padding: 1.5rem 2.5rem; border-top: 1px solid var(--border); background: var(--bg-card); text-align:right;">
-                     <button class="btn btn-secondary" style="padding: 10px 25px;" onclick="document.getElementById('crm-modal-host').innerHTML=''">${t('btn_cancel')}</button>
-                </div>
-            </div>
-        </div>
-    `;
+    openClientSheet(host, client, {
+        quotes, invoices,
+        taxRules: window.salesSettings?.taxRules || [],
+        onSave: (values) => saveClient(client.id, values),
+        onBook: () => window.bookCallFor({ clientId: client.id, lang: client.preferredLanguage === 'en' ? 'en' : 'fr', prefill: { name: client.name || '', company: client.company || '', email: client.email || '', phone: client.phone || '' } }),
+        onSms: typeof window.openSmsOutreachModal === 'function' ? () => window.openSmsOutreachModal(null, client.phone || '', client.name || client.company || '', client.preferredLanguage || 'fr') : null,
+        onNewQuote: () => openQuoteFor(client, null),
+        onOpenQuote: (q) => openQuoteFor(client, q),
+        onOpenInvoice: (inv) => openInvoice(inv)
+    });
 };
 
 window.openNewClientModal = () => {
@@ -465,36 +376,16 @@ async function fetchClientDocs(collectionName, clientName) {
     }
 }
 
-window.saveClientChanges = async (id) => {
-    const name = document.getElementById('edit-name').value;
-    const company = document.getElementById('edit-company').value;
-    const email = document.getElementById('edit-email').value;
-    const phone = document.getElementById('edit-phone').value;
-    const address = document.getElementById('edit-address').value;
-    const city = document.getElementById('edit-city').value;
-    const state = document.getElementById('edit-state').value;
-    const status = document.getElementById('edit-status').value;
-    const defaultTaxProvince = document.getElementById('edit-tax-province').value;
-    const preferredLanguage = document.getElementById('edit-preferred-language')?.value || 'fr';
-
-    const btn = document.getElementById('btn-save-client');
-    const originalHtml = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="material-icons rotating">refresh</span> SAVING...';
-
+async function saveClient(id, values) {
     try {
-        await updateDoc(doc(db, "clients", id), {
-            name, company, email, phone, address, city, state, status, defaultTaxProvince, preferredLanguage,
-            updatedAt: new Date().toISOString()
-        });
+        await updateDoc(doc(db, "clients", id), { ...values, updatedAt: new Date().toISOString() });
         window.showToast(t('crm_save_success'), "success");
         loadClients();
-        document.getElementById('crm-modal-host').innerHTML = '';
+        closeDetail();
     } catch (e) {
         console.error("Error updating client:", e);
         window.showToast(t('crm_save_error'), "error");
-        btn.disabled = false;
-        btn.innerHTML = originalHtml;
+        throw e;
     }
 }
 

@@ -1,5 +1,9 @@
-// Premium Quasar ERP - UI Service (Native-looking Modals)
+// Premium Quasar ERP - UI Service: the ERP's own dialogs. Never the browser's confirm/alert/prompt.
 import { t } from './translationService.js';
+
+const isEnUi = () => localStorage.getItem('erp_lang') === 'en';
+// Plain text keeps its line breaks; HTML is used as given
+const bodyHtml = (m) => { const s = String(m ?? ''); return /<[a-z][\s\S]*>/i.test(s) ? s : s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])).replace(/\n/g, '<br>'); };
 
 export function erpConfirm(message, title = null) {
     return new Promise((resolve) => {
@@ -17,11 +21,11 @@ export function erpConfirm(message, title = null) {
                     ${title || 'Confirmation'}
                 </div>
                 <div class="erp-modal-body">
-                    ${message}
+                    ${bodyHtml(message)}
                 </div>
                 <div class="erp-modal-actions">
-                    <button class="btn btn-secondary" id="${modalId}-cancel">${t('btn_cancel')}</button>
-                    <button class="btn btn-primary" id="${modalId}-confirm">${t('btn_save') ? t('sales_confirm_delete') ? 'Confirm' : 'Enregistrer' : 'OK'}</button>
+                    <button class="btn btn-secondary" id="${modalId}-cancel">${isEnUi() ? 'Cancel' : 'Annuler'}</button>
+                    <button class="btn btn-primary" id="${modalId}-confirm">${isEnUi() ? 'Confirm' : 'Confirmer'}</button>
                 </div>
             </div>
         `;
@@ -41,6 +45,10 @@ export function erpConfirm(message, title = null) {
 
         document.getElementById(`${modalId}-cancel`).addEventListener('click', () => cleanup(false));
         document.getElementById(`${modalId}-confirm`).addEventListener('click', () => cleanup(true));
+        setTimeout(() => document.getElementById(`${modalId}-confirm`)?.focus(), 30);
+        // Escape cancels, Enter confirms
+        const onKey = (e) => { if (!document.getElementById(modalId)) return document.removeEventListener('keydown', onKey, true); if (e.key === 'Escape') { e.stopPropagation(); cleanup(false); } };
+        document.addEventListener('keydown', onKey, true);
 
         // Close on backdrop click (cancel)
         backdrop.addEventListener('click', (e) => {
@@ -63,7 +71,7 @@ export function erpAlert(message, title = null) {
                     ${title || 'Notification'}
                 </div>
                 <div class="erp-modal-body">
-                    ${message}
+                    ${bodyHtml(message)}
                 </div>
                 <div class="erp-modal-actions">
                     <button class="btn btn-primary" id="${modalId}-ok">OK</button>
@@ -92,3 +100,7 @@ export function erpAlert(message, title = null) {
         });
     });
 }
+
+// Every module can use them without importing (and never falls back to the browser's dialogs)
+window.erpConfirm = erpConfirm;
+window.erpAlert = erpAlert;
