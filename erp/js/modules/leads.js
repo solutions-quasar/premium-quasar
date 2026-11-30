@@ -68,6 +68,46 @@ let currentSubfilter = 'ALL';
 // Industry filter (families of industries, see services/industryService.js): applies to every tab and count
 let currentIndustry = localStorage.getItem('erp_leads_industry') || 'ALL';
 const industryScoped = (list) => (currentIndustry === 'ALL' ? (list || []) : (list || []).filter(l => industryOf(l).key === currentIndustry));
+// Sort order of the pipeline list ('recent' keeps the natural order: newest first, or relevance while searching)
+const LEADS_SORTS = [
+    ['recent', 'Plus récents'], ['oldest', 'Plus anciens'],
+    ['name_az', 'Nom A → Z'], ['name_za', 'Nom Z → A'],
+    ['city_az', 'Ville A → Z'],
+    ['site_first', 'Avec site web d’abord'], ['nosite_first', 'Sans site web d’abord'],
+    ['score_desc', 'Meilleur score IA'], ['reviews_desc', 'Plus d’avis Google']
+];
+let currentLeadsSort = LEADS_SORTS.some(o => o[0] === localStorage.getItem('erp_leads_sort')) ? localStorage.getItem('erp_leads_sort') : 'recent';
+const leadHasSite = (l) => String(l.website || '').trim().length > 3;
+const leadText = (v) => String(v || '').trim();
+const byText = (get, dir = 1) => (x, y) => {
+    const a = leadText(get(x)), b = leadText(get(y));
+    if (!a !== !b) return a ? -1 : 1; // empty values always last
+    return dir * a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true });
+};
+function sortLeadsForView(list) {
+    if (!list || currentLeadsSort === 'recent') return list;
+    const arr = [...list];
+    const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : -1);
+    const cmp = {
+        oldest: (x, y) => (x._sortTs || 0) - (y._sortTs || 0),
+        name_az: byText(l => l.business_name || l.name),
+        name_za: byText(l => l.business_name || l.name, -1),
+        city_az: byText(l => l.city),
+        site_first: (x, y) => leadHasSite(y) - leadHasSite(x),
+        nosite_first: (x, y) => leadHasSite(x) - leadHasSite(y),
+        score_desc: (x, y) => num(y.confidence_score) - num(x.confidence_score),
+        reviews_desc: (x, y) => num(y.google_reviews_count) - num(x.google_reviews_count) || num(y.google_rating) - num(x.google_rating)
+    }[currentLeadsSort];
+    return cmp ? arr.sort(cmp) : list; // stable sort: ties keep the newest-first order
+}
+window.setLeadsSort = (key) => {
+    currentLeadsSort = LEADS_SORTS.some(o => o[0] === key) ? key : 'recent';
+    localStorage.setItem('erp_leads_sort', currentLeadsSort);
+    currentLeadsPage = 1;
+    const sel = document.getElementById('leads-sort');
+    if (sel) { sel.style.borderColor = currentLeadsSort === 'recent' ? 'rgba(255,255,255,0.08)' : 'rgba(223,165,58,0.6)'; sel.style.color = currentLeadsSort === 'recent' ? '' : 'var(--gold)'; }
+    renderLeads(window.currentFilteredLeads || []);
+};
 let currentMainFilter = 'NEW';
 let currentLeadsPage = 1;
 let leadsPageSize = (() => {
@@ -711,6 +751,9 @@ export async function initLeads() {
                 <select id="leads-industry-filter" class="form-input" onchange="window.setLeadsIndustry(this.value)" title="Filtrer par industrie (toutes les variantes d'un même secteur sont regroupées)" style="height:36px; width:auto; max-width:240px; font-size:0.82rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D; padding:0 10px; margin:0;">
                     <option value="ALL">Toutes les industries</option>
                 </select>
+                <select id="leads-sort" class="form-input" onchange="window.setLeadsSort(this.value)" title="Trier la liste" style="height:36px; width:auto; max-width:220px; font-size:0.82rem; border-radius:8px; border:1px solid ${currentLeadsSort === 'recent' ? 'rgba(255,255,255,0.08)' : 'rgba(223,165,58,0.6)'}; ${currentLeadsSort === 'recent' ? '' : 'color:var(--gold);'} background:#14171D; padding:0 10px; margin:0;">
+                    ${LEADS_SORTS.map(([k, label]) => `<option value="${k}" ${k === currentLeadsSort ? 'selected' : ''}>Trier : ${label}</option>`).join('')}
+                </select>
             </div>
 
             <!-- Right Controls -->
@@ -975,10 +1018,15 @@ let demosRealtimeSubUnsub = null;
 async function ensureInterestedDemosIndex(forceRefresh = false) {
     if (!demosRealtimeSubUnsub) {
         demosRealtimeSubUnsub = subscribeDemosByLeadIndex((idx) => {
-            demosByLeadMap = idx.byLeadId || {};
+            const next = idx.byLeadId || {};
+            const sig = (m) => Object.keys(m).map(k => `${k}:${m[k].id}:${m[k].slug || ''}`).sort().join('|');
+            const changed = sig(next) !== sig(demosByLeadMap || {});
+            demosByLeadMap = next;
             if (currentMainFilter === 'INTERESTED' && window.allLeadsCache) {
                 updateInterestedDemoSubtabCounts(window.allLeadsCache);
                 applyCurrentSubfilter();
+            } else if (changed && window.allLeadsCache) {
+                renderLeads(window.currentFilteredLeads || window.allLeadsCache);
             }
         });
     }
@@ -986,10 +1034,13 @@ async function ensureInterestedDemosIndex(forceRefresh = false) {
     demosIndexLoading = true;
     try {
         const idx = await loadDemosByLeadIndex(forceRefresh);
+        const hadAny = Object.keys(demosByLeadMap || {}).length > 0;
         demosByLeadMap = idx.byLeadId || {};
         if (currentMainFilter === 'INTERESTED' && window.allLeadsCache) {
             updateInterestedDemoSubtabCounts(window.allLeadsCache);
             applyCurrentSubfilter();
+        } else if (!hadAny && window.allLeadsCache) {
+            renderLeads(window.currentFilteredLeads || window.allLeadsCache);
         }
     } catch (e) {
         console.warn('[Leads] Demos index load failed:', e.message);
@@ -1024,10 +1075,12 @@ window.createDemoForLead = (leadId) => {
     window.location.hash = '#demos';
 };
 
-function formatLeadDemoBadge(lead) {
+function formatLeadDemoBadge(lead, opts = {}) {
     const { demo, stage } = getLeadDemoInfo(lead);
     const parts = [];
-    if (demo) {
+    if (opts.seller) {
+        // the demo itself is shown in the "Démo web" column
+    } else if (demo) {
         const meta = getDemoStageMeta(stage);
         const views = getDemoViewsTotal(demo);
         const extra = views > 0 ? ` · 👀 ${views}×` : '';
@@ -1842,6 +1895,7 @@ function renderLeads(leads) {
     if (!listContainer) return;
 
     window.currentFilteredLeads = leads;
+    leads = sortLeadsForView(leads);
 
     if (!leads || leads.length === 0) {
         listContainer.innerHTML = `
@@ -1885,11 +1939,7 @@ function renderLeads(leads) {
             const sequenceBadge = formatSequenceBadge(data);
             const phoneBadge = formatPhoneBadge(data);
 
-            const ratingHtml = data.google_rating
-                ? `<span style="display:inline-flex; align-items:center; gap:3px; font-weight:600; color:var(--gold); font-size:0.82rem;">
-                     ${SVG_ICONS.star} ${data.google_rating} <span class="text-muted" style="font-weight:400; font-size:0.75rem;">(${data.google_reviews_count || 0})</span>
-                   </span>`
-                : `<span class="text-muted text-xs" style="opacity:0.45; padding-left:2px;">—</span>`;
+            const ratingHtml = leadSiteLink(data);
 
             const safePhone = (data.phone || '').replace(/'/g, "\\'");
             const safeName = (data.business_name || '').replace(/'/g, "\\'");
@@ -1907,25 +1957,20 @@ function renderLeads(leads) {
                             <span class="lead-status-pill ${statusCfg.className}">${statusCfg.label}</span>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; margin-top:3px; flex-wrap:wrap;">
-                            ${regionBadge}
-                            ${formatLanguageBadge(data)}
                             ${catBadge}
-                            ${phoneBadge}
-                            ${formatLeadDemoBadge(data)}
+                            ${leadContactLine(data)}
+                            ${formatLeadDemoBadge(data, { seller: true })}
                         </div>
                     </div>
 
-                    <!-- Col 2: Avis Google -->
+                    <!-- Col 2: Site web du lead -->
                     <div class="lead-col-rating">
                         ${ratingHtml}
                     </div>
 
-                    <!-- Col 3: Qualification IA & Séquence -->
+                    <!-- Col 3: Lien public de la démo web -->
                     <div class="lead-col-ai">
-                        <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                            ${scoreBadge || sequenceBadge ? `${scoreBadge || ''} ${sequenceBadge || ''}` : '<span class="text-muted text-xs" style="opacity:0.45; padding-left:2px;">—</span>'}
-                        </div>
-                        ${formatNextSendBadge(data)}
+                        ${leadDemoLink(data)}
                     </div>
 
                     <!-- Col 4: Actions Rapides -->
@@ -1969,8 +2014,8 @@ function renderLeads(leads) {
                 <div id="leads-grid-wrapper" class="leads-list-clean">
                     <div class="leads-table-header">
                         <div class="lead-col-info">Entreprise & Catégorie</div>
-                        <div class="lead-col-rating">Avis Google</div>
-                        <div class="lead-col-ai">Audit IA & Séquence</div>
+                        <div class="lead-col-rating">Site</div>
+                        <div class="lead-col-ai">Démo web</div>
                         <div class="lead-col-actions">Actions</div>
                     </div>
                     ${rowsHtml}
@@ -1992,11 +2037,7 @@ function renderLeads(leads) {
         const phoneBadge = formatPhoneBadge(data);
 
         // Rating
-        const ratingHtml = data.google_rating
-            ? `<span style="display:inline-flex; align-items:center; gap:3px; font-weight:600; color:var(--gold); font-size:0.8rem;">
-                 ${SVG_ICONS.star} ${data.google_rating} <span class="text-muted" style="font-weight:400; font-size:0.75rem;">(${data.google_reviews_count || 0})</span>
-               </span>`
-            : `<span class="text-muted text-xs">—</span>`;
+        const ratingHtml = leadSiteLink(data);
 
         // Safe strings for inline handlers
         const safePhone = (data.phone || '').replace(/'/g, "\\'");
@@ -2220,6 +2261,7 @@ function filterAndRenderActiveLeads(statusFilter) {
 
     currentMainFilter = statusFilter;
     const subfiltersBar = document.getElementById('leads-subfilters-bar');
+    ensureInterestedDemosIndex(); // the "Démo web" column needs it on every tab
     if (subfiltersBar) {
         if (statusFilter === 'APPROVED' || statusFilter === 'AUDITED' || statusFilter === 'ALL') {
             subfiltersBar.style.display = 'flex';
@@ -6084,5 +6126,42 @@ window.navigateToSmsConversation = function (leadId, phone, name) {
     });
 };
 
+// Small round button that opens the lead's own website in a new tab ("—" when the lead has none)
+function leadSiteLink(data) {
+    const none = '<span class="text-muted text-xs" style="opacity:0.45; padding-left:2px;">—</span>';
+    const raw = String(data.website || '').trim();
+    if (raw.length < 4) return none;
+    const href = /^https?:\/\//i.test(raw) ? raw : `https://${raw.replace(/^\/+/, '')}`;
+    let host;
+    try { host = new URL(href).hostname.replace(/^www\./, ''); } catch (_) { return none; }
+    if (!host.includes('.')) return none;
+    return `<a class="lead-site-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="${escapeHtml(host)}"><span class="material-icons">language</span></a>`;
+}
 
+// Public link of the lead's web demo: opens it in a new tab, plus a button that copies the link ("—" without a demo)
+function leadDemoLink(data) {
+    const { demo } = getLeadDemoInfo(data);
+    if (!demo) return '<span class="text-muted text-xs" style="opacity:0.45; padding-left:2px;">—</span>';
+    const url = demo.slug ? `https://solutionsquasar.ca/d/${encodeURIComponent(demo.slug)}` : `https://solutionsquasar.ca/demo/index.html?id=${encodeURIComponent(demo.id)}`;
+    const label = demo.slug ? `/d/${demo.slug}` : 'Ouvrir la démo';
+    return `<div class="lead-demo-link" onclick="event.stopPropagation()">
+        <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(url)}"><span class="material-icons">open_in_new</span><span class="truncate">${escapeHtml(label)}</span></a>
+        <button type="button" onclick="window.copyLeadDemoLink(this)" data-url="${escapeHtml(url)}" title="Copier le lien de la démo"><span class="material-icons">content_copy</span></button>
+    </div>`;
+}
+window.copyLeadDemoLink = async (btn) => {
+    const url = btn?.dataset?.url || '';
+    try { await navigator.clipboard.writeText(url); window.showToast?.('Lien de la démo copié', 'success'); }
+    catch (_) { window.showToast?.(url, 'info'); }
+};
 
+// Phone + email of the lead, as plain selectable text (clicking them does not open the lead)
+function leadContactLine(data) {
+    const raw = String(data.phone || data.phone_number || '').trim();
+    const d = raw.replace(/\D/g, '');
+    const nanp = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+    const phone = nanp.length === 10 ? `(${nanp.slice(0, 3)}) ${nanp.slice(3, 6)}-${nanp.slice(6)}` : raw;
+    const email = String(data.email || '').trim();
+    const item = (icon, text) => `<span class="lead-contact-item" onclick="event.stopPropagation()" title="${escapeHtml(text)}"><span class="material-icons">${icon}</span>${escapeHtml(text)}</span>`;
+    return [phone ? item('call', phone) : '', email ? item('mail', email) : ''].join('');
+}
