@@ -2137,7 +2137,7 @@ button.nav-link.mobile-burger-btn .material-icons {
 
 .leads-table-header {
     display: grid;
-    grid-template-columns: minmax(260px, 2fr) 105px minmax(185px, 1.4fr) minmax(245px, auto);
+    grid-template-columns: minmax(260px, 2fr) 56px minmax(200px, 1.4fr) minmax(245px, auto);
     gap: 16px;
     align-items: center;
     padding: 6px 16px;
@@ -2158,7 +2158,7 @@ button.nav-link.mobile-burger-btn .material-icons {
 
 .lead-row-clean {
     display: grid;
-    grid-template-columns: minmax(260px, 2fr) 105px minmax(185px, 1.4fr) minmax(245px, auto);
+    grid-template-columns: minmax(260px, 2fr) 56px minmax(200px, 1.4fr) minmax(245px, auto);
     gap: 16px;
     align-items: center;
     background: #14171D;
@@ -6004,3 +6004,39 @@ select option {
         gap: 8px;
     }
 }
+
+/* Lead's own website, opened from the pipeline row */
+.lead-site-link {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 999px;
+    border: 1px solid rgba(223, 165, 58, 0.35); background: rgba(223, 165, 58, 0.08);
+    color: var(--gold); text-decoration: none; transition: background .15s, border-color .15s;
+}
+.lead-site-link:hover { background: rgba(223, 165, 58, 0.2); border-color: rgba(223, 165, 58, 0.7); }
+.lead-site-link .material-icons { font-size: 17px; }
+
+/* Lead's web demo link (pipeline row) */
+.lead-demo-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
+.lead-demo-link a {
+    display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%;
+    padding: 4px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; text-decoration: none;
+    color: var(--gold); background: rgba(223, 165, 58, 0.08); border: 1px solid rgba(223, 165, 58, 0.35);
+    transition: background .15s, border-color .15s;
+}
+.lead-demo-link a:hover { background: rgba(223, 165, 58, 0.2); border-color: rgba(223, 165, 58, 0.7); }
+.lead-demo-link a .material-icons { font-size: 14px; flex-shrink: 0; }
+.lead-demo-link button {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 26px; height: 26px; border-radius: 999px; cursor: pointer;
+    color: #94A3B8; background: transparent; border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.lead-demo-link button:hover { color: var(--gold); border-color: rgba(223, 165, 58, 0.5); }
+.lead-demo-link button .material-icons { font-size: 13px; }
+
+/* Lead phone + email in the pipeline row */
+.lead-contact-item {
+    display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 260px;
+    font-size: 0.78rem; color: #CBD5E1; cursor: text; user-select: text;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lead-contact-item .material-icons { font-size: 13px; color: #64748B; flex-shrink: 0; }

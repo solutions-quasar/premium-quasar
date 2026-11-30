@@ -40,7 +40,7 @@ import { initMobileBottomNav, openMobileNavCustomizerModal } from './services/mo
 import { initCRM, addClient } from './modules/crm.js?v=4';
 import { initCalendar } from './modules/calendar.js?v=39';
 import { initSales } from './modules/sales.js?v=22';
-import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=99';
+import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=103';
 import { initSms } from './modules/sms.js?v=103';
 import { initLeadHunter } from './modules/leadhunter.js?v=46';
 import { initColdCall } from './modules/coldcall.js?v=21';
