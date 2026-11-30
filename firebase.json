@@ -27,9 +27,19 @@
       "**/.*",
       "**/node_modules/**",
       "erp/backend/**",
+      ".claude/**",
       ".git/**"
     ],
     "headers": [
+      {
+        "source": "/book/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
       {
         "source": "**/*.@(html|htm)",
         "headers": [
@@ -67,6 +77,15 @@
         ]
       },
       {
+        "source": "/q/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache, no-store, must-revalidate"
+          }
+        ]
+      },
+      {
         "source": "/demo{,/}",
         "headers": [
           {
@@ -86,6 +105,10 @@
       }
     ],
     "rewrites": [
+      {
+        "source": "/pricing",
+        "destination": "/pricing.html"
+      },
       {
         "source": "/portal",
         "destination": "/portal.html"
@@ -107,6 +130,10 @@
         "function": "api"
       },
       {
+        "source": "/book/**",
+        "destination": "/book.html"
+      },
+      {
         "source": "/rdv{,/**}",
         "destination": "/rdv.html"
       },
@@ -121,6 +148,10 @@
       {
         "source": "/d/**",
         "destination": "/demo/index.html"
+      },
+      {
+        "source": "/q/**",
+        "destination": "/quote.html"
       }
     ]
   },

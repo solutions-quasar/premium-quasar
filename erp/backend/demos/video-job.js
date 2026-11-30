@@ -124,10 +124,16 @@ async function runJob(jobId, { retry = false } = {}) {
     const t0 = Date.now();
     try {
         const d = { id: job.demoId, ...(await demoRef.get()).data() };
-        const presence = await require('./presence').getPresence(job.demoId);
-        await step('script', 12);
+        let presence = await require('./presence').getPresence(job.demoId);
+        await step('script', 10);
+        // Their site as a customer sees it on a phone: the script speaks of what is really there
+        // (a real browser decides: many sites block the audit's reader but open normally)
+        const siteUrl = presence?.website?.url || d.websiteUrl;
+        const today = await require('./video-render').lookAtSite(siteUrl);
+        if (siteUrl) presence = { ...presence, website: { ...(presence?.website || {}), url: siteUrl, reachable: !!today } };
+        await step('script', 14);
         const format = job.format === 'horizontal' ? 'horizontal' : 'vertical';
-        const script = await require('./video-script').writeScript(d, presence, { format });
+        const script = await require('./video-script').writeScript(d, presence, { format, today });
         await step('voice', 20, { title: script.title });
         const out = path.join(dir, 'video.mp4');
         const r = await require('./video-render').renderVideo(d, script, presence, {

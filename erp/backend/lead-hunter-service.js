@@ -5,6 +5,7 @@ const twilioService = require('./twilio-service');
 const aiActivityService = require('./ai-activity-service');
 const { detectDirectoryPlatform } = require('./directory-detector');
 const emailAlertService = require('./email-alert-service');
+const hunterCycles = require('./hunter-cycles');
 
 const REGIONS_DATA = {
     // === CANADA (Provinces) ===
@@ -163,14 +164,30 @@ const REGIONS_DATA = {
         cities: [
             'Phoenix, AZ', 'Tucson, AZ', 'Mesa, AZ', 'Chandler, AZ', 'Scottsdale, AZ', 'Glendale, AZ', 'Gilbert, AZ'
         ]
+    },
+    // States of the Telnyx pool numbers (Nashville, Pittsburgh): local sender for their leads
+    'TN': {
+        name: 'Tennessee (TN)',
+        country: 'US',
+        cities: [
+            'Nashville, TN', 'Memphis, TN', 'Knoxville, TN', 'Chattanooga, TN', 'Clarksville, TN', 'Murfreesboro, TN', 'Franklin, TN'
+        ]
+    },
+    'PA': {
+        name: 'Pennsylvania (PA)',
+        country: 'US',
+        cities: [
+            'Philadelphia, PA', 'Pittsburgh, PA', 'Allentown, PA', 'Erie, PA', 'Reading, PA', 'Lancaster, PA', 'Harrisburg, PA'
+        ]
     }
 };
 
 const DEFAULT_HUNTER_CONFIG = {
     isActive: false, // Inactive by default until user enables it
     apiKey: '', // Google Places API Key
-    frequencyHours: 6, // Runs every 6 hours by default
-    leadsPerBatch: 10, // Target number of valid leads per cycle
+    frequencyHours: 6, // Runs every 6 hours by default (0.25 = continuous, every 15 min)
+    leadsPerBatch: 10, // Target number of valid leads per cycle (several Google searches if one is not enough)
+    dailyLeadTarget: 300, // Max new leads a day (New York day), 0 = no limit: keeps the hunt in line with the SMS caps
     minReviews: 3,
     websiteFilter: 'NO_WEBSITE', // 'ALL' | 'NO_WEBSITE' | 'HAS_WEBSITE'
     autoAuditAndSequence: true, // Seamlessly triggers cognitive audit and SMS sequence
@@ -241,14 +258,14 @@ class LeadHunterService {
         return this.config;
     }
 
+    // The api function runs on several instances, each with its own copy of the config in memory.
+    // Firestore is the truth: write only the fields that changed (never this instance's whole copy,
+    // which may still say isActive:true after a pause made on another instance), and re-read before acting.
     async saveConfig(newConfig) {
         try {
-            this.config = {
-                ...this.config,
-                ...newConfig,
-                updatedAt: new Date().toISOString()
-            };
-            await db.collection('settings').doc('hunter_autopilot_config').set(this.config, { merge: true });
+            const patch = { ...newConfig, updatedAt: new Date().toISOString() };
+            await db.collection('settings').doc('hunter_autopilot_config').set(patch, { merge: true });
+            this.config = { ...this.config, ...patch };
             this.startScheduler();
             return { success: true, config: this.config };
         } catch (e) {
@@ -268,25 +285,156 @@ class LeadHunterService {
             return;
         }
 
+        // On Firebase, the leadHunterWorker scheduled function runs the cycles: a timer inside the api
+        // function only ticks while someone uses the ERP (instances sleep), so cycles were skipped.
+        if (process.env.K_SERVICE) return;
+
         console.log(`[LeadHunterService] Auto-Pilot active (Frequency: every ${this.config.frequencyHours}h). Checking ticker started...`);
 
-        // Check every 2 minutes if a scheduled run is due
+        // Local server: check every 2 minutes if a cycle is due (same lease as the scheduled function)
         this.schedulerInterval = setInterval(async () => {
-            if (!this.config.isActive || this.isHunting) return;
-
-            const freqMs = Math.max(1, this.config.frequencyHours || 6) * 3600 * 1000;
-            const lastRunTime = this.config.lastRunAt ? new Date(this.config.lastRunAt).getTime() : 0;
-            const now = Date.now();
-
-            if (now - lastRunTime >= freqMs) {
-                console.log('[LeadHunterService] Auto-Pilot timer due. Launching autonomous hunt cycle...');
-                try {
-                    await this.runAutonomousHunt({ manual: false });
-                } catch (e) {
-                    console.error('[LeadHunterService] Scheduled hunt cycle error:', e.message);
+            if (this.isHunting) return;
+            try {
+                const r = await this.runScheduledTick();
+                if (r?.skipped === 'paused') {
+                    clearInterval(this.schedulerInterval);
+                    this.schedulerInterval = null;
+                    console.log('[LeadHunterService] Auto-Pilot paused (Firestore): ticker stopped.');
                 }
+            } catch (e) {
+                console.error('[LeadHunterService] Scheduled hunt cycle error:', e.message);
             }
         }, 2 * 60 * 1000);
+    }
+
+    /**
+     * One scheduled cycle: when due, runs Google searches (rotating city × industry) until the cycle quota
+     * (leadsPerBatch), the daily target or the time budget is reached. One process at a time (Firestore lease).
+     */
+    async runScheduledTick({ budgetMs = 3 * 60 * 1000, totalMs = 7 * 60 * 1000 } = {}) {
+        const started = Date.now();
+        await this.loadConfig();
+        if (!this.config.isActive) {
+            // Hunting paused, but leads already found still get their audit (else they never reach a sequence)
+            if (!process.env.K_SERVICE) return { skipped: 'paused' }; // local timer: stops (see startScheduler)
+            const owner = `${process.env.K_SERVICE}_${require('crypto').randomUUID()}`;
+            if (!await smsSequenceService.acquireLease('lead_hunter_run', owner, totalMs + 2 * 60 * 1000)) return { skipped: 'paused' };
+            try {
+                const audited = await this.auditPending(started + totalMs);
+                if (audited) console.log(`[LeadHunterService] Hunting paused; ${audited} waiting lead(s) audited.`);
+                return { skipped: 'paused', audited };
+            } finally {
+                await smsSequenceService.releaseLease('lead_hunter_run', owner);
+            }
+        }
+
+        const freqMs = Math.max(0.25, Number(this.config.frequencyHours) || 6) * 3600 * 1000;
+        const lastRun = this.config.lastRunAt ? Date.parse(this.config.lastRunAt) : 0;
+        const due = Date.now() - lastRun >= freqMs - 60 * 1000;
+
+        const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
+        const huntedToday = this.config.huntDayKey === dayKey ? Number(this.config.huntDayCount) || 0 : 0;
+        const dailyTarget = Math.max(0, parseInt(this.config.dailyLeadTarget, 10) || 0);
+        const targetReached = Boolean(dailyTarget && huntedToday >= dailyTarget);
+
+        const owner = `${process.env.K_SERVICE || 'local'}_${require('crypto').randomUUID()}`;
+        if (!await smsSequenceService.acquireLease('lead_hunter_run', owner, totalMs + 2 * 60 * 1000)) {
+            return { skipped: 'running_elsewhere' };
+        }
+
+        const perCycle = Math.max(1, parseInt(this.config.leadsPerBatch, 10) || 10);
+        const runs = [];
+        let added = 0;
+        let audited = 0;
+        // One document per hunt cycle (hunter_cycles), shown in Réglages IA → Lead Hunter
+        const searches = [];
+        let cycleError = null;
+        let stopReason = null;
+        const cycleId = due && !targetReached ? await hunterCycles.startCycle({
+            trigger: 'scheduled',
+            quota: perCycle,
+            dailyTarget,
+            huntedTodayBefore: huntedToday,
+            frequencyHours: Number(this.config.frequencyHours) || 6,
+            websiteFilter: this.config.websiteFilter || 'NO_WEBSITE',
+            phase: 'search'
+        }) : null;
+        try {
+            // 1. Searches (no audit here), at most 8 a cycle: a search that finds nothing new still costs Google requests
+            while (due && !targetReached && added < perCycle && runs.length < 8 && Date.now() - started < budgetMs) {
+                const room = Math.min(perCycle - added, dailyTarget ? dailyTarget - (huntedToday + added) : Infinity);
+                if (room <= 0) break;
+                let r;
+                const stats = {};
+                try {
+                    r = await this.runAutonomousHunt({ manual: false, maxLeads: room, silent: true, skipAudit: true, stats });
+                } catch (e) {
+                    console.error('[LeadHunterService] Hunt search error:', e.message);
+                    if (stats.query) searches.push({ ...stats, error: e.message });
+                    cycleError = e.message;
+                    break; // Google key / quota problem: no point trying the next search now
+                }
+                if (!r || r.success === false) { stopReason = r?.message || null; break; }
+                runs.push(r);
+                searches.push({ ...stats });
+                added += r.leadsAdded || 0;
+                await db.collection('settings').doc('hunter_autopilot_config')
+                    .set({ huntDayKey: dayKey, huntDayCount: huntedToday + added }, { merge: true });
+                await hunterCycles.updateCycle(cycleId, { searches });
+            }
+            if (cycleId) await hunterCycles.updateCycle(cycleId, { searches, phase: 'audit', searchEndedAt: new Date().toISOString() });
+            // 2. Audits of the hunted leads still waiting (this cycle's and earlier ones), until the time budget
+            audited = await this.auditPending(started + totalMs);
+        } catch (e) {
+            cycleError = cycleError || e.message;
+            throw e;
+        } finally {
+            await smsSequenceService.releaseLease('lead_hunter_run', owner);
+            if (cycleId) {
+                await hunterCycles.finishCycle(cycleId, {
+                    startedMs: started, searches, audited, stopReason,
+                    huntedTodayAfter: huntedToday + added, phase: 'done', error: cycleError
+                });
+            }
+        }
+
+        if (added > 0) {
+            await this.notifyAdmins({
+                leadsAdded: added,
+                city: [...new Set(runs.filter(r => r.leadsAdded).map(r => r.city))].join(', '),
+                industry: [...new Set(runs.filter(r => r.leadsAdded).map(r => r.industry))].join(', '),
+                queryTerm: runs.map(r => r.query).join(' | '),
+                addedLeadsList: runs.flatMap(r => r.addedLeads || [])
+            });
+        }
+        if (runs.length || audited) {
+            console.log(`[LeadHunterService] Scheduled cycle: ${added} leads in ${runs.length} search(es) (${huntedToday + added}${dailyTarget ? `/${dailyTarget}` : ''} today), ${audited} audited.`);
+        }
+        if (!runs.length && !audited) return { skipped: !due ? 'not_due' : (targetReached ? 'daily_target' : 'nothing'), huntedToday };
+        return { added, searches: runs.length, audited, huntedToday: huntedToday + added };
+    }
+
+    /**
+     * Audits hunted leads waiting for it (audit_pending), 3 at a time, without PageSpeed, until `deadline`.
+     * A lead is enrolled in a sequence only after this (phone type, franchise).
+     */
+    async auditPending(deadline) {
+        let done = 0;
+        while (Date.now() < deadline - 45 * 1000) {
+            const snap = await db.collection('leads').where('audit_pending', '==', true).limit(3).get();
+            if (snap.empty) break;
+            await Promise.all(snap.docs.map(async (d) => {
+                try {
+                    await leadAuditService.auditLead(d.id, { pageSpeed: false });
+                } catch (e) {
+                    console.warn(`[LeadHunterService] Lead audit error for ${d.id}:`, e.message);
+                }
+                // Cleared even after an error, so a broken lead is not retried forever
+                await d.ref.update({ audit_pending: false }).catch(() => {});
+            }));
+            done += snap.size;
+        }
+        return done;
     }
 
     /**
@@ -295,6 +443,11 @@ class LeadHunterService {
     async runAutonomousHunt(options = {}) {
         if (this.isHunting) {
             return { success: false, message: "Un cycle de prospection est déjà en cours d'exécution.", status: 'in_progress' };
+        }
+        // Fresh config from Firestore; an automatic cycle never runs while paused
+        await this.loadConfig();
+        if (!options.manual && !this.config.isActive) {
+            return { success: false, message: 'Auto-Pilot en pause.', status: 'paused' };
         }
 
         const apiKey = this.config.apiKey || process.env.GOOGLE_PLACES_API_KEY;
@@ -305,60 +458,28 @@ class LeadHunterService {
         this.isHunting = true;
         this.config.status = 'running';
 
-        const maxLeads = parseInt(this.config.leadsPerBatch, 10) || 10;
+        const maxLeads = parseInt(options.maxLeads, 10) || parseInt(this.config.leadsPerBatch, 10) || 10;
         const websiteFilter = this.config.websiteFilter || 'NO_WEBSITE';
         const minReviews = parseInt(this.config.minReviews, 10) || 3;
 
-        // 1. Determine candidate cities based on targetCountry and targetRegion
-        let candidateCities = [];
-        const targetCountry = options.customCountry || this.config.targetCountry || 'CA';
-        const targetRegion = options.customRegion || this.config.targetRegion || 'ALL';
+        // 1-3. City and profession of this search: rotation through the ticked regions' cities × professions
+        // (hunter-cycles.js, shared with the forecast of the next cycles shown in the ERP)
+        const target = hunterCycles.rotationTarget(this.config, this.config.rotationIndex || 0, REGIONS_DATA, DEFAULT_HUNTER_CONFIG.targetIndustries, {
+            customCountry: options.customCountry,
+            customRegion: options.customRegion,
+            customCity: options.customCity,
+            customIndustry: options.customIndustry
+        });
+        const { city, industry } = target;
+        this.config.rotationIndex = target.nextRotationIndex;
 
-        if (targetRegion && targetRegion !== 'ALL' && REGIONS_DATA[targetRegion]) {
-            // Specific Province or State selected
-            candidateCities = [...REGIONS_DATA[targetRegion].cities];
-        } else if (targetCountry === 'CA') {
-            // All Canadian provinces
-            Object.values(REGIONS_DATA)
-                .filter(r => r.country === 'CA')
-                .forEach(r => candidateCities.push(...r.cities));
-        } else if (targetCountry === 'US') {
-            // All US states
-            Object.values(REGIONS_DATA)
-                .filter(r => r.country === 'US')
-                .forEach(r => candidateCities.push(...r.cities));
-        } else {
-            // Both Canada and USA
-            Object.values(REGIONS_DATA).forEach(r => candidateCities.push(...r.cities));
-        }
-
-        if (candidateCities.length === 0) {
-            candidateCities = ['Montreal, QC', 'Toronto, ON', 'Moncton, NB', 'Vancouver, BC', 'Tampa, FL', 'Miami, FL'];
-        }
-
-        // 2. Determine target industry
-        let selectedIndustry = options.customIndustry;
-        if (!selectedIndustry) {
-            if (this.config.targetIndustry === 'CUSTOM' && this.config.customIndustry && this.config.customIndustry.trim()) {
-                selectedIndustry = this.config.customIndustry.trim();
-            } else if (this.config.targetIndustry && this.config.targetIndustry !== 'ALL') {
-                selectedIndustry = this.config.targetIndustry;
-            }
-        }
-
-        // 3. Resolve city and industry with rotation
-        const rot = this.config.rotationIndex || 0;
-        let city = options.customCity || candidateCities[rot % candidateCities.length];
-
-        let industry = selectedIndustry;
-        if (!industry) {
-            const defaultIndustries = (this.config.targetIndustries && this.config.targetIndustries.length > 0)
-                ? this.config.targetIndustries
-                : DEFAULT_HUNTER_CONFIG.targetIndustries;
-            industry = defaultIndustries[Math.floor(rot / candidateCities.length) % defaultIndustries.length];
-        }
-
-        this.config.rotationIndex = (rot + 1) % (candidateCities.length * 50);
+        // Counters of this search, read by the caller even when it throws (cycle history)
+        const stats = options.stats || {};
+        Object.assign(stats, {
+            query: `${industry} in ${city}`, city, industry,
+            region: target.region, country: target.country,
+            found: 0, qualified: 0, duplicates: 0, added: 0
+        });
 
         const queryTerm = `${industry} in ${city}`;
         console.log(`[LeadHunterService] Starting Auto-Pilot cycle for "${queryTerm}" (Target: ${maxLeads} leads, Filter: ${websiteFilter})...`);
@@ -471,6 +592,7 @@ class LeadHunterService {
 
                 for (const place of data.places) {
                     if (leadsAdded >= maxLeads) break;
+                    stats.found++;
 
                     const name = place.displayName?.text || "Unknown";
                     const reviews = place.userRatingCount || 0;
@@ -487,13 +609,14 @@ class LeadHunterService {
                     // If filter is NO_WEBSITE: accept businesses with NO website OR with directory/platform only (e.g. Dash Booking, Fresha, etc.)
                     if (websiteFilter === 'NO_WEBSITE' && hasProprietaryWebsite) continue;
                     if (websiteFilter === 'HAS_WEBSITE' && !hasProprietaryWebsite) continue;
+                    stats.qualified++;
 
                     // Deduplication check
                     const existingSnap = await db.collection('leads')
                         .where('place_id', '==', place.id)
                         .limit(1)
                         .get();
-                    if (!existingSnap.empty) continue;
+                    if (!existingSnap.empty) { stats.duplicates++; continue; }
 
                     // Parse address components
                     let postalCode = '';
@@ -611,6 +734,8 @@ class LeadHunterService {
                         website: website || '',
                         pain_signals: painSignals,
                         status: this.config.autoAuditAndSequence ? 'APPROVED' : 'NEW',
+                        // Not enrolled in a sequence before its audit (phone type, franchise) is done
+                        ...(this.config.autoAuditAndSequence ? { audit_pending: true } : {}),
                         source: 'GOOGLE_PLACES_AUTOPILOT',
                         discovered_query: queryTerm,
                         google_page_rank: pageNum,
@@ -620,6 +745,7 @@ class LeadHunterService {
 
                     const docRef = await db.collection('leads').add(leadData);
                     leadsAdded++;
+                    stats.added = leadsAdded;
                     addedLeadsList.push({ id: docRef.id, name, phone: finalPhone, website });
 
                     console.log(`[LeadHunterService] + AUTOPILOT SAVED: ${name} (${finalPhone}) [${!website ? 'No Web' : (dirInfo.isDirectory ? `Directory: ${dirInfo.platformName}` : 'Has Web')}]`);
@@ -644,7 +770,8 @@ class LeadHunterService {
             }
 
             // Trigger Autonomous Cognitive Audit & Matching Sequence in parallel batches to stay well under 60s
-            if (this.config.autoAuditAndSequence && addedLeadsList.length > 0) {
+            // A scheduled cycle audits afterwards (auditPending), within its own time budget
+            if (this.config.autoAuditAndSequence && addedLeadsList.length > 0 && !options.skipAudit) {
                 console.log(`[LeadHunterService] Launching AI Audit & Sequences for ${addedLeadsList.length} leads in parallel batches...`);
                 const batchSize = 3;
                 for (let i = 0; i < addedLeadsList.length; i += batchSize) {
@@ -659,7 +786,7 @@ class LeadHunterService {
                                 detail: `Analyse du site web et préparation du pitch...`,
                                 leadName: leadItem.name
                             });
-                            await leadAuditService.auditLead(leadItem.id);
+                            await leadAuditService.auditLead(leadItem.id, { pageSpeed: false });
                         } catch (auditErr) {
                             console.warn(`[LeadHunterService] Lead audit error for ${leadItem.id}:`, auditErr.message);
                             aiActivityService.log({
@@ -671,6 +798,7 @@ class LeadHunterService {
                                 leadName: leadItem.name
                             });
                         }
+                        await db.collection('leads').doc(leadItem.id).update({ audit_pending: false }).catch(() => {});
                     }));
                 }
             }
@@ -691,8 +819,57 @@ class LeadHunterService {
             this.config.totalLeadsHunted = (this.config.totalLeadsHunted || 0) + leadsAdded;
             this.config.status = 'idle';
 
-            await db.collection('settings').doc('hunter_autopilot_config').set(this.config, { merge: true });
+            // Only the run results: never isActive or other settings (they may have changed during the cycle)
+            await db.collection('settings').doc('hunter_autopilot_config').set({
+                lastRunAt: nowIso,
+                lastRunSummary: summary,
+                totalLeadsHunted: admin.firestore.FieldValue.increment(leadsAdded),
+                rotationIndex: this.config.rotationIndex ?? 0,
+                status: 'idle'
+            }, { merge: true });
 
+            // A scheduled cycle (several searches) sends one alert at its end instead
+            if (!options.silent) await this.notifyAdmins({ leadsAdded, city, industry, queryTerm, addedLeadsList });
+
+            console.log(`[LeadHunterService] Auto-Pilot cycle complete: ${leadsAdded} leads added for "${queryTerm}".`);
+
+            aiActivityService.log({
+                category: 'search',
+                type: 'cycle_complete',
+                level: 'success',
+                title: `Cycle Auto-Pilot terminé avec succès`,
+                detail: `🎯 ${leadsAdded} leads qualifiés chassés et injectés dans le pipeline commercial pour "${queryTerm}".`
+            });
+
+            return { success: true, ...summary, addedLeads: addedLeadsList };
+
+        } finally {
+            this.isHunting = false;
+            this.config.status = 'idle';
+        }
+    }
+
+    /** "Lancer un cycle immédiat" from the ERP: one search, recorded in the cycle history like a scheduled one. */
+    async runManualCycle(options = {}) {
+        if (this.isHunting) return this.runAutonomousHunt({ ...options, manual: true });
+        const startedMs = Date.now();
+        const stats = {};
+        const cycleId = await hunterCycles.startCycle({ trigger: 'manual', quota: Number(this.config.leadsPerBatch) || 10, phase: 'search' });
+        try {
+            const r = await this.runAutonomousHunt({ ...options, manual: true, stats });
+            await hunterCycles.finishCycle(cycleId, {
+                startedMs, searches: stats.query ? [{ ...stats }] : [], phase: 'done',
+                error: r?.success === false ? (r.message || 'Cycle non exécuté') : null
+            });
+            return r;
+        } catch (e) {
+            await hunterCycles.finishCycle(cycleId, { startedMs, searches: stats.query ? [{ ...stats, error: e.message }] : [], phase: 'done', error: e.message });
+            throw e;
+        }
+    }
+
+    /** Admin SMS + email after a hunt (when turned on in the Auto-Pilot settings). */
+    async notifyAdmins({ leadsAdded, city, industry, queryTerm, addedLeadsList = [] }) {
             // Admin SMS Notification
             if (leadsAdded > 0 && this.config.adminAlertsEnabled && this.config.adminAlertPhone && this.config.notifyOnHunterBatch !== false) {
                 try {
@@ -741,23 +918,6 @@ class LeadHunterService {
                     console.warn('[LeadHunterService] Failed to send admin Email alert:', emailErr.message);
                 }
             }
-
-            console.log(`[LeadHunterService] Auto-Pilot cycle complete: ${leadsAdded} leads added for "${queryTerm}".`);
-
-            aiActivityService.log({
-                category: 'search',
-                type: 'cycle_complete',
-                level: 'success',
-                title: `Cycle Auto-Pilot terminé avec succès`,
-                detail: `🎯 ${leadsAdded} leads qualifiés chassés et injectés dans le pipeline commercial pour "${queryTerm}".`
-            });
-
-            return { success: true, ...summary };
-
-        } finally {
-            this.isHunting = false;
-            this.config.status = 'idle';
-        }
     }
 
     getStatus() {
@@ -776,5 +936,6 @@ class LeadHunterService {
 
 const hunterInstance = new LeadHunterService();
 hunterInstance.REGIONS_DATA = REGIONS_DATA;
+hunterInstance.DEFAULT_INDUSTRIES = DEFAULT_HUNTER_CONFIG.targetIndustries;
 module.exports = hunterInstance;
 

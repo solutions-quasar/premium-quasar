@@ -2,9 +2,9 @@
 // URLs: /d/<slug>/erp   or   /demo/erp.html?id=<id>     (+ ?lang=fr|en, ?design=2)
 // Changes made by the visitor stay in their browser (localStorage) and can be reset.
 import { db } from '../erp/js/firebase-config.js';
-import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=4';
-import { mountVoice, loadCalls } from '/demo/voice-call.js?v=7';
-import { mountQuasarCta } from '/demo/quasar-cta.js?v=2';
+import { mountAgent, loadChat, demoLang } from '/demo/agent-chat.js?v=5';
+import { mountVoice, loadCalls } from '/demo/voice-call.js?v=8';
+import { mountQuasarCta } from '/demo/quasar-cta.js?v=5';
 import { doc, getDoc, collection, getDocs, query, where, limit, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
@@ -534,7 +534,7 @@ async function load() {
 
     const urlLang = params.get('lang');
     // English unless the business is clearly francophone (or ?lang=…)
-    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : demoLang(DEMO);
+    LANG = DEMO.lang2 === 'es' ? 'en' : ['fr', 'en'].includes(urlLang) ? urlLang : demoLang(DEMO);   // Spanish sites: the demo ERP stays in English
     T = TXT[LANG]; document.documentElement.lang = LANG;
     CFG = DEMO.erp?.contacts?.length ? { ...DEMO.erp } : defaultConfig(DEMO);
     CFG.events ||= []; CFG.conversations ||= []; CFG.terms ||= {};

@@ -370,7 +370,12 @@ RÈGLES STRICTES :
 
         // 4. Send SMS via Twilio / Telnyx
         console.log(`[FollowupService] Executing 100% Autonomous Follow-up to ${normalizedPhone}: "${smsMessage}"`);
-        const sendResult = await twilioService.sendSms(normalizedPhone, smsMessage);
+        const sendResult = await twilioService.sendSms({
+            to: normalizedPhone,
+            message: smsMessage,
+            leadContext: leadData || convData,
+            forceProvider: convData.provider === 'telnyx' ? 'telnyx' : null
+        });
 
         if (!sendResult.success) {
             console.error(`[FollowupService] SMS dispatch failed for ${normalizedPhone}:`, sendResult.error);
@@ -555,26 +560,32 @@ RÈGLES STRICTES :
         if (!leadId) return [];
         const snap = await db.collection('crm_followups')
             .where('leadId', '==', leadId)
-            .orderBy('createdAt', 'desc')
-            .limit(20)
+            .limit(50)
             .get();
         const list = [];
         snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        return list;
+        list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        return list.slice(0, 20);
     }
 
     /**
      * List recent follow-ups (all leads) with optional status filter
      */
     async listFollowups({ status, limit = 50 } = {}) {
-        let q = db.collection('crm_followups');
-        if (status) {
-            q = q.where('status', '==', status);
+        let snap;
+        try {
+            let q = db.collection('crm_followups');
+            if (status) q = q.where('status', '==', status);
+            snap = await q.orderBy('dueDate', 'asc').limit(limit).get();
+        } catch (_) {
+            let q = db.collection('crm_followups');
+            if (status) q = q.where('status', '==', status);
+            snap = await q.limit(Math.min(200, limit * 2)).get();
         }
-        const snap = await q.orderBy('dueDate', 'asc').limit(limit).get();
         const list = [];
         snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-        return list;
+        list.sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')));
+        return list.slice(0, limit);
     }
 }
 

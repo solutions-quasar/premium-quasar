@@ -62,7 +62,7 @@ async function sendVideo(demoId, user, { email, phone, subject, message, sms, la
         let text = String(sms || '').trim().slice(0, 600) || (lang === 'fr' ? `Bonjour ! Nous avons préparé une courte vidéo pour ${name} : {link}` : `Hi! We made a short video for ${name}: {link}`);
         text = text.includes('{link}') ? text.replace(/\{link\}/g, url) : `${text} ${url}`;
         let ok = true, error = null;
-        try { await require('../twilio-service').sendSms({ to: phone, message: text }); }
+        try { await require('../twilio-service').sendSms({ to: phone, message: text, leadContext: { address: d.address } }); }
         catch (e) { ok = false; error = String(e.message || e).slice(0, 300); }
         await doc.set({ demoId: ref.id, channel: 'sms', to: phone, message: text, lang, url, at: nowIso(), by: user?.email || null, ok, error });
         results.push({ channel: 'sms', ok, error });
@@ -78,7 +78,7 @@ async function sendVideo(demoId, user, { email, phone, subject, message, sms, la
 const lastHit = new Map();
 const deviceOf = (ua) => /iPad|Tablet/i.test(ua) ? 'tablet' : /Mobi|Android|iPhone/i.test(ua) ? 'mobile' : 'desktop';
 
-async function track(demoId, body, { ua = '' } = {}) {
+async function track(demoId, body, { ua = '', headers = {} } = {}) {
     const s = String(body?.s || '');
     if (!/^[a-z0-9]{12,40}$/i.test(s)) throw err('bad_session');
     const kind = body.kind === 'site' ? 'site' : 'video';
@@ -102,7 +102,16 @@ async function track(demoId, body, { ua = '' } = {}) {
 
     const next = {
         demoId: demoRef.id, kind, lastAt: now,
-        ...(cur ? {} : { startedAt: now, sendId, device: deviceOf(ua), played: false, watched: 0, maxPos: 0, ended: false, cta: false, seconds: 0 }),
+        ...(cur ? {} : {
+            startedAt: now, sendId, device: deviceOf(ua), played: false, watched: 0, maxPos: 0, ended: false, cta: false, seconds: 0,
+            // Which device: model + browser, the browser's id (groups visits by device, same id as on the quote page),
+            // place when the hosting layer gives it, where the visitor came from
+            deviceLabel: require('../quotes/opens').deviceLabel(ua), geo: require('../quotes/opens').geoOf(headers),
+            vid: String(body.vid || '').replace(/[^\w-]/g, '').slice(0, 40) || null,
+            ref: String(body.ref || '').replace(/[^\w.-]/g, '').slice(0, 80) || null,
+            lang: String(body.lang || '').replace(/[^\w-]/g, '').slice(0, 10) || null,
+            screen: String(body.screen || '').replace(/[^\d×x]/g, '').slice(0, 12) || null
+        }),
         ...(duration ? { duration } : {})
     };
     if (cur && !cur.sendId && sendId) next.sendId = sendId;
@@ -111,6 +120,7 @@ async function track(demoId, body, { ua = '' } = {}) {
     if (body.watched != null) next.watched = Math.max(cur?.watched || 0, Math.min(num(body.watched, 7200), duration ? duration * 3 : 7200));
     if (body.pos != null) next.maxPos = Math.max(cur?.maxPos || 0, Math.min(num(body.pos, 3600), duration || 3600));
     if (body.seconds != null) next.seconds = Math.max(cur?.seconds || 0, num(body.seconds, 86400));
+    if (body.depth != null) next.depth = Math.max(cur?.depth || 0, num(body.depth, 100));
     if (type === 'ended') { next.ended = true; next.played = true; next.maxPos = duration || next.maxPos || cur?.maxPos || 0; }
     if (type === 'cta') next.cta = true;
     await ref.set(next, { merge: true });
@@ -175,7 +185,7 @@ async function history({ demoId = '', limit = 200 } = {}) {
             const x = d.data();
             const pct = x.duration ? Math.min(100, Math.round(100 * (x.maxPos || 0) / x.duration)) : 0;
             const s = x.sendId ? sendMap[x.sendId] : null;
-            return { type: 'visit', id: d.id, at: x.startedAt, lastAt: x.lastAt, demoId: x.demoId, kind: x.kind, device: x.device, sendId: x.sendId || null, via: s ? s.channel : x.sendId ? 'link' : null, played: !!x.played, watched: Math.round(x.watched || 0), duration: Math.round(x.duration || 0), pct, ended: !!x.ended, cta: !!x.cta, seconds: Math.round(x.seconds || 0) };
+            return { type: 'visit', id: d.id, at: x.startedAt, lastAt: x.lastAt, demoId: x.demoId, kind: x.kind, device: x.device, sendId: x.sendId || null, via: s ? s.channel : x.sendId ? 'link' : null, played: !!x.played, watched: Math.round(x.watched || 0), duration: Math.round(x.duration || 0), pct, ended: !!x.ended, cta: !!x.cta, seconds: Math.round(x.seconds || 0), deviceLabel: x.deviceLabel || null, vid: x.vid || null, geo: x.geo || null, ref: x.ref || null, depth: Math.round(x.depth || 0) };
         })
     ].filter(i => i.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, limit)
         .map(i => ({ ...i, demo: names[i.demoId] || { name: '(démo supprimée)' } }));

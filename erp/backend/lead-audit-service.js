@@ -423,7 +423,11 @@ class LeadAuditService {
      * Search Google & the web (DuckDuckGo + Google fallback) for a business's real website
      * when it is missing from Google Places / Google Business Profile
      */
-    async searchWebForBusinessWebsite(businessName, city = '', province = '', phone = '') {
+    /**
+     * @param {string} [country] 'US' | 'CA' — the search runs in that country's Google (a US business searched
+     *   in Google Canada in French came back with unrelated directories, so its site was never found)
+     */
+    async searchWebForBusinessWebsite(businessName, city = '', province = '', phone = '', country = '') {
         if (!businessName || typeof businessName !== 'string' || businessName.trim() === '') {
             return { found: false, url: null };
         }
@@ -459,6 +463,14 @@ class LeadAuditService {
         };
 
         const candidateUrls = [];
+        const aiGuesses = new Set(); // URLs only guessed by the AI: kept only if the site answers and matches
+
+        // Google region / language of the business (US → google.com in English; Quebec → French)
+        const CA_PROVINCES = ['QC', 'ON', 'BC', 'AB', 'MB', 'SK', 'NS', 'NB', 'NL', 'PE', 'YT', 'NT', 'NU'];
+        const provCode = cleanProv.toUpperCase().slice(0, 2);
+        const isUs = String(country).toUpperCase() === 'US' || (!country && provCode && !CA_PROVINCES.includes(provCode) && /^[A-Z]{2}$/.test(cleanProv.toUpperCase()));
+        const gl = isUs ? 'us' : 'ca';
+        const hl = isUs ? 'en' : (provCode === 'QC' || provCode === 'NB' ? 'fr' : 'en');
 
         // 1. Serper.dev Google Search API (Fast, structured, real-time Google Search)
         const serperApiKey = process.env.SERPER_API_KEY;
@@ -467,8 +479,8 @@ class LeadAuditService {
                 console.log(`[LeadAuditService] Querying Serper.dev Google Search for "${query}"...`);
                 const serperResp = await axios.post('https://google.serper.dev/search', {
                     q: query,
-                    gl: 'ca',
-                    hl: 'fr'
+                    gl,
+                    hl
                 }, {
                     headers: {
                         'X-API-KEY': serperApiKey,
@@ -551,6 +563,7 @@ class LeadAuditService {
                         const rootUrl = `${parsedAiUrl.protocol}//${parsedAiUrl.hostname}`;
                         console.log(`[LeadAuditService] OpenAI suggested candidate URL: ${rootUrl}`);
                         candidateUrls.push(rootUrl);
+                        aiGuesses.add(rootUrl);
                     }
                 }
             } catch (aiErr) {
@@ -591,7 +604,7 @@ class LeadAuditService {
         // 2. Google Search Fallback if DuckDuckGo didn't find candidate
         if (candidateUrls.length === 0) {
             try {
-                const gUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&hl=fr&gl=ca`;
+                const gUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}&hl=${hl}&gl=${gl}`;
                 const respG = await axios.get(gUrl, {
                     headers: {
                         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 SolutionsQuasarHunter/2.0',
@@ -626,7 +639,7 @@ class LeadAuditService {
             .split(/\s+/)
             .filter(w => w.length >= 4 && !['inc', 'ltd', 'corp', 'clinic', 'clinique', 'salon', 'services', 'groupe'].includes(w));
 
-        for (const candidate of candidateUrls.slice(0, 3)) {
+        for (const candidate of candidateUrls.slice(0, 5)) {
             try {
                 const testResp = await axios.get(candidate, {
                     timeout: 6000,
@@ -655,13 +668,11 @@ class LeadAuditService {
             } catch (_) {}
         }
 
-        // If candidates found and domain resembles business name, return top candidate
-        if (candidateUrls.length > 0) {
-            const topCandidate = candidateUrls[0];
-            const candHost = new URL(topCandidate).hostname.toLowerCase();
-            if (nameKeywords.some(kw => candHost.includes(kw))) {
-                return { found: true, url: topCandidate, source: 'web_search_domain_heuristic' };
-            }
+        // A search result whose domain carries the business name (the site may block our visit). Never an AI
+        // guess alone: it invented "thetotalyoumedicalspa"-style domains that were then taken as the real site.
+        const byDomain = candidateUrls.find(c => !aiGuesses.has(c) && nameKeywords.some(kw => new URL(c).hostname.toLowerCase().includes(kw)));
+        if (byDomain) {
+            return { found: true, url: byDomain, source: 'web_search_domain_heuristic' };
         }
 
         return { found: false, url: null };
@@ -1260,7 +1271,13 @@ class LeadAuditService {
     /**
      * Audit single lead using Crawler + Anti-Homonym Triangulation + OpenAI Cognitive Audit
      */
-    async auditLead(leadId) {
+    /**
+     * @param {object} [opts]
+     * @param {boolean} [opts.pageSpeed=true] false for automatic audits: PageSpeed takes 10-18 s a lead and
+     *   only feeds the "slow / outdated site" pitch (lab speed is not a claim we make to prospects)
+     */
+    async auditLead(leadId, opts = {}) {
+        const runPageSpeed = opts.pageSpeed !== false;
         console.log(`[LeadAuditService] Starting audit for lead: ${leadId}`);
 
         // 1. Fetch lead from Firestore
@@ -1296,7 +1313,8 @@ class LeadAuditService {
                 lead.business_name || lead.name,
                 lead.city || '',
                 lead.state || lead.province || '',
-                lead.phone || lead.phone_number || ''
+                lead.phone || lead.phone_number || '',
+                lead.country || ''
             );
 
             if (searchDiscovery.found && searchDiscovery.url) {
@@ -1324,7 +1342,8 @@ class LeadAuditService {
                 lead.business_name || lead.name,
                 lead.city || '',
                 lead.state || lead.province || '',
-                lead.phone || lead.phone_number || ''
+                lead.phone || lead.phone_number || '',
+                lead.country || ''
             );
 
             if (searchDiscovery.found && searchDiscovery.url) {
@@ -1358,7 +1377,7 @@ class LeadAuditService {
         // 2a. Real Google PageSpeed Insights Analysis
         let pagespeedMetrics = null;
         const validSiteUrl = crawlResult.finalUrl || websiteToCrawl;
-        if (crawlResult.reachable && !isDirectoryOnly && !crawlResult.isDirectoryProfile && validSiteUrl) {
+        if (runPageSpeed && crawlResult.reachable && !isDirectoryOnly && !crawlResult.isDirectoryProfile && validSiteUrl) {
             pagespeedMetrics = await this.fetchPageSpeedMetrics(validSiteUrl);
             if (pagespeedMetrics) {
                 aiActivityService.log({
@@ -1924,14 +1943,15 @@ class LeadAuditService {
                 .limit(batchSize)
                 .get();
 
-            snapLeads.forEach(doc => candidates.push({ id: doc.id, col: 'leads', ...doc.data() }));
+            // Leads still waiting for the Lead Hunter's own audit are left to it (no double audit)
+            snapLeads.forEach(doc => { if (doc.data().audit_pending !== true) candidates.push({ id: doc.id, col: 'leads', ...doc.data() }); });
 
             // 2. If candidates < batchSize, search leads without audit_date
             if (candidates.length < batchSize) {
                 const snapAll = await db.collection('leads').limit(batchSize * 3).get();
                 snapAll.forEach(doc => {
                     const data = doc.data();
-                    if (!data.audit_date && !data.leadCategory && !candidates.some(c => c.id === doc.id)) {
+                    if (!data.audit_date && !data.leadCategory && data.audit_pending !== true && !candidates.some(c => c.id === doc.id)) {
                         candidates.push({ id: doc.id, col: 'leads', ...data });
                     }
                 });
@@ -1956,7 +1976,7 @@ class LeadAuditService {
 
             for (const item of candidates.slice(0, batchSize)) {
                 try {
-                    const res = await this.auditLead(item.id);
+                    const res = await this.auditLead(item.id, { pageSpeed: false });
                     results.push(res);
                 } catch (itemErr) {
                     console.error(`[LeadAuditService] Error auditing lead ${item.id}:`, itemErr.message);

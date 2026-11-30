@@ -68,6 +68,16 @@ export async function initAiAgents() {
             .aia-card-title { font-weight:700; font-size:1rem; margin-bottom:4px; }
             .aia-help { color:var(--text-muted); font-size:.8rem; line-height:1.45; margin-bottom:.9rem; }
             .aia-chip { display:inline-flex; align-items:center; gap:4px; font-size:.72rem; font-weight:700; padding:2px 8px; border-radius:20px; border:1px solid var(--border); color:var(--text-muted); white-space:nowrap; }
+            .aia-sec-label { font-size:.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); padding:10px 12px 4px; display:flex; justify-content:space-between; align-items:center; }
+            .aia-internal-card { cursor:pointer; border-radius:10px; padding:10px 12px; display:flex; align-items:center; gap:10px; border:1px solid rgba(223,165,58,.42); background:linear-gradient(135deg, rgba(223,165,58,.14), rgba(223,165,58,.04)); transition:border-color .15s, background .15s; margin-bottom:6px; }
+            .aia-internal-card:hover, .aia-internal-card.active { border-color:var(--gold); background:linear-gradient(135deg, rgba(223,165,58,.24), rgba(223,165,58,.09)); box-shadow:0 0 0 1px rgba(223,165,58,.25); }
+            .aia-badge { display:inline-flex; align-items:center; font-size:.64rem; font-weight:700; text-transform:uppercase; letter-spacing:.04em; padding:2px 6px; border-radius:999px; flex-shrink:0; }
+            .aia-badge.internal { background:rgba(223,165,58,.22); color:var(--gold); border:1px solid rgba(223,165,58,.45); }
+            .aia-badge.partner { background:rgba(96,165,250,.15); color:#93C5FD; border:1px solid rgba(96,165,250,.35); }
+            .aia-badge.client { background:rgba(255,255,255,.06); color:#94A3B8; }
+            .aia-search-wrap { padding:4px 10px 6px; }
+            .aia-search-input { width:100%; box-sizing:border-box; background:var(--bg-dark); border:1px solid var(--border); border-radius:8px; color:var(--text-main); padding:7px 10px; font-size:.78rem; }
+            .aia-search-input:focus { outline:none; border-color:var(--gold); }
             .aia-settings-body { display:flex; flex-direction:column; }
             .aia-settings-body #set-portal-title, .aia-settings-body #set-portal-title ~ div { order:1; }
             .aia-settings-body #resend-settings-form + hr { order:4; }
@@ -80,7 +90,7 @@ export async function initAiAgents() {
             }
             @container aia (max-width: 900px) {
                 .aia-layout { flex-direction:column; height:auto; }
-                .aia-projects { width:auto; height:auto; max-height:230px; }
+                .aia-projects { width:auto; height:auto; max-height:280px; }
                 .aia-projects > div:first-child { padding:.9rem 1rem !important; }
                 .aia-main { height:auto; min-height:var(--aia-h, calc(100vh - 140px)); }
             }
@@ -98,19 +108,35 @@ export async function initAiAgents() {
         </style>
         <div class="aia-root">
         <div class="aia-layout">
-            <!-- Left Panel: Projects -->
+            <!-- Left Panel: Quasar Internal + Client/Partner Companies -->
             <div class="aia-projects">
-                <div style="padding: 1.5rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                    <span class="text-h" style="font-size:1.1rem; margin:0;">${mpL('Projets clients', 'Client projects')}</span>
-                    <button class="icon-btn text-gold" onclick="openProjectModal()"><span class="material-icons">add</span></button>
+                <div style="padding: 1.1rem 1.25rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                    <span class="text-h" style="font-size:1.05rem; margin:0;">${mpL('Agents IA', 'AI Agents')}</span>
+                    <button class="icon-btn text-gold" title="${mpL('Ajouter une entreprise', 'Add company')}" onclick="openProjectModal()"><span class="material-icons">add</span></button>
                 </div>
-                <div style="padding:10px 10px 0;">
-                    <div id="aia-pricing-link" class="nav-item" style="cursor:pointer; border-radius:8px; padding:10px 12px; gap:10px; border:1px solid rgba(223,165,58,.3); overflow:hidden; box-sizing:border-box; max-width:100%;" onclick="window.agent_openPricing()">
-                        <span class="material-icons" style="color:var(--gold); font-size:1.2rem; flex-shrink:0;">payments</span>
-                        <div style="flex:1; min-width:0; white-space:normal; line-height:1.3;"><div style="font-weight:600; font-size:.9rem; overflow-wrap:anywhere;">${mpL('Tarifs et abonnements', 'Pricing and subscriptions')}</div><div class="text-muted" style="font-size:.72rem; overflow-wrap:anywhere;">${mpL('Tous les clients, grille de prix', 'All clients, price list')}</div></div>
+
+                <!-- Pinned Block 1: Internal Quasar Workspace + Pricing Overview -->
+                <div style="padding:8px 10px 10px; border-bottom:1px solid var(--border); background:rgba(255,255,255,.01);">
+                    <div class="aia-sec-label" style="padding:2px 4px 6px;">
+                        <span>${mpL('Espace Interne', 'Internal Workspace')}</span>
+                        <span class="aia-badge internal">Quasar</span>
+                    </div>
+                    <div id="ai-quasar-internal-slot"></div>
+                    <div id="aia-pricing-link" class="nav-item" style="cursor:pointer; border-radius:8px; padding:9px 11px; gap:10px; border:1px solid rgba(255,255,255,.08); overflow:hidden; box-sizing:border-box; max-width:100%;" onclick="window.agent_openPricing()">
+                        <span class="material-icons" style="color:var(--gold); font-size:1.15rem; flex-shrink:0;">payments</span>
+                        <div style="flex:1; min-width:0; white-space:normal; line-height:1.25;"><div style="font-weight:600; font-size:.84rem; overflow-wrap:anywhere;">${mpL('Tarifs et abonnements', 'Pricing and subscriptions')}</div><div class="text-muted" style="font-size:.7rem; overflow-wrap:anywhere;">${mpL('Tous les clients, grille de prix', 'All clients, price list')}</div></div>
                     </div>
                 </div>
-                <div id="ai-project-list" style="flex:1; overflow-y:auto; padding: 10px;">
+
+                <!-- Block 2: External Companies (Clients & Digital Investment Partners) -->
+                <div class="aia-sec-label">
+                    <span>${mpL('Entreprises Clientes & Partenaires', 'Client & Partner Companies')}</span>
+                    <span id="ai-companies-count" class="text-muted" style="font-size:.7rem;"></span>
+                </div>
+                <div class="aia-search-wrap">
+                    <input type="search" id="ai-project-search" class="aia-search-input" placeholder="${mpL('Rechercher une entreprise…', 'Search company…')}" oninput="window.filterAiCompanies(this.value)">
+                </div>
+                <div id="ai-project-list" style="flex:1; overflow-y:auto; padding: 4px 10px 10px;">
                     <div class="text-center text-muted text-sm mt-4">${mpL('Chargement…', 'Loading…')}</div>
                 </div>
             </div>
@@ -119,15 +145,15 @@ export async function initAiAgents() {
             <div class="aia-main">
                 <div id="ai-agent-header">
                     <div>
-                        <div class="text-h" style="margin:0;">${mpL('Choisissez un projet', 'Pick a project')}</div>
-                        <div class="text-sm text-muted">${mpL('Un projet = un client : ses agents, sa messagerie, son téléphone, son forfait.', 'One project = one client: their agents, messaging, phone and plan.')}</div>
+                        <div class="text-h" style="margin:0;">${mpL('Choisissez une entreprise', 'Pick a company')}</div>
+                        <div class="text-sm text-muted">${mpL('Une entreprise = ses agents IA, sa messagerie, son téléphone et son forfait.', 'One company = their AI agents, messaging, phone and plan.')}</div>
                     </div>
                 </div>
                 
                 <div id="ai-agent-content">
                     <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; color:var(--text-muted);">
                         <span class="material-icons" style="font-size:4rem; margin-bottom:1rem; opacity:0.5;">smart_toy</span>
-                        <div>${mpL('Choisissez ou créez un projet à gauche.', 'Pick or create a project on the left.')}</div>
+                        <div>${mpL('Choisissez ou ajoutez une entreprise à gauche.', 'Pick or add a company on the left.')}</div>
                     </div>
                 </div>
             </div>
@@ -247,10 +273,51 @@ window.addEventListener('popstate', () => { restoreFromUrl(); });
 
 // --- PROJECT LOGIC ---
 
+let companySearchQuery = '';
+function isQuasarInternal(p) {
+    if (!p) return false;
+    if (p.isInternal === true || p.type === 'internal') return true;
+    const n = String(p.name || '').trim().toLowerCase();
+    const c = String(p.clientName || '').trim().toLowerCase();
+    return n === 'quasar' || n === 'solutions quasar' || n === 'premium quasar' || n.includes('solutions quasar') || c.includes('solutions quasar');
+}
+
+window.filterAiCompanies = (val) => {
+    companySearchQuery = String(val || '').trim().toLowerCase();
+    renderProjectList(false);
+};
+
+window.openOrCreateQuasarInternal = async () => {
+    await projectsLoaded;
+    let internalId = null;
+    projectsCache.forEach((data, id) => {
+        if (!internalId && isQuasarInternal(data)) internalId = id;
+    });
+    if (internalId) {
+        return window.selectProject(internalId);
+    }
+    try {
+        const ref = await addDoc(collection(db, "ai_projects"), {
+            name: 'Solutions Quasar',
+            clientName: 'Solutions Quasar (Interne)',
+            isInternal: true,
+            type: 'internal',
+            description: mpL('Agents IA internes, réceptionniste vocale et messagerie de Solutions Quasar', 'Internal AI agents, voice receptionist and messaging for Solutions Quasar'),
+            createdAt: new Date().toISOString()
+        });
+        await renderProjectList(true);
+        await window.selectProject(ref.id);
+    } catch (e) {
+        window.showToast?.(e.message, 'error');
+    }
+};
+
 // Projects are read once; selecting a project only re-renders the list from memory.
 // renderProjectList(true) re-reads them (after creating or renaming a project).
 async function renderProjectList(force = false) {
     const listEl = document.getElementById('ai-project-list');
+    const internalSlot = document.getElementById('ai-quasar-internal-slot');
+    const countEl = document.getElementById('ai-companies-count');
     if (!listEl) return;
     try {
         if (force || !projectsLoaded) {
@@ -261,28 +328,76 @@ async function renderProjectList(force = false) {
         }
         await projectsLoaded;
 
-        if (!projectsCache.size) {
+        const internalItems = [];
+        const externalItems = [];
+        projectsCache.forEach((data, id) => {
+            if (isQuasarInternal(data)) internalItems.push({ id, ...data });
+            else externalItems.push({ id, ...data });
+        });
+        externalItems.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+
+        if (internalSlot) {
+            if (internalItems.length) {
+                internalSlot.innerHTML = internalItems.map(item => {
+                    const isActive = activeProjectId === item.id;
+                    return `
+                        <div class="aia-internal-card ${isActive ? 'active' : ''}" onclick="selectProject('${item.id}')">
+                            <span class="material-icons" style="color:var(--gold); font-size:1.25rem; flex-shrink:0;">auto_awesome</span>
+                            <div style="flex:1; min-width:0;">
+                                <div style="font-weight:700; font-size:.88rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${item.name}</div>
+                                <div class="text-muted" style="font-size:.71rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${mpL('Agents IA & Téléphonie Quasar', 'Quasar AI Agents & Voice')}</div>
+                            </div>
+                            <span class="material-icons" style="color:var(--gold); font-size:1.1rem;">chevron_right</span>
+                        </div>`;
+                }).join('');
+            } else {
+                internalSlot.innerHTML = `
+                    <div class="aia-internal-card" onclick="window.openOrCreateQuasarInternal()">
+                        <span class="material-icons" style="color:var(--gold); font-size:1.25rem; flex-shrink:0;">auto_awesome</span>
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:700; font-size:.88rem; color:#fff;">Solutions Quasar</div>
+                            <div class="text-muted" style="font-size:.71rem;">${mpL('Activer l\'espace IA interne Quasar', 'Initialize Quasar internal AI workspace')}</div>
+                        </div>
+                        <span class="material-icons" style="color:var(--gold); font-size:1.1rem;">add_circle_outline</span>
+                    </div>`;
+            }
+        }
+
+        if (countEl) countEl.textContent = `${externalItems.length}`;
+
+        const filteredExternal = companySearchQuery
+            ? externalItems.filter(it => `${it.name || ''} ${it.clientName || ''}`.toLowerCase().includes(companySearchQuery))
+            : externalItems;
+
+        if (!filteredExternal.length) {
             listEl.innerHTML = `
-                <div class="text-center text-muted text-sm" style="padding:2rem;">
-                    ${mpL('Aucun projet pour l\x27instant.', 'No projects yet.')}<br>
-                    <a href="#" onclick="openProjectModal()" style="color:var(--gold);">${mpL('Créer un projet', 'Create one')}</a>
+                <div class="text-center text-muted text-sm" style="padding:1.5rem 1rem;">
+                    ${companySearchQuery
+                        ? mpL('Aucune entreprise ne correspond à la recherche.', 'No matching company.')
+                        : `${mpL('Aucune entreprise cliente ou partenaire.', 'No client or partner companies yet.')}<br><a href="#" onclick="openProjectModal()" style="color:var(--gold);">${mpL('Ajouter une entreprise', 'Add one')}</a>`}
                 </div>`;
             return;
         }
 
         let html = '';
-        projectsCache.forEach((data, id) => {
-            const doc = { id };
-            const isActive = activeProjectId === id;
+        filteredExternal.forEach((data) => {
+            const isActive = activeProjectId === data.id;
+            const isPartner = Boolean(data.partnerId);
+            const badge = isPartner
+                ? `<span class="aia-badge partner" title="${mpL('Entreprise partenaire (Investissement Digital)', 'Digital Investment Partner')}">${mpL('Partenaire', 'Partner')}</span>`
+                : `<span class="aia-badge client">${mpL('Client', 'Client')}</span>`;
             html += `
                 <div class="nav-item ${isActive ? 'active' : ''}" 
-                     style="cursor:pointer; border-radius:8px; margin-bottom:5px; padding:12px;"
-                     onclick="selectProject('${doc.id}')">
-                    <div style="flex:1; overflow:hidden;">
-                        <div style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${data.name}</div>
-                        <div class="text-muted text-sm" style="font-size:0.75rem;">${data.clientName || mpL('Client inconnu', 'Unknown client')}</div>
+                     style="cursor:pointer; border-radius:8px; margin-bottom:5px; padding:10px 11px; gap:8px;"
+                     onclick="selectProject('${data.id}')">
+                    <div style="flex:1; overflow:hidden; min-width:0;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                            <div style="font-weight:600; font-size:.88rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${data.name}</div>
+                            ${badge}
+                        </div>
+                        <div class="text-muted text-sm" style="font-size:0.73rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${data.clientName || mpL('Entreprise externe', 'External company')}</div>
                     </div>
-                    <span class="material-icons text-muted" style="font-size:1.2rem;">chevron_right</span>
+                    <span class="material-icons text-muted" style="font-size:1.1rem; flex-shrink:0;">chevron_right</span>
                 </div>
             `;
         });
@@ -290,7 +405,7 @@ async function renderProjectList(force = false) {
 
     } catch (e) {
         console.error("Error loading projects:", e);
-        listEl.innerHTML = `<div class="text-danger text-center p-3">${mpL('Impossible de charger les projets', 'Error loading projects')}</div>`;
+        listEl.innerHTML = `<div class="text-danger text-center p-3">${mpL('Impossible de charger les entreprises', 'Error loading companies')}</div>`;
     }
 }
 
@@ -319,21 +434,29 @@ window.selectProject = async (id, json) => {
             if (activeProjectId !== id) return;
             projectVerified = !!data.verified;
             const el = document.getElementById('aia-conn');
-            if (el && data.verified) el.innerHTML = `<span class="status-badge status-client" title="${mpL('La base de données du client est connectée : outils avancés disponibles.', 'The client\'s database is connected: advanced tools available.')}">${mpL('Base client connectée', 'Client DB connected')}</span>`;
+            if (el && data.verified) el.innerHTML = `<span class="status-badge status-client" title="${mpL('La base de données est connectée : outils avancés disponibles.', 'The database is connected: advanced tools available.')}">${mpL('Base connectée', 'DB connected')}</span>`;
         })
         .catch(() => {
             if (activeProjectId !== id) return;
             const el = document.getElementById('aia-conn');
             if (el) el.innerHTML = `<span class="status-badge status-lead">${mpL('Serveur injoignable', 'Server offline')}</span>`;
         });
+    const isInternal = isQuasarInternal(currentProject);
+    const subtitleHtml = isInternal
+        ? `<div class="text-sm text-muted">${mpL('Espace IA interne de Solutions Quasar (agents, réceptionniste vocale & messagerie)', 'Solutions Quasar internal AI workspace (agents, voice receptionist & messaging)')}</div>`
+        : `<div class="text-sm text-muted">${currentProject.partnerId ? mpL('Entreprise partenaire', 'Partner company') : mpL('Client', 'Client')} : ${currentProject.clientName || currentProject.name}</div>`;
+    const badgeHtml = isInternal
+        ? `<span class="aia-badge internal">${mpL('Interne · Quasar', 'Internal · Quasar')}</span>`
+        : (currentProject.partnerId ? `<span class="aia-badge partner">${mpL('Investissement Digital', 'Digital Investment')}</span>` : '');
     const header = document.getElementById('ai-agent-header');
     header.innerHTML = `
         <div class="aia-title">
-            <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+            <div style="display:flex; align-items:center; gap:10px; min-width:0; flex-wrap:wrap;">
                 <div class="text-h" style="margin:0;">${currentProject.name}</div>
+                ${badgeHtml}
                 <span style="flex-shrink:0;">${connStatus}</span>
             </div>
-            <div class="text-sm text-muted">${mpL('Client', 'Client')} : ${currentProject.clientName}</div>
+            ${subtitleHtml}
         </div>
         <div class="aia-tabs">
             ${Object.entries(PROJECT_TABS()).map(([k, t]) => `
@@ -375,13 +498,19 @@ window.agent_openPromptGenerator = async (agentId) => {
 };
 
 // Project tabs, in the order a client is set up. Each tab opens with a one-line explanation.
-const PROJECT_TABS = () => ({
-    agents: { icon: 'smart_toy', label: mpL('Agents', 'Agents'), intro: mpL('Les assistants IA de ce client : ce qu\'ils savent, comment ils se comportent et où ils répondent.', 'This client\'s AI assistants: what they know, how they behave and where they answer.') },
-    messaging: { icon: 'forum', label: mpL('Messagerie', 'Messaging'), intro: mpL('La boîte de réception du client, ses canaux connectés (Messenger, Instagram, WhatsApp, courriel, SMS) et l\'intégration dans d\'autres apps.', 'The client\'s inbox, connected channels (Messenger, Instagram, WhatsApp, email, SMS) and embedding in other apps.') },
-    voice: { icon: 'support_agent', label: mpL('Téléphone', 'Phone'), intro: mpL('L\'agent vocal : numéro de téléphone, où vont les alertes, heures de rendez-vous et appels reçus.', 'The voice agent: phone number, where alerts go, booking hours and received calls.') },
-    billing: { icon: 'workspace_premium', label: mpL('Forfait', 'Plan'), intro: mpL('L\'offre de ce client, son abonnement, sa consommation et ses factures. La grille commune se trouve dans « Tarifs et abonnements ».', 'This client\'s offer, subscription, usage and invoices. The shared price list is in "Pricing and subscriptions".') },
-    settings: { icon: 'settings', label: mpL('Réglages', 'Settings'), intro: mpL('Accès du client à son portail, adresse d\'envoi des courriels et, en option, connexion à la base de données du client.', 'Client portal access, sending email address and, optionally, the connection to the client\'s own database.') }
-});
+const PROJECT_TABS = () => {
+    const isInternal = isQuasarInternal(currentProject);
+    const tabs = {
+        agents: { icon: 'smart_toy', label: mpL('Agents', 'Agents'), intro: isInternal ? mpL('Les assistants IA internes de Solutions Quasar : ce qu\'ils savent, comment ils se comportent et où ils répondent.', 'Solutions Quasar\'s internal AI assistants: what they know, how they behave and where they answer.') : mpL('Les assistants IA de cette entreprise : ce qu\'ils savent, comment ils se comportent et où ils répondent.', 'This company\'s AI assistants: what they know, how they behave and where they answer.') },
+        messaging: { icon: 'forum', label: mpL('Messagerie', 'Messaging'), intro: mpL('La boîte de réception omnicanale, les canaux connectés (Messenger, Instagram, WhatsApp, courriel, SMS) et l\'intégration.', 'The omnichannel inbox, connected channels (Messenger, Instagram, WhatsApp, email, SMS) and embedding.') },
+        voice: { icon: 'support_agent', label: mpL('Téléphone', 'Phone'), intro: mpL('L\'agent vocal : numéro de téléphone, où vont les alertes, heures de rendez-vous et appels reçus.', 'The voice agent: phone number, where alerts go, booking hours and received calls.') },
+        ...(!isInternal ? {
+            billing: { icon: 'workspace_premium', label: mpL('Forfait', 'Plan'), intro: mpL('L\'offre de cette entreprise, son abonnement, sa consommation et ses factures. La grille commune se trouve dans « Tarifs et abonnements ».', 'This company\'s offer, subscription, usage and invoices. The shared price list is in "Pricing and subscriptions".') }
+        } : {}),
+        settings: { icon: 'settings', label: mpL('Réglages', 'Settings'), intro: mpL('Accès au portail, adresse d\'envoi des courriels et, en option, connexion à la base de données.', 'Portal access, sending email address and, optionally, the database connection.') }
+    };
+    return tabs;
+};
 const tabIntro = (tab) => { const t = PROJECT_TABS()[tab]; return t ? `<div class="aia-intro"><span class="material-icons">${t.icon}</span><span>${t.intro}</span></div>` : ''; };
 
 let currentProjectTab = 'agents';
@@ -600,13 +729,13 @@ window.openProjectModal = async () => {
         <div class="crm-modal-overlay" onclick="document.getElementById('ai-modal-host').innerHTML=''">
             <div class="crm-modal-content" onclick="event.stopPropagation()">
                 <div class="crm-modal-header">
-                    <div class="text-h">${mpL('Nouveau projet client', 'New client project')}</div>
+                    <div class="text-h">${mpL('Nouvelle entreprise', 'New company')}</div>
                     <button class="icon-btn" onclick="document.getElementById('ai-modal-host').innerHTML=''"><span class="material-icons">close</span></button>
                 </div>
                 <div class="crm-modal-body">
                     <form id="new-project-form">
                         <div class="form-group">
-                            <label class="form-label">${mpL('Nom du projet', 'Project name')}</label>
+                            <label class="form-label">${mpL('Nom de l\'entreprise', 'Company name')}</label>
                             <input type="text" id="proj-name" class="form-input" placeholder="${mpL('ex. Garage Leblanc', 'e.g. Leblanc Garage')}" required>
                         </div>
                         <div class="form-group">
@@ -617,9 +746,9 @@ window.openProjectModal = async () => {
                         </div>
                         <div class="form-group">
                             <label class="form-label">Description</label>
-                            <textarea id="proj-desc" class="form-input" rows="3" placeholder="${mpL('À quoi sert ce projet…', 'What this project is for…')}"></textarea>
+                            <textarea id="proj-desc" class="form-input" rows="3" placeholder="${mpL('Secteur, activité ou notes…', 'Industry, activity or notes…')}"></textarea>
                         </div>
-                        <button type="submit" class="btn btn-primary btn-block mt-3">${mpL('Créer le projet', 'Create project')}</button>
+                        <button type="submit" class="btn btn-primary btn-block mt-3">${mpL('Ajouter l\'entreprise', 'Add company')}</button>
                     </form>
                 </div>
             </div>
@@ -645,7 +774,7 @@ window.openProjectModal = async () => {
 
             document.getElementById('ai-modal-host').innerHTML = '';
             renderProjectList(true);
-            window.showToast(mpL('Projet créé.', 'Project created.'), 'success');
+            window.showToast(mpL('Entreprise ajoutée.', 'Company added.'), 'success');
         } catch (err) {
             console.error(err);
             window.showToast(err.message, 'error');
@@ -749,9 +878,9 @@ async function renderSettingsTab(host) {
                     <hr style="border:0; border-top:1px solid #333; margin:2rem 0;">
 
                     <div style="border:1px solid rgba(239,68,68,.4); border-radius:12px; padding:1.25rem; background:rgba(239,68,68,.04);">
-                        <div class="aia-card-title" style="color:#ef4444;">${mpL('Supprimer ce projet', 'Delete this project')}</div>
-                        <div class="aia-help">${mpL('Supprime définitivement le projet, ses agents, ses canaux, ses conversations et l\'accès portail du client. Le numéro de téléphone est détaché (il reste dans votre compte). Impossible tant qu\'un abonnement est en cours : annulez-le d\'abord dans Forfait.', 'Permanently deletes the project, its agents, channels, conversations and the client\'s portal access. The phone number is detached (it stays in your account). Not possible while a subscription is running: cancel it first in Plan.')}</div>
-                        <label class="form-label" style="margin-top:10px;">${mpL('Pour confirmer, tapez le nom du projet :', 'To confirm, type the project name:')} <strong>${String(currentProject?.name || '').replace(/</g, '&lt;')}</strong></label>
+                        <div class="aia-card-title" style="color:#ef4444;">${mpL('Supprimer cette entreprise', 'Delete this company')}</div>
+                        <div class="aia-help">${mpL('Supprime définitivement l\'entreprise, ses agents, ses canaux, ses conversations et l\'accès portail du client. Le numéro de téléphone est détaché (il reste dans votre compte). Impossible tant qu\'un abonnement est en cours : annulez-le d\'abord dans Forfait.', 'Permanently deletes the company, its agents, channels, conversations and the client\'s portal access. The phone number is detached (it stays in your account). Not possible while a subscription is running: cancel it first in Plan.')}</div>
+                        <label class="form-label" style="margin-top:10px;">${mpL('Pour confirmer, tapez le nom de l\'entreprise :', 'To confirm, type the company name:')} <strong>${String(currentProject?.name || '').replace(/</g, '&lt;')}</strong></label>
                         <div style="display:flex; gap:10px; flex-wrap:wrap;">
                             <input type="text" id="proj-delete-confirm" class="form-input" style="flex:1; min-width:180px;" autocomplete="off">
                             <button id="btn-delete-project" class="btn" style="background:#ef4444; color:#fff; border-color:#ef4444; white-space:nowrap;" disabled>${mpL('Supprimer définitivement', 'Delete permanently')}</button>
@@ -772,7 +901,7 @@ async function renderSettingsTab(host) {
             const res = await fetch(`${API_BASE}/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${await getAuthToken()}` } });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
-            window.showToast(mpL('Projet supprimé.', 'Project deleted.'), 'success');
+            window.showToast(mpL('Entreprise supprimée.', 'Company deleted.'), 'success');
             projectsCache.delete(id);
             activeProjectId = null;
             currentProject = null;

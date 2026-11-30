@@ -1,7 +1,7 @@
 // Voice agent of a demo: Vapi web call from the browser (website demo + demo ERP).
 // Server limits: 5 calls per demo (lifetime), 2 minutes per call. After the call, the transcript is
 // summarized and saved in the visitor's sandbox ERP (Messages "Phone", calendar, CRM).
-import { freeSlots, saveBooking } from '/demo/agent-chat.js?v=4';
+import { freeSlots, saveBooking } from '/demo/agent-chat.js?v=5';
 
 export const callsKey = (id) => `qdemo-calls-${id}`;
 const read = (k, fb) => { try { return JSON.parse(localStorage.getItem(k) || '') || fb; } catch (_) { return fb; } };
@@ -10,6 +10,15 @@ export const loadCalls = (id) => read(callsKey(id), []);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const TXT = {
+    es: {
+        talk: 'Hablar con', role: 'Recepcionista telefónico IA', connecting: 'Conectando…', live: 'En línea', speaking: 'Hablando…', listening: 'Escuchando…',
+        hang: 'Colgar', close: 'Cerrar', mic: 'Permita el micrófono para hablar con el agente.', start: 'Iniciar la llamada',
+        intro: (n) => `Hable en voz alta con ${n}, el recepcionista IA. Haga una pregunta o reserve una cita, como un cliente real.`,
+        left: (n) => `${n} llamada${n > 1 ? 's' : ''} de demo · 2 min máx.`, ending: 'Finalizando…', ended: 'Llamada terminada',
+        summarizing: 'Redactando el resumen…', summary: 'Resumen de la llamada', booked: 'Cita confirmada', seeErp: 'Ver en su ERP →',
+        exhausted: 'Las llamadas de esta demo se agotaron. Contacte a Solutions Quasar.',
+        contact: 'Contactar a Solutions Quasar', error: 'No se pudo iniciar la llamada. Inténtelo de nuevo.', rate: 'Demasiados intentos. Inténtelo más tarde.'
+    },
     en: {
         talk: 'Talk to', role: 'AI phone receptionist', connecting: 'Connecting…', live: 'Live', speaking: 'Speaking…', listening: 'Listening…',
         hang: 'Hang up', close: 'Close', mic: 'Please allow the microphone to talk with the agent.', start: 'Start the call',
@@ -32,6 +41,14 @@ const TXT = {
 
 // On the website the window speaks to the business's customers (no demo wording, no quota, no ERP)
 const SITE = {
+    es: {
+        fab: 'Llámenos', role: 'Recepción virtual · disponible 24/7',
+        intro: (n, biz) => `¿Una pregunta o quiere reservar una cita? Hable con ${n}, de ${biz}, desde su navegador, sin teléfono.`,
+        start: 'Llamar ahora', mic: 'Permita el micrófono para hablar con nosotros.',
+        booked: 'Su cita está confirmada', summary: 'Su llamada',
+        exhausted: 'Nuestra recepción virtual no está disponible en este momento. Llámenos o escríbanos, le responderemos rápidamente.',
+        callUs: 'Llámenos', write: 'Enviar un mensaje', powered: 'Demo de Solutions Quasar'
+    },
     en: {
         fab: 'Call us', role: 'Virtual receptionist · available 24/7',
         intro: (n, biz) => `Have a question or want to book an appointment? Talk with ${n} at ${biz} right from your browser, no phone needed.`,
@@ -179,7 +196,7 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', audienc
             });
             vapi.on('call-end', ended);
             vapi.on('error', (e) => { console.warn('Vapi error', e); if (!active) { release(); message(/permission|NotAllowed|microphone/i.test(JSON.stringify(e?.error || e || '')) ? T.mic : T.error); } });
-            await vapi.start(info.assistantId, { variableValues: { slots: slots.slice(0, 6).map(s => s.label).join('; ') || (lang === 'fr' ? 'aucun créneau : proposez un rappel' : 'none: offer a call back') } });
+            await vapi.start(info.assistantId, { variableValues: { slots: slots.slice(0, 6).map(s => s.label).join('; ') || (lang === 'es' ? 'sin horarios: ofrezca devolver la llamada' : lang === 'fr' ? 'aucun créneau : proposez un rappel' : 'none: offer a call back') } });
         } catch (e) {
             console.warn('Voice start failed', e);
             release();

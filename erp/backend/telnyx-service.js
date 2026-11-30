@@ -37,27 +37,40 @@ function normalizePhone(rawPhone) {
 }
 
 /**
- * Detects whether a phone number belongs to Canada or the United States
+ * Detects whether a phone number belongs to Canada or the United States.
+ * NANP area codes are strictly partitioned between Canada and the USA, so a +1
+ * geographic area code is checked before ambiguous state/country fields (e.g. state "CA" = California).
  */
+const TOLL_FREE_AREA_CODES = new Set(['800', '833', '844', '855', '866', '877', '888']);
+
 function isCanadianDestination(phone, leadContext = {}) {
-    // 1. Check explicit country context if available
+    // 1. Explicit campaign / provider override (if set on sequence or send options)
+    const targetCountry = String(leadContext.targetCountry || '').trim().toUpperCase();
+    if (targetCountry === 'US' || leadContext.smsProvider === 'telnyx') return false;
+    if (targetCountry === 'CA' || leadContext.smsProvider === 'twilio') return true;
+
+    // 2. Primary geographic truth: NANP +1XXXXXXXXXX area code
+    const norm = normalizePhone(phone);
+    if (norm.startsWith('+1') && norm.length === 12) {
+        const areaCode = norm.slice(2, 5);
+        if (!TOLL_FREE_AREA_CODES.has(areaCode)) {
+            return CANADIAN_AREA_CODES.has(areaCode);
+        }
+    }
+
+    // 3. Fallback (non-+1 or toll-free numbers): Postal/ZIP code, explicit country, province/state
+    const postal = String(leadContext.postal_code || leadContext.postalCode || leadContext.zip || leadContext.zip_code || '').trim();
+    if (/^[A-Za-z]\d[A-Za-z]/.test(postal)) return true;
+    if (/^\d{5}(-\d{4})?$/.test(postal)) return false;
+
     const country = String(leadContext.country || leadContext.country_code || '').trim().toUpperCase();
     if (country === 'CA' || country === 'CAN' || country === 'CANADA') return true;
-    if (country === 'US' || country === 'USA' || country === 'UNITED STATES') return false;
+    if (country === 'US' || country === 'USA' || country === 'UNITED STATES' || country === 'ÉTATS-UNIS') return false;
 
-    // 2. Check explicit province / state
     const region = String(leadContext.state || leadContext.province || '').trim().toUpperCase();
     const caProvinces = ['QC', 'QUEBEC', 'QUÉBEC', 'ON', 'ONTARIO', 'BC', 'BRITISH COLUMBIA', 'AB', 'ALBERTA', 'MB', 'MANITOBA', 'SK', 'SASKATCHEWAN', 'NB', 'NEW BRUNSWICK', 'NS', 'NOVA SCOTIA', 'PE', 'PEI', 'NL', 'NEWFOUNDLAND', 'YT', 'NT', 'NU'];
     if (caProvinces.includes(region)) return true;
 
-    // 3. Fallback: Area code extraction from E.164 (+1XXXXXXXXXX)
-    const norm = normalizePhone(phone);
-    if (norm.startsWith('+1') && norm.length >= 5) {
-        const areaCode = norm.slice(2, 5);
-        if (CANADIAN_AREA_CODES.has(areaCode)) {
-            return true;
-        }
-    }
     return false;
 }
 
@@ -66,7 +79,7 @@ function isCanadianDestination(phone, leadContext = {}) {
  */
 async function sendTelnyxSms({ to, message, from = null, allowLandline = false }) {
     const apiKey = TELNYX_API_KEY();
-    const fromNumber = from || TELNYX_PHONE_NUMBER();
+    const fromNumber = normalizePhone(from || TELNYX_PHONE_NUMBER());
 
     if (!apiKey) {
         throw new Error("Telnyx API Key is not configured in environment (TELNYX_API_KEY).");

@@ -23,7 +23,7 @@ function subjectOf(d, slot) {
     const industry = t(d.industry, 60);
     const city = t(String(d.address || '').split(',').slice(-2, -1)[0], 60);
     const about = t(d.aboutText || d.aboutText_fr, 500);
-    if (slot === 'hero') return `Hero image for the website of ${biz}, a ${industry}${city ? ` in ${city}` : ''}. Show the most inviting, premium view of the place or of the work this business does (for example its welcoming interior, its workspace, its finished work or its setting). ${about ? `Context: ${about}` : ''}`;
+    if (slot === 'hero') return `Hero image for the website of ${biz}, a ${industry}${city ? ` in ${city}` : ''}. Show the most inviting, premium view of the place or of the work this business does (for example its welcoming interior, its workspace, its finished work or its setting). It is shown full width with the headline over its lower part: keep the lower third calm and slightly darker, the subject in the upper two thirds. ${about ? `Context: ${about}` : ''}`;
     if (slot === 'about') return `Image for the "About us" section of ${biz} (${industry}): a calm, authentic detail of the place or the craft — tools, materials, a corner of the workspace, natural light. ${about ? `Context: ${about}` : ''}`;
     if (slot === 'gallery') return `Atmosphere image for ${biz} (${industry}): an elegant detail of the place, the materials or the work.`;
     const i = Number(String(slot).split(':')[1]);
@@ -104,7 +104,22 @@ async function generateImage(demoId, { slot } = {}) {
     return { slot, url, model: workingModel };
 }
 
-module.exports = { generateImage, generate, storeAt, _promptFor: promptFor };
+/**
+ * Draft image for the demo open in the editor (ERP › demo › Photos IA): made from the form's current values and
+ * returned without being written on the demo (the editor puts it in the form, the team saves).
+ */
+async function draftImage(demo, { slot } = {}) {
+    if (!process.env.OPENAI_API_KEY) throw err('OPENAI_API_KEY manquant sur le serveur.', 500);
+    const d = demo && typeof demo === 'object' ? demo : {};
+    slot = String(slot || '');
+    if (!/^(hero|about|gallery|service:\d{1,2})$/.test(slot)) throw err('Emplacement invalide.');
+    if (!t(d.clinicName) && !t(d.industry)) throw err('Indiquez d’abord le nom et l’industrie de la démo.');
+    const key = /^[\w-]{6,40}$/.test(String(d.id || '')) ? d.id : 'drafts';
+    const url = await store(key, slot, await generate(promptFor(d, slot), qualityFor(slot)));
+    return { slot, url, model: workingModel };
+}
+
+module.exports = { generateImage, draftImage, generate, storeAt, _promptFor: promptFor };
 
 /**
  * An image asked in the demo assistant's chat ("a hero showing fit, healthy people training"): the assistant writes

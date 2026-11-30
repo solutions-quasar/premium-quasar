@@ -16,130 +16,117 @@ function getOrCreateAlertHub() {
     return hub;
 }
 
+const GROUP_INTERVAL_MS = 5 * 60 * 1000;
+const MAX_ROWS_PER_TYPE = 5;
+const TYPE_META = {
+    meeting: { icon: 'event_available', color: '#C084FC', label: n => n > 1 ? `${n} rendez-vous fixés` : 'Rendez-vous fixé', more: '#calendar' },
+    reply: { icon: 'sms', color: '#4ADE80', label: n => n > 1 ? `${n} prospects ont répondu` : '1 prospect a répondu', more: '#sms' },
+    sequence: { icon: 'send', color: '#38BDF8', label: n => n > 1 ? `${n} séquences SMS démarrées` : '1 séquence SMS démarrée', more: '#leads' },
+    approval: { icon: 'verified', color: 'var(--gold)', label: n => n > 1 ? `${n} annonces d'approbation` : 'Prospects approuvés', more: '#leads' }
+};
+
+let queuedAlerts = [];
+let shownAlerts = []; // content of the card on screen, merged into the next one
+let groupTimer = null;
+let alertSeq = 0;
+
 /**
- * Display a premium, native visual alert card
- * @param {Object} options
- * @param {'meeting'|'reply'|'sequence'|'approval'} options.type
- * @param {string} options.title
- * @param {string} options.leadName
- * @param {string} options.details
- * @param {string} options.actionText
- * @param {Function} options.onAction
- * @param {boolean} options.pinned - If true, remains until explicitly closed or action clicked
+ * Queue an alert. Everything received within 5 minutes is shown as a single grouped card.
+ * An alert with a known alertId replaces its previous version instead of adding a row.
  */
 export function displayProspectionAlert({
     alertId = null,
     type = 'meeting',
-    title = 'Alerte Prospection',
     leadName = '',
     details = '',
-    actionText = 'Voir',
     onAction = null,
     pinned = false
 }) {
-    const hub = getOrCreateAlertHub();
+    const item = { key: alertId || `auto_${++alertSeq}`, type, leadName, details, onAction, pinned, at: new Date() };
+    queuedAlerts = queuedAlerts.filter(a => a.key !== item.key);
+    queuedAlerts.push(item);
+    if (!groupTimer) groupTimer = setTimeout(flushAlerts, GROUP_INTERVAL_MS);
+}
 
-    // Deduplication check: if card with same alertId is already in hub, update its details in-place
-    if (alertId) {
-        const existingCard = hub.querySelector(`[data-alert-id="${alertId}"]`);
-        if (existingCard) {
-            const detailsEl = existingCard.querySelector('.prospection-alert-details');
-            if (detailsEl) {
-                detailsEl.textContent = details;
-            }
-            return existingCard;
-        }
-    }
+/** Updates an alert still waiting or on screen (e.g. Meet link added), without a new one. */
+function updateAlertDetails(alertId, details) {
+    let onScreen = false;
+    queuedAlerts.forEach(a => { if (a.key === alertId) a.details = details; });
+    shownAlerts.forEach(a => { if (a.key === alertId) { a.details = details; onScreen = true; } });
+    if (onScreen) renderGroupCard();
+}
+
+function flushAlerts() {
+    groupTimer = null;
+    if (!queuedAlerts.length) return;
+    const fresh = new Set(queuedAlerts.map(a => a.key));
+    const stillOpen = document.querySelector('#prospection-notifications-hub .prospection-alert-card:not(.closing)');
+    shownAlerts = [...queuedAlerts.reverse(), ...(stillOpen ? shownAlerts.filter(a => !fresh.has(a.key)) : [])];
+    queuedAlerts = [];
+    renderGroupCard();
+}
+
+function renderGroupCard() {
+    const hub = getOrCreateAlertHub();
+    hub.innerHTML = '';
+    if (!shownAlerts.length) return;
+
+    const types = Object.keys(TYPE_META).filter(t => shownAlerts.some(a => a.type === t));
+    const pinned = shownAlerts.some(a => a.pinned);
+    const timeStr = new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
+    const total = shownAlerts.length;
 
     const card = document.createElement('div');
-    if (alertId) card.setAttribute('data-alert-id', alertId);
-    card.className = `prospection-alert-card alert-type-${type} ${pinned ? 'pinned' : ''}`;
-
-    const now = new Date();
-    const timeStr = now.toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
-
-    let typeBadgeLabel = 'Prospection';
-    let iconName = 'auto_awesome';
-
-    if (type === 'meeting') {
-        typeBadgeLabel = '📅 RDV FIXÉ';
-        iconName = 'event_available';
-    } else if (type === 'reply') {
-        typeBadgeLabel = '💬 RÉPONSE SMS';
-        iconName = 'sms';
-    } else if (type === 'sequence') {
-        typeBadgeLabel = '🚀 SÉQUENCE SMS';
-        iconName = 'send';
-    } else if (type === 'approval') {
-        typeBadgeLabel = '🎯 QUALIFIÉ';
-        iconName = 'verified';
-    }
-
-    const safeLeadName = escapeAlertHtml(leadName);
-    const safeDetails = escapeAlertHtml(details);
-
+    card.className = `prospection-alert-card alert-type-${types[0]} ${pinned ? 'pinned' : ''}`;
+    card.style.maxHeight = 'calc(100vh - 48px)';
+    card.style.overflowY = 'auto';
     card.innerHTML = `
         <div class="prospection-alert-header">
             <div class="prospection-alert-title-wrap">
-                <span class="prospection-live-pulse-dot" style="background:${type === 'meeting' ? '#C084FC' : (type === 'reply' ? '#4ADE80' : '#38BDF8')};"></span>
-                <span class="prospection-alert-badge">${typeBadgeLabel}</span>
+                <span class="prospection-alert-badge">${total} notification${total > 1 ? 's' : ''}</span>
                 <span class="prospection-alert-time">${timeStr}</span>
             </div>
-            <button class="prospection-alert-close-btn" title="Fermer cette alerte">✕</button>
+            <button class="prospection-alert-close-btn" title="Fermer">✕</button>
         </div>
-
-        ${safeLeadName ? `
-            <div class="prospection-alert-lead-name">
-                <span class="material-icons" style="font-size:16px; opacity:0.85;">${iconName}</span>
-                <span>${safeLeadName}</span>
+        ${types.map(t => {
+            const meta = TYPE_META[t];
+            const items = shownAlerts.filter(a => a.type === t);
+            const rows = items.slice(0, MAX_ROWS_PER_TYPE);
+            return `
+            <div class="prospection-alert-lead-name" style="color:${meta.color};">
+                <span class="material-icons" style="font-size:16px;">${meta.icon}</span><span>${meta.label(items.length)}</span>
             </div>
-        ` : ''}
-
-        ${safeDetails ? `
-            <div class="prospection-alert-details">
-                ${safeDetails}
-            </div>
-        ` : ''}
-
-        <div class="prospection-alert-actions">
-            ${onAction ? `
-                <button class="prospection-alert-action-btn" id="btn-action-${Date.now()}">
-                    <span>${actionText}</span>
-                    <span class="material-icons" style="font-size:13px;">arrow_forward</span>
-                </button>
-            ` : ''}
-        </div>
-
-        ${!pinned ? `<div class="prospection-alert-progress"></div>` : ''}
+            ${t === 'sequence' ? '' : rows.map(a => `
+            <div class="prospection-alert-details" data-alert-id="${escapeAlertHtml(a.key)}" style="white-space:pre-line; ${a.onAction ? 'cursor:pointer;' : ''}"><strong style="color:#fff;">${escapeAlertHtml(a.leadName)}</strong>\n${escapeAlertHtml(a.details)}</div>`).join('')}
+            ${t === 'sequence' || items.length > rows.length ? `
+            <div class="prospection-alert-actions"><button class="prospection-alert-action-btn" data-more="${meta.more}"><span>${t === 'sequence' ? 'Voir les leads' : `Voir les ${items.length - rows.length} autres`}</span><span class="material-icons" style="font-size:13px;">arrow_forward</span></button></div>` : ''}`;
+        }).join('')}
+        ${!pinned ? '<div class="prospection-alert-progress"></div>' : ''}
     `;
 
-    // Close animation & handler
-    const closeAlert = () => {
+    const closeCard = () => {
         if (card.classList.contains('closing')) return;
         card.classList.add('closing');
+        shownAlerts = [];
         setTimeout(() => card.remove(), 260);
     };
-
-    const closeBtn = card.querySelector('.prospection-alert-close-btn');
-    if (closeBtn) closeBtn.onclick = closeAlert;
-
-    const actionBtn = card.querySelector('.prospection-alert-action-btn');
-    if (actionBtn && onAction) {
-        actionBtn.onclick = () => {
-            try {
-                onAction();
-            } finally {
-                closeAlert();
-            }
+    card.querySelector('.prospection-alert-close-btn').onclick = closeCard;
+    card.querySelectorAll('[data-alert-id]').forEach(el => {
+        const a = shownAlerts.find(x => x.key === el.dataset.alertId);
+        if (!a || !a.onAction) return;
+        el.onclick = () => {
+            a.onAction();
+            shownAlerts = shownAlerts.filter(x => x !== a);
+            renderGroupCard();
         };
-    }
-
+    });
+    card.querySelectorAll('[data-more]').forEach(el => {
+        el.onclick = () => { window.location.hash = el.dataset.more; closeCard(); };
+    });
     hub.appendChild(card);
 
-    // Auto-dismiss ONLY for non-critical alerts (User explicit preference: "laisse les notif importantes affichées")
-    if (!pinned) {
-        setTimeout(closeAlert, 6000);
-    }
+    // Replies and meetings stay until closed; informational groups fade out
+    if (!pinned) setTimeout(() => { if (card.isConnected) closeCard(); }, 6000);
 }
 
 function escapeAlertHtml(str) {
@@ -215,17 +202,9 @@ function initAppointmentsListener(db) {
 
                 const detailsText = `📅 Créneau fixé le ${formattedTime} ${data.businessLocation ? `(${data.businessLocation})` : ''}\nMeet : ${data.meetLink || 'Lien généré'}`;
 
-                // If already alerted and existing card is present, update its text (e.g. meet link upgraded)
-                const hub = getOrCreateAlertHub();
-                const existingCard = hub.querySelector(`[data-alert-id="${alertId}"]`);
-                if (existingCard) {
-                    const detailsEl = existingCard.querySelector('.prospection-alert-details');
-                    if (detailsEl) detailsEl.textContent = detailsText;
-                    return;
-                }
-
-                // If already alerted in this session, do not spawn a duplicate card
+                // Already alerted in this session: refresh its text only (e.g. meet link upgraded)
                 if (alertedApptIds.has(id)) {
+                    updateAlertDetails(alertId, detailsText);
                     return;
                 }
 
@@ -296,16 +275,15 @@ function initConversationsListener(db) {
                             : (lastMsg.content || 'Nouveau message reçu');
 
                         displayProspectionAlert({
-                            alertId: `reply_${convId}_${msgTime}`,
+                            alertId: `reply_${convId}`, // one row per prospect, latest message
                             type: 'reply',
                             pinned: true, // IMPORTANT: Stays displayed until clicked/dismissed
-                            title: 'Réponse SMS Reçue',
+                            title: data.isTest ? 'TEST : message simulé' : 'Réponse SMS Reçue',
                             leadName: senderName,
                             details: `« ${snippet} »`,
                             actionText: 'Répondre',
                             onAction: () => {
-                                const phone = data.phone || data.phoneNumber || (convId.replace('sms_', '+'));
-                                window.location.hash = `#sms?phone=${encodeURIComponent(phone)}`;
+                                window.location.hash = `#sms?id=${encodeURIComponent(convId)}`;
                             }
                         });
                     }

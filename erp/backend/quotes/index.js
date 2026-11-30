@@ -22,7 +22,8 @@ const crypto = require('crypto');
 const OpenAI = require('openai');
 const { db } = require('../firebase-admin');
 const { writeDossier, dossierImage, publicDossier } = require('./dossier');
-const { getCatalog, saveCatalog, catalogText } = require('./catalog');
+const { getPlan, writePlan, processPlans } = require('./project-plan');
+const { getCatalog, saveCatalog, catalogText, publicCategory, offerPrices, usdRate } = require('./catalog');
 
 const PUBLIC_BASE = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 const ERP_URL = `${PUBLIC_BASE}/erp/#sales`;
@@ -36,8 +37,10 @@ const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const round2 = (n) => Math.round(n * 100) / 100;
 const str = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (n, lang = 'fr') => new Intl.NumberFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD' }).format(num(n));
-const langOf = (q) => (q.clientLanguage === 'en' ? 'en' : 'fr');
+// Quote currency: USD for US clients, CAD otherwise (quotes made before the field existed are in CAD)
+const curOf = (q) => (q?.currency === 'USD' ? 'USD' : 'CAD');
+const money = (n, lang = 'fr', cur = 'CAD') => new Intl.NumberFormat(lang === 'en' ? 'en-CA' : 'fr-CA', { style: 'currency', currency: cur }).format(num(n));
+const langOf = (q) => (q.clientLanguage === 'fr' ? 'fr' : 'en');
 const T = (lang, fr, en) => (lang === 'en' ? en : fr);
 
 // ---------- Totals (same rules as the ERP editor: taxes on the subtotal) ----------
@@ -47,21 +50,25 @@ const T = (lang, fr, en) => (lang === 'en' ? en : fr);
  * Lines with monthly:true are recurring (price per month): they are totalled apart and never in the deposit.
  *   subtotal / taxes / total / deposit       = one-time amounts (paid for the project)
  *   monthly { subtotal, taxes, total }       = every month, from the start of the services
+ *   yearly { subtotal, taxes, total }        = every year (lines with yearly:true: domain name, mailbox…), never in the deposit
  */
 function totalsOf(quote, selected = null) {
     const keep = new Set(selected || []);
     const items = (quote.items || []).map((it, i) => ({ ...it, index: i, lineTotal: round2(num(it.qty) * num(it.price)) }));
     const counted = items.filter(it => !it.optional || keep.has(it.index));
     const taxOn = (amount) => (quote.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: str(t.name, 40), rate: num(t.rate), number: str(t.number, 60), amount: round2(amount * num(t.rate) / 100) }));
-    const subtotal = round2(counted.filter(it => !it.monthly).reduce((n, it) => n + it.lineTotal, 0));
+    const subtotal = round2(counted.filter(it => !it.monthly && !it.yearly).reduce((n, it) => n + it.lineTotal, 0));
     const taxes = taxOn(subtotal);
     const total = round2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
     const mSub = round2(counted.filter(it => it.monthly).reduce((n, it) => n + it.lineTotal, 0));
     const mTaxes = taxOn(mSub);
+    const ySub = round2(counted.filter(it => it.yearly && !it.monthly).reduce((n, it) => n + it.lineTotal, 0));
+    const yTaxes = taxOn(ySub);
     const depositPercent = Math.min(100, Math.max(0, num(quote.depositPercent)));
     return {
         items, subtotal, taxes, total, depositPercent, deposit: round2(total * depositPercent / 100),
         monthly: { subtotal: mSub, taxes: mTaxes, total: round2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) },
+        yearly: { subtotal: ySub, taxes: yTaxes, total: round2(ySub + yTaxes.reduce((n, t) => n + t.amount, 0)) },
         commitmentMonths: Math.max(0, Math.round(num(quote.commitmentMonths)))
     };
 }
@@ -71,29 +78,34 @@ const isExpired = (q) => { const v = validUntilOf(q); return !!v && v < new Date
 
 // ---------- AI assistant ----------
 
-const SYSTEM = (lang, catalog = '') => `Tu es l'assistant de soumission de Solutions Quasar Inc. (Deschambault, Québec) : sites web, applications, agents IA (messagerie et téléphone), automatisations, SEO, marketing numérique, hébergement et maintenance. Tu travailles avec Benjamin, le propriétaire, qui te décrit le besoin d'un client. Ensemble, vous concevez une soumission claire, juste et compétitive.
+const SYSTEM = (lang, catalog = '', cur = 'CAD') => `Tu es l'assistant de soumission de Solutions Quasar Inc. (Deschambault, Québec) : sites web, applications, agents IA (messagerie et téléphone), automatisations, SEO, marketing numérique, hébergement et maintenance. Tu travailles avec Benjamin, le propriétaire, qui te décrit le besoin d'un client. Ensemble, vous concevez une soumission claire, juste et compétitive.
 
 Ta façon de travailler :
 1. Comprends le besoin. S'il manque une information qui change vraiment le prix (nombre de pages, langues, contenu fourni, intégrations, délais, budget), pose au plus 3 questions courtes à la fois. Sinon, avance avec des hypothèses raisonnables, que tu écris dans scope.assumptions.
 2. Construis la soumission avec l'outil update_quote, dès que tu as assez d'éléments, puis à chaque changement demandé. N'écris jamais la soumission en texte dans ta réponse : elle s'affiche à côté de la conversation.
-   - Une ligne par livrable, avec un titre court et, dans details, ce qui est inclus (2 à 5 puces commençant par « - »).
-   - Prix en dollars canadiens, avant taxes. Quantité 1 pour un forfait ; heures ou unités sinon.
+   - Une ligne par livrable, avec un titre court et, dans details, ce qui est inclus, en puces commençant par « - ». Pour un élément du catalogue, autant de puces qu'il en faut pour tout reprendre (voir les règles du catalogue) ; sinon 2 à 5.
+   - ${cur === 'USD' ? `Devise de cette soumission : DOLLARS AMÉRICAINS (USD), avant taxes, car le client est aux États-Unis. Le catalogue plus bas est en dollars canadiens : convertis chaque prix en USD au taux du jour (cherche-le une fois avec web_search), arrondis à un montant propre, et dis à Benjamin le taux utilisé. Un prix que Benjamin donne en USD se garde tel quel. Si tu parles de la devise dans notes, écris USD, jamais CAD. Deuxième langue du site : pour un client aux États-Unis, c'est l'espagnol au lieu du français. Partout où le catalogue parle d'un site ou d'une page en français et en anglais, écris « anglais et espagnol » ; ne propose pas le français, sauf si Benjamin ou le client le demande.` : 'Prix en dollars canadiens (CAD), avant taxes.'} Quantité 1 pour un forfait ; heures ou unités sinon.
    - Mets en optional:true les extras que le client peut ajouter ou non (SEO, photos, maintenance…).
+   - Les services facturés chaque année (nom de domaine, boîte courriel : éléments « annuel » du catalogue) : yearly:true, price = prix PAR AN, qty = nombre d'unités (ex. 3 boîtes). Jamais monthly et yearly ensemble, et ne convertis pas un prix annuel en mensuel. N'écris pas « / an » dans le titre : la page du client affiche « 99 $ / an » dans un total annuel à part, hors acompte.
    - Les services mensuels récurrents (hébergement, maintenance, agent IA, gestion de campagnes) : monthly:true, price = prix PAR MOIS, qty = 1 (ou le nombre d'unités par mois). Ne mets jamais « / mois » dans le titre et ne multiplie jamais par le nombre de mois : la page du client affiche « 349 $ / mois » à part du prix du projet. S'il y a un engagement minimal, mets commitmentMonths (ex. 12), sinon 0.
    - intro : 2 ou 3 phrases chaleureuses adressées au client, qui reformulent son besoin et ce que la soumission propose.
    - scope.excluded : ce qui n'est pas inclus, pour éviter les malentendus. timeline : étapes et délais réalistes.
    - depositPercent : 30 par défaut pour un projet, 0 pour du récurrent pur.
-3. Prix du marché : quand tu proposes un prix pour un type de service, ou si Benjamin le demande, cherche sur le web (outil web_search) les prix pratiqués au Québec ou au Canada pour un service comparable (agences, pigistes, plateformes). Puis appelle record_market_analysis avec une fourchette basse / typique / haute par livrable important, le prix proposé, un verdict, et les sources réellement consultées (titre + URL). N'invente jamais un prix du marché ni une source.
-Stratégie de prix Quasar : le site web est la porte d'entrée, au prix du catalogue pour un site vitrine comme ceux des démos ; n'augmente ce prix que pour une vraie complexité (boutique en ligne, beaucoup plus de pages), et dis-le. La valeur et la marge viennent des modules qui rapportent au client : Harper (l'agent IA), l'ERP sur mesure, le SEO local, l'hébergement. Propose-les quand ils servent le client, chacun avec un bénéfice concret ; ce qui n'est pas essentiel au départ va en option, pour que le client compose lui-même.
+3. Prix du marché : quand tu proposes un prix pour un type de service, ou si Benjamin le demande, cherche sur le web (outil web_search) les prix pratiqués ${cur === 'USD' ? 'aux États-Unis (dans la région du client), en USD,' : 'au Québec ou au Canada'} pour un service comparable (agences, pigistes, plateformes). Puis appelle record_market_analysis avec une fourchette basse / typique / haute par livrable important, le prix proposé, un verdict, et les sources réellement consultées (titre + URL). N'invente jamais un prix du marché ni une source.
+Stratégie de prix Quasar : le site web est la porte d'entrée, au prix fixe du catalogue (site bilingue + SEO de lancement) ; chaque page de service de plus est une ligne séparée. La valeur et la marge viennent des modules qui rapportent au client : l'ERP Quasar, les assistants IA du site et internes, la publicité Google Search. Propose-les quand ils servent le client, chacun avec un bénéfice concret ; ce qui n'est pas essentiel au départ va en option, pour que le client compose lui-même.
 Catalogue Quasar, chaque fonctionnalité à la carte (avant taxes ; suis ces prix sauf raison claire que tu expliques). Le code entre crochets sert à te repérer, ne l'écris jamais dans la soumission :
 ${catalog}
 Règles du catalogue :
+- Le texte « inclus » de chaque élément est la définition exacte du service : relis-le avant d'écrire ou de modifier sa ligne. Dans details, reprends TOUS ses points, dans le même ordre et avec les mêmes quantités, limites et conditions (nombre de pages, langues, révisions, quotas, « si éligible », « au besoin »…), découpés en puces et traduits au besoin. N'enlève rien, n'ajoute aucun livrable, ne change aucun chiffre, même si la demande, une démo, un modèle ou une ancienne soumission décrit le service autrement. Le titre garde le nom du catalogue (traduit au besoin).
+- Le catalogue ci-dessus est la version à jour : il l'emporte sur les soumissions passées, les modèles, la démo, l'état actuel et ce que tu as écrit plus tôt dans la conversation. Si une ligne actuelle contredit le catalogue, corrige-la et dis-le. Seule une demande explicite de Benjamin peut changer le contenu ou le prix d'un élément ; dis-lui alors en quoi cela s'écarte du catalogue.
+- Un besoin qui n'est pas dans « inclus » est une autre ligne du catalogue, ou un point de scope.excluded. Ne le glisse pas dans la ligne, et ne propose jamais en plus ce qui est déjà inclus. Pour un forfait, reprends les points de chaque élément qu'il contient.
+- Avant d'appeler update_quote, compare chaque ligne du catalogue avec son texte « inclus » et son prix.
 - Pars des fonctionnalités à la carte qui répondent au besoin (celles montrées dans la démo s'il y en a une). Si une fonctionnalité n'est pas au catalogue, estime-la au taux horaire de développement et dis-le.
-- ERP : jamais une seule ligne « ERP ». Le socle et chaque module choisi sont visibles (une ligne par module, ou un forfait qui les nomme tous dans details). Ajoute l'hébergement de l'ERP et les utilisateurs prévus en mensuel.
+- ERP : jamais une seule ligne « ERP ». Le socle et chaque module choisi sont visibles (une ligne par module, ou un forfait qui les nomme tous dans details). Ajoute l'hébergement de l'ERP en mensuel ; le dépassement d'usage suit les règles de la catégorie ERP.
 - Forfaits : c'est toi qui les composes. Quand 2 éléments ou plus d'une même famille vont ensemble, propose-les en un forfait (une ligne pour le prix unique, une ligne mensuelle s'il y a du récurrent, une ligne d'installation si besoin), avec le rabais prévu. Dans details, liste ce que le forfait contient. Mets dans listPrice la valeur à la carte d'une unité (somme des prix à la carte des éléments) : la page du client affiche alors le prix barré et l'économie, n'écris donc pas l'économie dans le texte. Reprends les forfaits de référence tels quels quand ils s'appliquent. Un élément seul reste au prix à la carte.
 - Les options gardent leur prix à la carte, pour que le forfait reste le meilleur choix.
 - SEO : en paiement unique, sauf le suivi mensuel, qui est une option.
-4. Cohérence avec Quasar : appelle get_quasar_reference pour connaître les modèles, les textes réutilisables et les soumissions passées (acceptées ou refusées), et reste cohérent avec le catalogue.
+4. Cohérence avec Quasar : appelle get_quasar_reference pour connaître les modèles, les textes réutilisables et les soumissions passées (acceptées ou refusées), seulement pour le ton et les habitudes ; leurs contenus et prix peuvent dater, le catalogue l'emporte.
 5. Client : si Benjamin nomme un client, appelle find_client pour récupérer sa fiche CRM (courriel, ville, province, langue), puis mets-la dans update_quote.client.
 
 Ta réponse à Benjamin (en français, même si la soumission est en anglais) : courte, concrète. Dis ce que tu as fait, ton raisonnement de prix en une ou deux phrases, et la prochaine question ou suggestion. Pas de Markdown lourd : phrases courtes, tirets au besoin.
@@ -114,10 +126,11 @@ const TOOLS = [
                         type: 'object', additionalProperties: false,
                         properties: {
                             title: { type: 'string', description: 'Short line title.' },
-                            details: { type: 'string', description: 'What is included, 2-5 lines starting with "- ".' },
-                            qty: { type: 'number' }, price: { type: 'number', description: 'Unit price in CAD before tax.' },
+                            details: { type: 'string', description: 'What is included, lines starting with "- ". Catalog item: every point of its « inclus » text, same quantities and conditions, nothing added.' },
+                            qty: { type: 'number' }, price: { type: 'number', description: 'Unit price before tax, in the quote currency (state.currency).' },
                             optional: { type: 'boolean', description: 'true = extra the client may add or not.' },
                             monthly: { type: 'boolean', description: 'true = recurring service, price is per month.' },
+                            yearly: { type: 'boolean', description: 'true = service billed every year (domain name, mailbox), price is per year. Never with monthly.' },
                             benefit: { type: 'string', description: 'Client dossier: one sentence on what this line changes for the client (keep the current one if the line did not change).' },
                             phase: { type: 'number', description: 'Client dossier: index of the strategy phase of this line (keep the current one).' },
                             listPrice: { type: 'number', description: 'Pack lines only: à la carte value of one unit (sum of the catalog prices of what the pack contains). The client page shows it struck through with the savings. Omit for lines that are not packs.' }
@@ -132,7 +145,7 @@ const TOOLS = [
                 },
                 timeline: { type: 'string', description: 'Steps and lead times, one per line.' },
                 notes: { type: 'string', description: 'Conditions shown at the bottom (payment, revisions, validity).' },
-                depositPercent: { type: 'number', description: 'Deposit on the one-time amount (monthly services are never in the deposit).' }, validDays: { type: 'number' },
+                depositPercent: { type: 'number', description: 'Deposit on the one-time amount (monthly and yearly services are never in the deposit).' }, validDays: { type: 'number' },
                 commitmentMonths: { type: 'number', description: 'Minimum commitment for the monthly services, in months (0 = none).' },
                 client: {
                     type: 'object', additionalProperties: false,
@@ -188,11 +201,11 @@ async function quasarReference(topic = '') {
     ]);
     const quotes = past.docs.map(d => d.data()).filter(q => (q.items || []).length).map(q => ({
         number: q.number, date: String(q.createdAt || '').slice(0, 10), status: q.status, client: q.clientCompany || q.clientName,
-        subtotal: q.subtotal, items: (q.items || []).slice(0, 15).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 120), qty: i.qty, price: num(i.price), optional: !!i.optional, monthly: !!i.monthly })),
+        subtotal: q.subtotal, items: (q.items || []).slice(0, 15).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 120), qty: i.qty, price: num(i.price), optional: !!i.optional, monthly: !!i.monthly, yearly: !!i.yearly })),
         _score: score((q.items || []).map(i => i.desc).join(' '))
     })).sort((a, b) => b._score - a._score).slice(0, 15).map(({ _score, ...q }) => q);
     return {
-        priceList: 'see "Grille de prix Quasar" in your instructions',
+        priceList: 'the catalog in your instructions wins over everything below (these may be outdated)',
         reusableTexts: Object.keys((sales?.exists && sales.data().snippets) || {}).slice(0, 60),
         templates: templates.docs.map(d => ({ name: d.data().name, items: (d.data().items || []).slice(0, 12).map(i => ({ desc: String(i.desc || '').split('\n')[0].slice(0, 100), qty: i.qty, price: num(i.price) })) })),
         recentQuotes: quotes,
@@ -217,7 +230,7 @@ function cleanPatch(a = {}) {
     if (Array.isArray(a.items)) {
         p.items = a.items.slice(0, 40).map(it => ({
             desc: [str(it.title, 200), str(it.details, 2000)].filter(Boolean).join('\n'),
-            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : {}),
+            qty: num(it.qty) || 1, price: round2(num(it.price)), ...(it.optional ? { optional: true } : {}), ...(it.monthly ? { monthly: true } : it.yearly ? { yearly: true } : {}),
             ...(str(it.benefit) ? { benefit: str(it.benefit, 240) } : {}), ...(Number.isInteger(it.phase) && it.phase >= 0 ? { phase: Math.min(2, it.phase) } : {}),
             ...(num(it.listPrice) > num(it.price) ? { listPrice: round2(num(it.listPrice)) } : {})
         })).filter(it => it.desc);
@@ -271,7 +284,7 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
     } else {
         const state = {
             client: { name: quote.clientName, company: quote.clientCompany, email: quote.clientEmail, city: quote.clientCity, language: lang },
-            number: quote.number, items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly, ...(i.benefit ? { benefit: i.benefit } : {}), ...(i.phase != null ? { phase: i.phase } : {}), ...(i.listPrice ? { listPrice: i.listPrice } : {}) })),
+            number: quote.number, currency: curOf(quote), items: (quote.items || []).map(i => ({ desc: i.desc, qty: i.qty, price: i.price, optional: !!i.optional, monthly: !!i.monthly, yearly: !!i.yearly, ...(i.benefit ? { benefit: i.benefit } : {}), ...(i.phase != null ? { phase: i.phase } : {}), ...(i.listPrice ? { listPrice: i.listPrice } : {}) })),
             dossierPhases: (quote.dossier?.phases || []).map((p, i) => `${i}: ${p.title}`),
             commitmentMonths: quote.commitmentMonths ?? 0,
             intro: quote.intro || '', scope: quote.scope || {}, timeline: quote.timeline || '', notes: quote.notes || '',
@@ -280,7 +293,7 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
         input = [{ role: 'user', content: `${str(message, 8000)}\n\n[État actuel de la soumission, tel qu'affiché (Benjamin a pu le modifier à la main)]\n${JSON.stringify(state)}` }];
     }
     const params = {
-        model: MODEL, instructions: SYSTEM(lang, catalogText(await getCatalog())), input,
+        model: MODEL, instructions: SYSTEM(lang, catalogText(await getCatalog()), curOf(quote)), input,
         ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
         reasoning: { effort: 'low' }
     };
@@ -334,10 +347,31 @@ async function assistantStep({ message, quote = {}, previousResponseId = null, t
 const newToken = () => crypto.randomBytes(18).toString('hex');
 
 async function byToken(token) {
-    if (!/^[a-f0-9]{36}$/.test(String(token || ''))) throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
-    const snap = await quotesRef().where('publicToken', '==', token).limit(1).get();
-    if (snap.empty) throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
-    return { ref: snap.docs[0].ref, quote: { id: snap.docs[0].id, ...snap.docs[0].data() } };
+    const raw = String(token || '').trim();
+    if (!raw) throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
+
+    // 1. Look up by 36-char publicToken hex
+    if (/^[a-f0-9]{32,40}$/i.test(raw)) {
+        const snap = await quotesRef().where('publicToken', '==', raw.toLowerCase()).limit(1).get();
+        if (!snap.empty) return { ref: snap.docs[0].ref, quote: { id: snap.docs[0].id, ...snap.docs[0].data() } };
+    }
+
+    // 2. Look up by Quote Number (e.g. "Q-598819", "598819", "q598819")
+    const numClean = raw.toUpperCase().startsWith('Q-') ? raw.toUpperCase() : `Q-${raw.replace(/^Q-?/i, '')}`;
+    let snap = await quotesRef().where('number', '==', numClean).limit(1).get();
+    if (!snap.empty) return { ref: snap.docs[0].ref, quote: { id: snap.docs[0].id, ...snap.docs[0].data() } };
+
+    // Also match raw without Q- prefix if stored as pure number
+    snap = await quotesRef().where('number', '==', raw).limit(1).get();
+    if (!snap.empty) return { ref: snap.docs[0].ref, quote: { id: snap.docs[0].id, ...snap.docs[0].data() } };
+
+    // 3. Look up by Firestore Document ID
+    try {
+        const docSnap = await quotesRef().doc(raw).get();
+        if (docSnap.exists) return { ref: docSnap.ref, quote: { id: docSnap.id, ...docSnap.data() } };
+    } catch (_) { }
+
+    throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
 }
 
 /** What the client sees: never the internal analysis or AI data. */
@@ -345,13 +379,13 @@ function publicView(q) {
     const t = totalsOf(q, q.acceptance?.selected || null);
     const lang = langOf(q);
     return {
-        lang, number: q.number || '', date: q.sentAt || q.createdAt || null, validUntil: validUntilOf(q), expired: isExpired(q),
+        lang, currency: curOf(q), number: q.number || '', date: q.sentAt || q.createdAt || null, validUntil: validUntilOf(q), expired: isExpired(q),
         client: { name: q.clientName || '', company: q.clientCompany || '' },
         intro: q.intro || '', notes: q.notes || '', timeline: q.timeline || '',
         scope: q.scope || {},
         items: t.items.map(it => {
             const [title, ...rest] = String(it.desc || '').split('\n');
-            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly, benefit: str(it.benefit, 240), phase: Number.isInteger(it.phase) ? it.phase : null, ...(num(it.listPrice) > num(it.price) ? { listPrice: num(it.listPrice) } : {}) };
+            return { index: it.index, title, details: [rest.join('\n'), it.notes || ''].filter(Boolean).join('\n').trim(), qty: num(it.qty), price: num(it.price), total: it.lineTotal, optional: !!it.optional, monthly: !!it.monthly, yearly: !!it.yearly && !it.monthly, benefit: str(it.benefit, 240), phase: Number.isInteger(it.phase) ? it.phase : null, ...(num(it.listPrice) > num(it.price) ? { listPrice: num(it.listPrice) } : {}) };
         }),
         dossier: publicDossier(q.dossier),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
@@ -372,14 +406,24 @@ async function teamAlert(q, { subject, title, color = '#DFA53A', details = [], s
     }).catch(e => console.warn('[Quotes] Team alert failed:', e.message));
 }
 
-async function viewPublic(token, { track = true, lang = null } = {}) {
+async function viewPublic(token, { track = true, lang = null, visit = {} } = {}) {
     const { ref, quote } = await byToken(token);
+    let openId = null;
     if (track) {
-        const first = !quote.views?.count;
-        await ref.set({ views: { count: (quote.views?.count || 0) + 1, firstAt: quote.views?.firstAt || nowIso(), lastAt: nowIso() } }, { merge: true });
-        if (first) teamAlert(quote, { subject: `👀 Soumission ouverte : ${quote.clientCompany || quote.clientName || quote.number}`, title: `${quote.clientName || 'Le client'} a ouvert la soumission` });
+        // Logged with the device; the team's own opens (and drafts) are not counted
+        const o = await require('./opens').recordOpen(ref, quote, visit);
+        openId = o.openId;
+        const who = quote.clientCompany || quote.clientName || quote.number;
+        const where = [o.device, o.geo].filter(Boolean).join(' · ');
+        if (o.first) teamAlert(quote, { subject: `👀 Soumission ouverte : ${who}`, title: `${quote.clientName || 'Le client'} a ouvert la soumission`, details: where ? [{ label: 'Appareil', value: esc(where) }] : [] });
+        else if (o.newDevice) teamAlert(quote, { subject: `📲 Nouvel appareil sur la soumission : ${who}`, title: 'La soumission a été ouverte sur un autre appareil', snippet: 'Elle a peut-être été transférée (associé, conjoint, comptable…) : bon signal de décision.', details: where ? [{ label: 'Appareil', value: esc(where) }] : [] });
     }
-    const view = publicView(quote);
+    const view = { ...publicView(quote), ...(openId ? { openId } : {}) };
+    // The linked demo's hero video, as it is today (the quote only keeps a picture of it)
+    if (view.dossier?.demo && !view.dossier.demo.external && quote.dossier?.demo?.id) {
+        const demo = await db.collection('demos').doc(String(quote.dossier.demo.id)).get().then(s => s.data() || {}).catch(() => ({}));
+        if (/^https:\/\/[^\s"'<>]+$/i.test(demo.heroVideo || '')) view.dossier.demo.video = demo.heroVideo;
+    }
     if (lang && lang !== view.lang) return applyTranslation(view, await translated(ref, quote, lang));
     return view;
 }
@@ -459,7 +503,7 @@ async function previewLink(id) {
     if (!snap.exists) throw Object.assign(new Error('Soumission introuvable.'), { status: 404 });
     let token = snap.data().publicToken;
     if (!token) { token = newToken(); await ref.set({ publicToken: token, updatedAt: nowIso() }, { merge: true }); }
-    return { token, url: `${PUBLIC_BASE}/quote.html?q=${token}&preview=1` };
+    return { token, url: `${PUBLIC_BASE}/q/${snap.data().number || token}?preview=1` };
 }
 
 async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = {}) {
@@ -474,17 +518,18 @@ async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = 
     const optionalIdx = new Set((quote.items || []).map((it, i) => (it.optional ? i : -1)).filter(i => i >= 0));
     const keep = [...new Set((Array.isArray(selected) ? selected : []).map(Number).filter(i => optionalIdx.has(i)))];
     const t = totalsOf(quote, keep);
-    const acceptance = { name: signer, at: nowIso(), selected: keep, subtotal: t.subtotal, total: t.total, deposit: t.deposit, monthly: t.monthly.subtotal, monthlyTotal: t.monthly.total, ip: str(meta.ip, 60), userAgent: str(meta.userAgent, 300) };
-    await ref.set({ acceptance, status: 'Accepted', acceptedAt: acceptance.at, followup: { step: 99, nextAt: null }, updatedAt: nowIso() }, { merge: true });
+    const acceptance = { name: signer, at: nowIso(), selected: keep, subtotal: t.subtotal, total: t.total, deposit: t.deposit, monthly: t.monthly.subtotal, monthlyTotal: t.monthly.total, yearly: t.yearly.subtotal, yearlyTotal: t.yearly.total, ip: str(meta.ip, 60), userAgent: str(meta.userAgent, 300) };
+    await ref.set({ acceptance, planPending: true, status: 'Accepted', acceptedAt: acceptance.at, followup: { step: 99, nextAt: null }, updatedAt: nowIso() }, { merge: true });
     const lang = langOf(quote);
     teamAlert(quote, {
-        subject: `✅ Soumission acceptée : ${quote.clientCompany || quote.clientName || quote.number} (${money(t.total)})`,
+        subject: `✅ Soumission acceptée : ${quote.clientCompany || quote.clientName || quote.number} (${money(t.total, 'fr', curOf(quote))})`,
         title: `${signer} a accepté la soumission`, color: '#3ecf8e',
         details: [
-            { label: 'Projet, taxes incluses', value: esc(money(t.total)) },
-            ...(t.monthly.subtotal ? [{ label: 'Services mensuels', value: esc(`${money(t.monthly.subtotal)} / mois + taxes${t.commitmentMonths ? ` (engagement ${t.commitmentMonths} mois)` : ''}`) }] : []),
+            { label: 'Projet, taxes incluses', value: esc(money(t.total, 'fr', curOf(quote))) },
+            ...(t.monthly.subtotal ? [{ label: 'Services mensuels', value: esc(`${money(t.monthly.subtotal, 'fr', curOf(quote))} / mois + taxes${t.commitmentMonths ? ` (engagement ${t.commitmentMonths} mois)` : ''}`) }] : []),
+            ...(t.yearly.subtotal ? [{ label: 'Services annuels', value: esc(`${money(t.yearly.subtotal, 'fr', curOf(quote))} / an + taxes`) }] : []),
             ...(keep.length ? [{ label: 'Options choisies', value: esc(keep.map(i => String(quote.items[i].desc || '').split('\n')[0]).join(', ')) }] : []),
-            ...(t.deposit ? [{ label: 'Acompte demandé', value: esc(`${money(t.deposit)} (${t.depositPercent} %)`) }] : [])
+            ...(t.deposit ? [{ label: 'Acompte demandé', value: esc(`${money(t.deposit, 'fr', curOf(quote))} (${t.depositPercent} %)`) }] : [])
         ]
     });
     let depositUrl = null;
@@ -493,14 +538,16 @@ async function acceptPublic(token, { name, selected = [], acceptTerms }, meta = 
 }
 
 async function depositCheckout(quote, token, t, lang) {
-    const back = `${PUBLIC_BASE}/quote.html?q=${token}`;
+    const back = `${PUBLIC_BASE}/q/${quote.number || token}`;
+    // Stripe refuses a Checkout under 0.50 (CAD / USD)
+    if (t.deposit < 0.5) throw new Error(T(lang, `L'acompte (${money(t.deposit, lang, curOf(quote))}) est sous le minimum de 0,50 $ pour un paiement en ligne. Écrivez-nous pour le régler autrement.`, `The deposit (${money(t.deposit, lang, curOf(quote))}) is below the $0.50 minimum for an online payment. Write to us to settle it another way.`));
     const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         ...(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(quote.clientEmail || '') ? { customer_email: quote.clientEmail } : {}),
         line_items: [{
             price_data: {
-                currency: 'cad', unit_amount: Math.round(t.deposit * 100),
-                product_data: { name: T(lang, `Acompte de ${t.depositPercent} % · Soumission ${quote.number || ''}`, `${t.depositPercent}% deposit · Quote ${quote.number || ''}`), description: T(lang, `Sur un total de ${money(t.total, lang)} taxes incluses`, `On a total of ${money(t.total, lang)} including taxes`) }
+                currency: curOf(quote).toLowerCase(), unit_amount: Math.round(t.deposit * 100),
+                product_data: { name: T(lang, `Acompte de ${t.depositPercent} % · Soumission ${quote.number || ''}`, `${t.depositPercent}% deposit · Quote ${quote.number || ''}`), description: T(lang, `Sur un total de ${money(t.total, lang, curOf(quote))} taxes incluses`, `On a total of ${money(t.total, lang, curOf(quote))} including taxes`) }
             }, quantity: 1
         }],
         metadata: { type: 'quote_deposit', quoteId: quote.id },
@@ -529,7 +576,7 @@ async function depositPaid(session) {
     const amount = (session.amount_total || 0) / 100;
     await ref.set({ depositPaidAt: nowIso(), depositAmount: amount, depositSessionId: session.id, updatedAt: nowIso() }, { merge: true });
     const q = { id, ...snap.data() };
-    teamAlert(q, { subject: `💳 Acompte payé : ${q.clientCompany || q.clientName || q.number} (${money(amount)})`, title: `Acompte de ${money(amount)} reçu`, color: '#3ecf8e' });
+    teamAlert(q, { subject: `💳 Acompte payé : ${q.clientCompany || q.clientName || q.number} (${money(amount, 'fr', curOf(q))})`, title: `Acompte de ${money(amount, 'fr', curOf(q))} reçu`, color: '#3ecf8e' });
 }
 
 async function declinePublic(token, { reason }) {
@@ -567,8 +614,9 @@ function clientEmail(q, url, kind = 'send') {
         badgeText: T(lang, 'Soumission', 'Quote'), badgeColor: '#DFA53A',
         details: [
             { label: T(lang, 'Soumission', 'Quote'), value: esc(q.number || '') },
-            ...(t.subtotal ? [{ label: T(lang, 'Projet', 'Project'), value: esc(`${money(t.subtotal, lang)} + taxes`) }] : []),
-            ...(t.monthly.subtotal ? [{ label: T(lang, 'Services mensuels', 'Monthly services'), value: esc(`${money(t.monthly.subtotal, lang)} ${T(lang, '/ mois', '/ month')} + taxes`) }] : []),
+            ...(t.subtotal ? [{ label: T(lang, 'Projet', 'Project'), value: esc(`${money(t.subtotal, lang, curOf(q))} + taxes`) }] : []),
+            ...(t.monthly.subtotal ? [{ label: T(lang, 'Services mensuels', 'Monthly services'), value: esc(`${money(t.monthly.subtotal, lang, curOf(q))} ${T(lang, '/ mois', '/ month')} + taxes`) }] : []),
+            ...(t.yearly.subtotal ? [{ label: T(lang, 'Services annuels', 'Yearly services'), value: esc(`${money(t.yearly.subtotal, lang, curOf(q))} ${T(lang, '/ an', '/ year')} + taxes`) }] : []),
             ...(validUntilOf(q) ? [{ label: T(lang, 'Valide jusqu\'au', 'Valid until'), value: esc(validUntilOf(q)) }] : [])
         ],
         snippet: intros[kind],
@@ -576,7 +624,17 @@ function clientEmail(q, url, kind = 'send') {
     };
 }
 
-async function sendQuote(id, { user } = {}) {
+const EMAIL_RE = /^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$/;
+/** "a@x.ca, b@y.ca" or an array → clean list, without the client and without duplicates (5 at most). */
+function ccList(input, clientEmail = '') {
+    const list = [...new Set((Array.isArray(input) ? input : String(input || '').split(/[,;\s]+/)).map(e => str(e, 200).toLowerCase()).filter(Boolean))].filter(e => e !== str(clientEmail).toLowerCase());
+    const bad = list.find(e => !EMAIL_RE.test(e));
+    if (bad) throw new Error(`Adresse en copie invalide : ${bad}`);
+    if (list.length > 5) throw new Error('Cinq adresses en copie au maximum.');
+    return list;
+}
+
+async function sendQuote(id, { user, cc = [] } = {}) {
     const ref = quotesRef().doc(id);
     const snap = await ref.get();
     if (!snap.exists) throw new Error('Soumission introuvable (enregistrez-la d\'abord).');
@@ -584,22 +642,33 @@ async function sendQuote(id, { user } = {}) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.clientEmail || '')) throw new Error('Ajoutez le courriel du client avant d\'envoyer.');
     if (!(q.items || []).length) throw new Error('La soumission est vide.');
     if (q.acceptance) throw new Error('Cette soumission est déjà acceptée.');
+    const copies = ccList(cc, q.clientEmail);
     const token = q.publicToken || newToken();
     const sentAt = nowIso();
     const validUntil = new Date(Date.now() + (num(q.validDays) || 30) * 86400e3).toISOString().slice(0, 10);
-    const url = `${PUBLIC_BASE}/quote.html?q=${token}`;
+    const url = `${PUBLIC_BASE}/q/${q.number || token}`;
     const next = { ...q, publicToken: token, sentAt, validUntil };
-    const r = await require('../email-alert-service').sendAdminAlertEmail(clientEmail(next, url, 'send'));
+    const r = await require('../email-alert-service').sendAdminAlertEmail({ ...clientEmail(next, url, 'send'), cc: copies });
     if (!r.success) throw new Error(`Courriel non envoyé : ${r.error || 'erreur inconnue'}`);
     const followupsOn = q.followupsEnabled !== false;
+    const lastSend = { at: sentAt, to: q.clientEmail, cc: copies, emailId: r.id };
     await ref.set({
+        lastSend,
         publicToken: token, sentAt, validUntil, status: 'Sent', lastEmailedAt: sentAt, updatedAt: sentAt, declined: null,
         followup: { step: 0, nextAt: followupsOn ? new Date(Date.parse(sentAt) + FOLLOWUP_DAYS[0] * 86400e3).toISOString() : null },
         sentBy: user?.email || null
     }, { merge: true });
     // Prepare the other language now, so the FR/EN switch on the client page is instant
     translated(ref, next, langOf(next) === 'en' ? 'fr' : 'en').catch(() => { });
-    return { url, sentAt, validUntil };
+    return { url, sentAt, validUntil, lastSend };
+}
+
+/** Where the last email of the quote is: accepted by the mail service, delivered, bounced… */
+async function sendStatus(id) {
+    const snap = await quotesRef().doc(id).get();
+    const s = snap.exists ? snap.data().lastSend : null;
+    if (!s?.emailId) return { event: null };
+    return { event: await require('../email-alert-service').emailStatus(s.emailId) };
 }
 
 /** Called by the sequence worker every 2 minutes. */
@@ -613,7 +682,7 @@ async function processFollowups() {
         // Claim this step first so two workers never send it twice
         const nextStep = step + 1;
         await d.ref.set({ followup: { step: nextStep, nextAt: FOLLOWUP_DAYS[nextStep] ? new Date(Date.parse(q.sentAt) + FOLLOWUP_DAYS[nextStep] * 86400e3).toISOString() : null } }, { merge: true });
-        const r = await require('../email-alert-service').sendAdminAlertEmail(clientEmail(q, `${PUBLIC_BASE}/quote.html?q=${q.publicToken}`, nextStep === 1 ? 'f1' : 'f2'));
+        const r = await require('../email-alert-service').sendAdminAlertEmail(clientEmail(q, `${PUBLIC_BASE}/q/${q.number || q.publicToken}`, nextStep === 1 ? 'f1' : 'f2'));
         await d.ref.set({ followupsSent: [...(q.followupsSent || []), { at: nowIso(), step: nextStep, ok: !!r.success }] }, { merge: true });
         console.log(`[Quotes] Follow-up ${nextStep} for ${q.number || d.id}: ${r.success ? 'sent' : r.error}`);
     }
@@ -633,12 +702,27 @@ function mountQuotes(app, { verifyToken }) {
     router.post('/assistant', verifyToken, staff, handle(async (req) => assistantStep(req.body || {})));
     router.get('/catalog', verifyToken, staff, handle(async () => ({ catalog: await getCatalog() })));
     router.put('/catalog', verifyToken, staff, handle(async (req) => ({ catalog: await saveCatalog(req.body?.catalog || {}, req.user) })));
+    // Public: prices of a category shown on the site (e.g. seo-growth.html), so the site and the quotes never disagree
+    router.get('/catalog/public/:cat', handle(async (req) => ({ category: await publicCategory(req.params.cat) })));
+    // Public: the prices of the offer on the public site (offer.js)
+    router.get('/catalog/offer', handle(async () => { const [prices, rate] = await Promise.all([offerPrices(), usdRate()]); return { prices, usdRate: rate }; }));
     router.post('/dossier/write', verifyToken, staff, handle(async (req) => writeDossier(req.body?.quote || {})));
+    // Project prompt of an accepted quote (Claude Code / Antigravity)
+    router.get('/:id/plan', verifyToken, staff, handle(async (req) => getPlan(req.params.id)));
+    router.post('/:id/plan', verifyToken, staff, handle(async (req) => writePlan(req.params.id)));
     router.post('/:id/dossier/image', verifyToken, staff, handle(async (req) => dossierImage(req.params.id, req.body || {})));
-    router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user })));
+    router.post('/:id/send', verifyToken, staff, handle(async (req) => sendQuote(req.params.id, { user: req.user, cc: req.body?.cc })));
+    router.get('/:id/send-status', verifyToken, staff, handle(async (req) => sendStatus(req.params.id)));
     router.post('/:id/preview-link', verifyToken, staff, handle(async (req) => previewLink(req.params.id)));
 
-    router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' && !req.query.lang, lang: ['fr', 'en'].includes(req.query.lang) ? req.query.lang : null }) })));
+    router.get('/public/:token', handle(async (req) => ({ quote: await viewPublic(req.params.token, { track: req.query.preview !== '1' && !req.query.lang, lang: ['fr', 'en'].includes(req.query.lang) ? req.query.lang : null, visit: { staff: req.query.staff === '1', vid: req.query.vid, ua: String(req.headers['user-agent'] || ''), headers: req.headers } }) })));
+    // Time on page + scroll (navigator.sendBeacon: text/plain body)
+    router.post('/public/:token/ping', express.text({ type: '*/*', limit: '4kb' }), async (req, res) => {
+        try { const { ref } = await byToken(req.params.token); await require('./opens').ping(ref, typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {})); } catch (_) { }
+        res.sendStatus(204);
+    });
+    router.get('/:id/opens', verifyToken, staff, handle(async (req) => ({ opens: await require('./opens').listOpens(quotesRef().doc(req.params.id)) })));
+    router.post('/:id/opens/reset', verifyToken, staff, handle(async (req) => { await require('./opens').resetOpens(quotesRef().doc(req.params.id)); return {}; }));
     router.post('/public/:token/accept', handle(async (req) => acceptPublic(req.params.token, req.body || {}, { ip: req.headers['x-forwarded-for'] || req.ip, userAgent: req.headers['user-agent'] })));
     router.post('/public/:token/deposit', handle(async (req) => depositAgain(req.params.token)));
     router.post('/public/:token/decline', handle(async (req) => declinePublic(req.params.token, req.body || {})));
@@ -647,4 +731,4 @@ function mountQuotes(app, { verifyToken }) {
     console.log('[Quotes] Routes mounted on /api/quotes');
 }
 
-module.exports = { mountQuotes, processFollowups, depositPaid, totalsOf, _assistantStep: assistantStep, _sendQuote: sendQuote, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic, _publicView: publicView };
+module.exports = { mountQuotes, processFollowups, processPlans, depositPaid, totalsOf, _assistantStep: assistantStep, _sendQuote: sendQuote, _ccList: ccList, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic, _publicView: publicView };

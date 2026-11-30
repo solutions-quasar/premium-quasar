@@ -10,6 +10,13 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 export const loadChat = (id) => read(chatKey(id), { messages: [], bookings: [] });
 
 const TXT = {
+    es: {
+        role: 'Asistente IA · responde al instante', open: 'Escríbanos', teaser: (n) => `¡Hola! Soy ${n} 👋 ¿Alguna pregunta? Respondo al instante.`,
+        hello: (n, b) => `¡Hola! Soy ${n}, el asistente virtual de ${b}. ¿En qué puedo ayudarle?`, ph: 'Escriba un mensaje…', send: 'Enviar', close: 'Cerrar',
+        chips: ['¿Cuáles son sus precios?', 'Reservar una cita', '¿Dónde están ubicados?'], chipService: (s) => `Hábleme de: ${s}`,
+        booked: 'Cita confirmada', seeErp: 'Ver en su ERP →', foot: 'Demo en vivo · IA de Solutions Quasar', reset: 'Nueva conversación',
+        error: 'Lo siento, no pude responder. Inténtelo de nuevo.', daily_limit: 'Esta demo alcanzó su límite de mensajes por hoy.', rate_limit: 'Demasiados mensajes en poco tiempo. Espere unos minutos.'
+    },
     en: {
         role: 'AI assistant · replies instantly', open: 'Chat with us', teaser: (n) => `Hi! I'm ${n} 👋 Any question? I answer instantly.`,
         hello: (n, b) => `Hi! I'm ${n}, the virtual assistant of ${b}. How can I help you today?`, ph: 'Write a message…', send: 'Send', close: 'Close',
@@ -28,6 +35,12 @@ const TXT = {
 
 // Website (customers): one entry point to write or call, no demo wording
 const SITE = {
+    es: {
+        launch: '¿Preguntas?', launchSub: 'Escríbanos o llámenos', call: 'Llamar', write: 'Escribir',
+        teaser: (n) => `¡Hola! Soy ${n} 👋 Escríbame o llámeme, respondo al instante, 24/7.`,
+        foot: 'Respuestas inmediatas, 24/7', role: 'En línea · responde al instante',
+        daily_limit: 'Nuestro asistente no está disponible en este momento. Llámenos o use el formulario de contacto.'
+    },
     en: {
         launch: 'Questions?', launchSub: 'Chat or call us', call: 'Call', write: 'Write',
         teaser: (n) => `Hi! I'm ${n} 👋 Write to me or call me, I answer right away, 24/7.`,
@@ -62,7 +75,7 @@ export function freeSlots(demo, lang) {
             const s = new Date(day); s.setHours(h, 0, 0, 0);
             const e = new Date(s.getTime() + 3600e3);
             if (busy.some(([a, b]) => s < b && e > a)) continue;
-            out.push({ id: localIso(s), label: s.toLocaleString(lang === 'fr' ? 'fr-CA' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
+            out.push({ id: localIso(s), label: s.toLocaleString(lang === 'fr' ? 'fr-CA' : lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
             if (++perDay >= 3) break;
         }
         if (day - today > 20 * 86400e3) break;
@@ -253,7 +266,7 @@ export function mountAgent({ demo, lang = 'en', launcher = true, erpUrl = '', au
     function render() {
         const chat = loadChat(demo.id);
         const msgs = [{ from: 'ai', text: T.hello(name, biz) }, ...chat.messages];
-        const services = (demo.services || []).map(s => (lang === 'fr' ? s.title_fr || s.title : s.title || s.title_fr)).filter(Boolean);
+        const services = (demo.services || []).map(s => (lang !== 'en' ? s.title_fr || s.title : s.title || s.title_fr)).filter(Boolean);
         const chips = chat.messages.length ? [] : [T.chips[0], services[0] ? T.chipService(services[0]) : '', T.chips[1], demo.address ? T.chips[2] : ''].filter(Boolean);
         panel.querySelector('.qa-msgs').innerHTML = msgs.map(bubble).join('') + (busy ? '<div class="qa-typing"><i></i><i></i><i></i></div>' : '');
         panel.querySelector('.qa-chips').innerHTML = chips.map(c => `<button type="button">${esc(c)}</button>`).join('');

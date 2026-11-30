@@ -1,5 +1,14 @@
 const dotenv = require('dotenv');
 dotenv.config();
+
+// Guard against unhandled rejections crashing the development server
+process.on('unhandledRejection', (reason) => {
+    console.warn('[Server Warning] Unhandled Rejection:', reason?.message || reason);
+});
+process.on('uncaughtException', (err) => {
+    console.error('[Server Error] Uncaught Exception:', err?.message || err);
+});
+
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
@@ -158,12 +167,18 @@ const verifyToken = async (req, res, next) => {
  * - Portal clients (role: 'client'): only the client APIs below; each route then checks the project.
  * - Anything else (anonymous sign-in, self-created accounts): refused.
  */
-const CLIENT_API_PREFIXES = ['/api/mp/', '/api/billing/', '/api/voice/'];
+const CLIENT_API_PREFIXES = ['/api/mp/', '/api/billing/', '/api/voice/', '/api/campaign-portal/'];
+const SELLER_API_PREFIXES = ['/api/seller/'];
 function tokenAccess(token, url) {
     if (token.firebase?.sign_in_provider === 'anonymous') return { ok: false, error: 'Connexion anonyme refusée.' };
     if (token.staff === true) return { ok: true };
     if (token.role === 'client' && token.projectId) {
         return CLIENT_API_PREFIXES.some(p => String(url).startsWith(p)) ? { ok: true } : { ok: false, error: 'Réservé à l\'équipe Quasar.' };
+    }
+    if (token.role === 'external_seller' && token.sellerId) {
+        const cleanUrl = String(url).split('?')[0];
+        if (cleanUrl.startsWith('/api/seller/admin/')) return { ok: false, error: 'Réservé à l\'équipe Quasar.' };
+        return SELLER_API_PREFIXES.some(p => cleanUrl.startsWith(p)) ? { ok: true } : { ok: false, error: 'Accès réservé à votre Espace Vendeur.' };
     }
     return { ok: false, error: 'Ce compte n\'a pas accès à l\'ERP.' };
 }
@@ -1449,6 +1464,14 @@ app.get('/api/integrations/google/callback', async (req, res) => {
         const localSite = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//;
         returnTo = decoded.returnTo && (ownSite.test(decoded.returnTo) || localSite.test(decoded.returnTo)) ? decoded.returnTo : null;
 
+        // Quasar's own Gmail (outreach + inbox), not a calendar
+        if (decoded.kind === 'gmail_inbox') {
+            await gmailInbox.handleCallback(code, redirectUri);
+            const target = returnTo || `${SERVER_URL}/erp/index.html#sms`;
+            const [path, hash = ''] = target.split('#');
+            return res.redirect(`${path}${path.includes('?') ? '&' : '?'}gmail=connected${hash ? `#${hash}` : ''}`);
+        }
+
         const host = req.get('host') || 'localhost:5000';
         const isLocal = host.includes('localhost') || host.includes('127.0.0.1');
         const fallbackRedirectUri = isLocal
@@ -1511,7 +1534,11 @@ function resolveGmailServerUrl(req) {
 
 app.get('/api/integrations/gmail/auth-url', verifyToken, (req, res) => {
     try {
-        const url = gmailInbox.getAuthUrl(resolveGmailServerUrl(req), req.query.returnTo || null);
+        // Same redirect URI as Google Calendar (the only one registered in the Google console); the signed
+        // state's kind tells that callback to store Gmail tokens instead of calendar tokens.
+        const redirectUri = `${resolveGmailServerUrl(req)}/api/integrations/google/callback`;
+        const state = googleAuth.signState({ kind: 'gmail_inbox', returnTo: req.query.returnTo || null, redirectUri });
+        const url = gmailInbox.getAuthUrl(redirectUri, state);
         res.json({ success: true, url });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -1524,7 +1551,7 @@ app.get('/api/integrations/gmail/callback', async (req, res) => {
         if (!code) return res.status(400).send('Code OAuth manquant.');
         let returnTo = null;
         try { returnTo = JSON.parse(Buffer.from(state || '', 'base64url').toString('utf8')).returnTo || null; } catch (_) { }
-        await gmailInbox.handleCallback(code, resolveGmailServerUrl(req));
+        await gmailInbox.handleCallback(code, `${resolveGmailServerUrl(req)}/api/integrations/gmail/callback`);
         const target = returnTo || `${SERVER_URL}/erp/index.html#sms`;
         res.redirect(target.includes('?') ? `${target}&gmail=connected` : `${target}?gmail=connected`);
     } catch (e) {
@@ -2111,9 +2138,11 @@ app.post('/api/vapi/callback', async (req, res) => {
                     if (fnName !== 'verify_voice_pin' && !(await voiceAuth.isPinVerified(callId, projectId, authStatus.user.id))) {
                         results.push({
                             toolCallId: call.id,
-                            result: JSON.stringify({ error: authStatus.hasPin
-                                ? "PIN required. Ask the caller for their voice PIN and call verify_voice_pin first."
-                                : "This team member has no voice PIN. Set one in the ERP (Team) to use this feature by phone." })
+                            result: JSON.stringify({
+                                error: authStatus.hasPin
+                                    ? "PIN required. Ask the caller for their voice PIN and call verify_voice_pin first."
+                                    : "This team member has no voice PIN. Set one in the ERP (Team) to use this feature by phone."
+                            })
                         });
                         continue;
                     }
@@ -3624,7 +3653,11 @@ app.post('/api/sms/send-outreach', verifyToken, async (req, res) => {
             return res.status(400).json({ success: false, error: "Missing 'to' or 'message'" });
         }
 
-        const result = await twilioService.sendSms({ to, message });
+        const result = await twilioService.sendSms({
+            to,
+            message,
+            forceProvider: req.body.provider === 'telnyx' ? 'telnyx' : null
+        });
 
         const normalizedPhone = twilioService.normalizePhone(to);
         const sessionId = `sms_${normalizedPhone.replace('+', '')}`;
@@ -3645,6 +3678,8 @@ app.post('/api/sms/send-outreach', verifyToken, async (req, res) => {
         await sessionRef.set({
             sessionId,
             channel: 'sms',
+            provider: result.provider || null,
+            fromNumber: result.from || null,
             phoneNumber: normalizedPhone,
             clientName: name || null,
             companyName: company || null,
@@ -3824,6 +3859,17 @@ app.post('/api/sms/conversations/:id/reply', verifyToken, async (req, res) => {
 
         const conv = docSnap.data();
         let channel = conv.channel;
+
+        // Simulated contact: the reply is kept in the thread, nothing is ever sent
+        if (conv.isTest === true || req.params.id.startsWith('sim_')) {
+            const testMsg = {
+                role: 'assistant', author: 'human', senderName: req.user?.name || 'Agent Solutions Quasar',
+                content: message.trim(), channel: channel || 'sms', timestamp: new Date().toISOString(), messageId: `sim_${Date.now()}`
+            };
+            await appendConversationMessage(docRef, testMsg, { updatedAt: testMsg.timestamp, unread: false });
+            return res.json({ success: true, test: true, message: testMsg, channel: testMsg.channel });
+        }
+
         if (!channel) {
             if (req.params.id.startsWith('facebook_') || req.params.id.startsWith('meta_')) {
                 channel = 'facebook';
@@ -3899,7 +3945,11 @@ app.post('/api/sms/conversations/:id/reply', verifyToken, async (req, res) => {
             if (!targetPhone) {
                 return res.status(400).json({ success: false, error: "Numéro de téléphone manquant pour cette conversation." });
             }
-            sendRes = await twilioService.sendSms({ to: targetPhone, message: message.trim() });
+            sendRes = await twilioService.sendSms({
+                to: targetPhone,
+                message: message.trim(),
+                forceProvider: conv.provider === 'telnyx' ? 'telnyx' : null
+            });
         }
 
         // Append to messages array (atomic)
@@ -3915,7 +3965,9 @@ app.post('/api/sms/conversations/:id/reply', verifyToken, async (req, res) => {
         };
         await appendConversationMessage(docRef, newMsg, {
             updatedAt: new Date().toISOString(),
-            unread: false
+            unread: false,
+            ...(sendRes?.provider ? { provider: sendRes.provider } : {}),
+            ...(sendRes?.from ? { fromNumber: sendRes.from } : {})
         });
 
         // Also update lead if linked
@@ -4003,7 +4055,11 @@ app.post('/api/sms/conversations/start', verifyToken, async (req, res) => {
                 });
             }
         } else {
-            sendRes = await twilioService.sendSms({ to: normalizedPhone, message: message.trim() });
+            sendRes = await twilioService.sendSms({
+                to: normalizedPhone,
+                message: message.trim(),
+                forceProvider: req.body.provider === 'telnyx' ? 'telnyx' : null
+            });
         }
 
         const sessionRef = db.collection('conversations').doc(sessionId);
@@ -4027,6 +4083,8 @@ app.post('/api/sms/conversations/start', verifyToken, async (req, res) => {
         await sessionRef.set({
             sessionId,
             channel: selectedChannel,
+            ...(sendRes?.provider ? { provider: sendRes.provider } : {}),
+            ...(sendRes?.from ? { fromNumber: sendRes.from } : {}),
             phoneNumber: normalizedPhone,
             senderId: cleanDigits,
             clientName: clientName || null,
@@ -4068,7 +4126,8 @@ app.post('/api/conversations/simulate-inbound', verifyToken, async (req, res) =>
             ? (from ? from.replace(/[^a-zA-Z0-9_.]/g, '') : `meta_user_${Date.now().toString().slice(-6)}`)
             : cleanPhone.replace(/[^\d]/g, '');
 
-        const sessionId = `${selectedChannel}_${rawId}`;
+        // Own id: a simulation never lands in a real conversation
+        const sessionId = `sim_${selectedChannel}_${rawId}`;
         const docRef = db.collection('conversations').doc(sessionId);
         const docSnap = await docRef.get();
 
@@ -4098,7 +4157,8 @@ app.post('/api/conversations/simulate-inbound', verifyToken, async (req, res) =>
             clientName,
             companyName,
             unread: true,
-            aiEnabled: docSnap.exists ? (docSnap.data().aiEnabled !== false) : true,
+            isTest: true,
+            aiEnabled: false, // no automatic follow-up on a fictional contact
             updatedAt: new Date().toISOString(),
             messages: history.slice(-50)
         }, { merge: true });
@@ -4131,6 +4191,11 @@ app.post(['/api/webhook/twilio/sms', '/api/twilio/sms', '/api/twilio/inbound', '
         if (!From || !Body) {
             return res.status(400).send("Missing From or Body");
         }
+        // Twilio retries a webhook it thinks failed: answer each message once
+        if (MessageSid && !(await claimWebhookEvent(`inbound_sms_${MessageSid}`, { source: 'twilio' }))) {
+            console.log(`[Twilio Webhook] Duplicate delivery of ${MessageSid} ignored.`);
+            return res.type('text/xml').send('<Response></Response>');
+        }
 
         const aiReply = await twilioService.handleIncomingSms({ from: From, body: Body, messageSid: MessageSid });
 
@@ -4143,6 +4208,8 @@ app.post(['/api/webhook/twilio/sms', '/api/twilio/sms', '/api/twilio/inbound', '
 
     } catch (e) {
         console.error("[Twilio Webhook Error]", e);
+        // Failed: let Twilio's retry be handled
+        if (req.body?.MessageSid) await releaseWebhookEvent(`inbound_sms_${req.body.MessageSid}`);
         const incomingText = req.body?.Body || req.body?.body || '';
         const incomingPhone = req.body?.From || req.body?.from || '';
         const isEnErr = twilioService.detectMessageLanguage(incomingText, [], twilioService.isPhoneFrancophone(incomingPhone) ? 'fr' : 'en') === 'en';
@@ -4199,7 +4266,26 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
         let messageId = '';
 
         // A. Telnyx API v2 Webhook
-        if (req.body?.data?.event_type === 'message.received') {
+        const telnyxEvent = req.body?.data?.event_type;
+        if (telnyxEvent && telnyxEvent !== 'message.received') {
+            isTelnyx = true;
+            const payload = req.body?.data?.payload || {};
+            if (payload.id) {
+                try {
+                    const logSnap = await db.collection('sms_logs').where('messageSid', '==', payload.id).limit(1).get();
+                    if (!logSnap.empty) {
+                        const statusVal = payload.to?.[0]?.status || telnyxEvent;
+                        await logSnap.docs[0].ref.update({
+                            status: statusVal,
+                            lastWebhookEvent: telnyxEvent,
+                            updatedAt: new Date().toISOString()
+                        });
+                    }
+                } catch (_) { }
+            }
+            return res.status(200).json({ received: true, event: telnyxEvent });
+        }
+        if (telnyxEvent === 'message.received') {
             isTelnyx = true;
             const payload = req.body.data.payload;
             fromPhone = payload?.from?.phone_number || '';
@@ -4211,6 +4297,14 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
             fromPhone = req.body.From || req.body.from || '';
             messageText = req.body.Body || req.body.body || req.body.text || '';
             messageId = req.body.MessageSid || req.body.messageSid || req.body.id || `sms_${Date.now()}`;
+        }
+
+        // The provider resends a webhook it thinks failed (our reply takes a few seconds): handle each message once,
+        // else the AI answered the same SMS twice
+        const realId = (isTelnyx ? (req.body?.data?.payload?.id || req.body?.data?.id) : (req.body.MessageSid || req.body.messageSid)) || null;
+        if (realId && !(await claimWebhookEvent(`inbound_sms_${realId}`, { source: isTelnyx ? 'telnyx' : 'twilio' }))) {
+            console.log(`[Inbound SMS Webhook] Duplicate delivery of ${realId} ignored.`);
+            return isTelnyx ? res.status(200).json({ received: true, duplicate: true }) : res.type('text/xml').send('<Response></Response>');
         }
 
         if (!fromPhone || !messageText) {
@@ -4236,10 +4330,14 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
         if (isTelnyx) {
             if (aiReply) {
                 try {
+                    // Reply from the number the prospect texted (pool: one sender per prospect)
+                    const texted = req.body?.data?.payload?.to;
+                    const textedNumber = (Array.isArray(texted) ? texted[0]?.phone_number : texted?.phone_number) || null;
                     await twilioService.sendSms({
                         to: fromPhone,
                         message: aiReply,
                         forceProvider: 'telnyx',
+                        from: textedNumber,
                         allowLandline: true
                     });
                 } catch (replyErr) {
@@ -4258,6 +4356,8 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
 
     } catch (e) {
         console.error("[Inbound SMS Webhook Error]", e);
+        const failedId = req.body?.data?.payload?.id || req.body?.MessageSid || req.body?.messageSid;
+        if (failedId) await releaseWebhookEvent(`inbound_sms_${failedId}`); // a retry may handle it
         if (isTelnyx) {
             res.status(200).json({ received: true, error: e.message });
         } else {
@@ -4289,6 +4389,182 @@ app.post('/api/sequences/settings', verifyToken, async (req, res) => {
     try {
         const updated = await smsSequenceService.saveSequenceSettings(req.body);
         res.json({ success: true, settings: updated });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Live SMS Pool & Carrier Quota Stats (Telnyx USA 10DLC + Twilio CA)
+app.get('/api/sequences/pool-stats', verifyToken, async (req, res) => {
+    try {
+        const smsPool = require('./sms-pool-service');
+        const settings = await smsSequenceService.getSequenceSettings();
+        const stats = await smsPool.getPoolDashboardStats(settings);
+        res.json({ success: true, stats });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Prospection Analytics & Forecast (SMS, Emails, Scheduled Sends, Funnel, Pool, Custom Charts)
+app.get('/api/prospection/stats', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const data = await prospectionStats.computeProspectionStats({
+            from: req.query.from,
+            to: req.query.to,
+            granularity: req.query.granularity,
+            country: req.query.country,
+            channel: req.query.channel,
+            provider: req.query.provider,
+            sequenceId: req.query.sequenceId,
+            forecastDays: req.query.forecastDays,
+            refresh: req.query.refresh === '1'
+        });
+        res.json({ success: true, ...data });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/prospection/charts', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const charts = await prospectionStats.getCustomCharts();
+        res.json({ success: true, charts });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/prospection/charts', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const charts = await prospectionStats.saveCustomChart(req.body || {});
+        res.json({ success: true, charts });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.delete('/api/prospection/charts/:id', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const charts = await prospectionStats.deleteCustomChart(req.params.id);
+        res.json({ success: true, charts });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/prospection/dashboard-kpis', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const prefs = await prospectionStats.getDashboardKpiPrefs();
+        res.json({ success: true, prefs });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/prospection/dashboard-kpis', verifyToken, async (req, res) => {
+    try {
+        const prospectionStats = require('./prospection-stats-service');
+        const prefs = await prospectionStats.saveDashboardKpiPrefs(req.body || {});
+        res.json({ success: true, prefs });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// Prospection AI Analyst (strategic diagnostics, 1-click actions, history & chat)
+app.post('/api/prospection/analyst/run', verifyToken, async (req, res) => {
+    try {
+        const analyst = require('./prospection-analyst-service');
+        const analysis = await analyst.runAnalysis({
+            filters: req.body?.filters || {},
+            model: req.body?.model || 'gpt-5.5',
+            userEmail: req.user?.email || null
+        });
+        res.json({ success: true, analysis });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.get('/api/prospection/analyst/history', verifyToken, async (req, res) => {
+    try {
+        const analyst = require('./prospection-analyst-service');
+        const history = await analyst.listHistory(10);
+        res.json({ success: true, history });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/prospection/analyst/apply', verifyToken, async (req, res) => {
+    try {
+        const analyst = require('./prospection-analyst-service');
+        const result = await analyst.applyRecommendation({
+            analysisId: req.body?.analysisId,
+            recId: req.body?.recId
+        });
+        res.json({ success: true, ...result });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+app.post('/api/prospection/analyst/chat', verifyToken, async (req, res) => {
+    try {
+        const analyst = require('./prospection-analyst-service');
+        const result = await analyst.chatWithAnalyst({
+            question: req.body?.question,
+            history: req.body?.history || [],
+            filters: req.body?.filters || {},
+            model: req.body?.model || 'gpt-5.4-mini'
+        });
+        res.json({ success: true, ...result });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// AI Generator for 3 GSM-7 SMS Variants (anti-spam carrier diversity)
+app.post('/api/sequences/generate-variants', verifyToken, async (req, res) => {
+    try {
+        const { baseTemplate, lang = 'en', count = 3 } = req.body || {};
+        if (!baseTemplate || !String(baseTemplate).trim()) {
+            return res.status(400).json({ success: false, error: 'Texte de base requis.' });
+        }
+        const smsPool = require('./sms-pool-service');
+        const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+        const n = Math.min(5, Math.max(1, parseInt(count, 10) || 3));
+        const isEn = lang === 'en';
+        const resp = await openai.chat.completions.create({
+            model: 'gpt-4o-mini',
+            temperature: 0.85,
+            response_format: { type: 'json_object' },
+            messages: [
+                {
+                    role: 'system',
+                    content: `You write concise B2B SMS outreach variations in ${isEn ? 'English' : 'French (Quebec/Canada)'}.
+Rules:
+1. Return JSON: { "variants": ["...", "..."] } with exactly ${n} distinct, natural variations.
+2. Keep EVERY placeholder variable (like {{name}}, {{company}}, {{city}}, {{platform_name}}) intact if present in the original.
+3. If the original mentions STOP / opt-out, keep a short natural opt-out mention in each variant.
+4. Strictly under 155 characters each, NO emojis, NO curly quotes, plain ASCII/GSM-7 characters only (1 SMS segment).
+5. Vary sentence structure genuinely so US/CA carrier anti-spam filters treat them as distinct messages.`
+                },
+                { role: 'user', content: `Original SMS:\n${String(baseTemplate).trim()}` }
+            ]
+        });
+        const parsed = JSON.parse(resp.choices[0]?.message?.content || '{}');
+        const variants = (Array.isArray(parsed.variants) ? parsed.variants : [])
+            .map(v => smsPool.cleanForGsm7(String(v || '').trim()))
+            .filter(Boolean)
+            .slice(0, n);
+        res.json({ success: true, variants });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4442,6 +4718,16 @@ app.delete('/api/sequences/:id', verifyToken, async (req, res) => {
     }
 });
 
+// 3e. Apply a sequence's current content to the leads already running it (preview with apply=false). Sends nothing.
+app.post('/api/sequences/:id/resync', verifyToken, async (req, res) => {
+    try {
+        const summary = await require('./sequence-resync-service').resyncSequenceInstances(req.params.id, { apply: req.body?.apply === true });
+        res.json({ success: true, ...summary });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // 4. Trigger Sequence on a Lead (Supports Force Live & Bypass Pause for individual testing)
 app.post('/api/sequences/trigger', verifyToken, async (req, res) => {
     try {
@@ -4481,7 +4767,9 @@ app.post('/api/sequences/process-due', verifyToken, async (req, res) => {
             success: true,
             enrolledCount: enrolled?.enrolledCount || 0,
             processedCount: seqRes?.processedCount || 0,
-            rescheduledCount: seqRes?.rescheduledCount || 0
+            rescheduledCount: seqRes?.rescheduledCount || 0,
+            skipped: Boolean(seqRes?.skipped),
+            paused: Boolean(seqRes?.paused)
         });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
@@ -4622,9 +4910,10 @@ app.post('/api/sequences/test-admin-email', verifyToken, async (req, res) => {
 // 7. Test Single Step SMS
 app.post('/api/sequences/test-step', verifyToken, async (req, res) => {
     try {
-        const { text, targetPhone } = req.body;
+        const { text, targetPhone, forceProvider } = req.body;
         const settings = await smsSequenceService.getSequenceSettings();
         const phone = targetPhone || settings.adminAlertPhone || '+15062337006';
+        const providerOverride = forceProvider === 'telnyx' || forceProvider === 'twilio' ? forceProvider : null;
 
         let sampleText = (text || '')
             .replace(/\{\{name\}\}/gi, 'Benjamin')
@@ -4635,16 +4924,105 @@ app.post('/api/sequences/test-step', verifyToken, async (req, res) => {
         const twilioService = require('./twilio-service');
         const resTwilio = await twilioService.sendSms({
             to: phone,
-            message: `[TEST ÉTAPE SMS QUASAR]\n${sampleText}`
+            message: `[TEST ÉTAPE SMS QUASAR]\n${sampleText}`,
+            forceProvider: providerOverride,
+            from: providerOverride === 'telnyx' ? (settings.usTelnyxPhone || null) : null
         });
 
-        res.json({ success: true, message: `SMS test envoyé avec succès au ${phone} !`, sid: resTwilio.sid });
+        res.json({
+            success: true,
+            provider: resTwilio.provider,
+            from: resTwilio.from,
+            sid: resTwilio.sid,
+            message: `SMS test (${resTwilio.provider === 'telnyx' ? 'Telnyx USA' : 'Twilio'} · ${resTwilio.from}) envoyé avec succès au ${phone} !`
+        });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
 });
 
+// --- EMAIL STEPS OF QUASAR'S SEQUENCES: preview, test send, public unsubscribe ---
 
+// Fictional prospect for previews and tests (or a real lead when leadId is given)
+const SAMPLE_PROSPECT = { id: 'test_lead', name: 'Alex', business_name: 'Plomberie Exemple' };
+
+async function emailStepContext({ leadId, lang }) {
+    const emailOutreach = require('./email-outreach-service');
+    let lead = null;
+    if (leadId) {
+        for (const col of ['leads', 'crm_leads']) {
+            const snap = await db.collection(col).doc(String(leadId)).get();
+            if (snap.exists) { lead = { id: snap.id, ...snap.data() }; break; }
+        }
+        if (!lead) throw Object.assign(new Error('Prospect introuvable.'), { status: 404 });
+    }
+    const en = lang === 'en';
+    const target = lead || { ...SAMPLE_PROSPECT, city: en ? 'Boston' : 'Moncton', category: en ? 'plumber' : 'plombier', country: en ? 'US' : 'CA' };
+    const isFr = lang ? !en : smsSequenceService.isLeadFrancophone(target);
+    const country = smsSequenceService.resolveLeadCountry(target);
+    return { lead: target, isFr, country, eligibility: lead ? emailOutreach.emailEligibility(lead, country) : { ok: true, sample: true } };
+}
+
+app.post('/api/sequences/preview-email-step', verifyToken, async (req, res) => {
+    try {
+        const emailOutreach = require('./email-outreach-service');
+        const { subject, body, lang, leadId, firstSubject } = req.body || {};
+        const settings = await smsSequenceService.getSequenceSettings();
+        const ctx = await emailStepContext({ leadId, lang });
+        const step = { channel: 'email', subject, subject_en: subject, template: body, template_en: body };
+        const msg = emailOutreach.renderEmail({ step, lead: ctx.lead, isFr: ctx.isFr, settings, interpolate: smsSequenceService.interpolateTemplate, leadId: ctx.lead.id, firstSubject: firstSubject || null });
+        const gmail = await gmailInbox.getStatus().catch(() => ({ connected: false }));
+        res.json({ success: true, subject: msg.subject, body: msg.body, html: msg.html, to: ctx.lead.email || null, lead: { id: ctx.lead.id, name: ctx.lead.business_name || ctx.lead.name, country: ctx.country, sample: !leadId }, eligibility: ctx.eligibility, missingPostalAddress: msg.missingPostalAddress, gmail: { connected: !!gmail.connected, email: gmail.email || null } });
+    } catch (e) {
+        res.status(e.status || 500).json({ success: false, error: e.message });
+    }
+});
+
+// Real send of ONE step to a test address (never to the prospect). Not counted in the daily cap.
+app.post('/api/sequences/test-email-step', verifyToken, async (req, res) => {
+    try {
+        const emailOutreach = require('./email-outreach-service');
+        const { subject, body, lang, leadId, to } = req.body || {};
+        if (!String(body || '').trim()) return res.status(400).json({ success: false, error: 'Le texte du courriel est vide.' });
+        const settings = await smsSequenceService.getSequenceSettings();
+        const dest = emailOutreach.normEmail(to || settings.emailTestRecipient || settings.adminAlertEmail);
+        if (!emailOutreach.EMAIL_RE.test(dest)) return res.status(400).json({ success: false, error: 'Adresse de test invalide.' });
+        const ctx = await emailStepContext({ leadId, lang });
+        const step = { channel: 'email', subject, subject_en: subject, template: body, template_en: body };
+        const msg = emailOutreach.renderEmail({ step, lead: ctx.lead, isFr: ctx.isFr, settings, interpolate: smsSequenceService.interpolateTemplate, leadId: ctx.lead.id });
+        const sent = await emailOutreach.sendFromQuasarGmail({ to: dest, subject: `[TEST] ${msg.subject}`, body: msg.body, html: msg.html, unsubscribe: msg.unsubscribe, fromName: settings.emailFromName, tag: 'test' });
+        res.json({ success: true, to: dest, from: sent.from, subject: `[TEST] ${msg.subject}`, missingPostalAddress: msg.missingPostalAddress, message: `Courriel test envoyé à ${dest} depuis ${sent.from}.` });
+    } catch (e) {
+        const notConnected = /non connecté|reconnectez|invalid_grant/i.test(e.message);
+        res.status(e.status || (notConnected ? 409 : 500)).json({ success: false, error: e.message, gmailNotConnected: notConnected });
+    }
+});
+
+// Public: unsubscribe link of every prospecting email (GET = the page, POST = Gmail's one-click button)
+const unsubscribePage = (ok) => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Solutions Quasar</title>
+<style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#0b0d12;color:#e5e7eb;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}main{max-width:460px;text-align:center}h1{font-size:1.3rem;margin:0 0 12px}p{color:#9ca3af;line-height:1.5;margin:6px 0}</style></head>
+<body><main>${ok
+        ? '<h1>Vous êtes désabonné · You are unsubscribed</h1><p>Vous ne recevrez plus de courriels de prospection de Solutions Quasar.</p><p>You will not receive any more prospecting emails from Solutions Quasar.</p>'
+        : '<h1>Lien invalide · Invalid link</h1><p>Ce lien de désabonnement n\'est pas valide. Répondez simplement « désabonner » au courriel reçu.</p><p>This unsubscribe link is not valid. Just reply "unsubscribe" to the email.</p>'}</main></body></html>`;
+
+app.get('/api/outreach/u/:leadId/:token', async (req, res) => {
+    try {
+        const r = await smsSequenceService.unsubscribeLeadEmail(req.params.leadId, req.params.token);
+        res.status(r.ok ? 200 : 400).type('html').send(unsubscribePage(r.ok));
+    } catch (e) {
+        console.error('[Outreach Unsubscribe]', e.message);
+        res.status(500).type('html').send(unsubscribePage(false));
+    }
+});
+
+app.post('/api/outreach/u/:leadId/:token', async (req, res) => {
+    try {
+        const r = await smsSequenceService.unsubscribeLeadEmail(req.params.leadId, req.params.token);
+        res.status(r.ok ? 200 : 400).json({ success: r.ok });
+    } catch (e) {
+        res.status(500).json({ success: false });
+    }
+});
 
 // --- LEAD AUDIT & TRIANGULATION IA SERVICE & ENDPOINTS ---
 const leadAuditService = require('./lead-audit-service');
@@ -4829,8 +5207,7 @@ app.post('/api/hunter/config', verifyToken, async (req, res) => {
 // 3. Trigger Immediate Auto-Pilot Hunt Run
 app.post('/api/hunter/run-now', verifyToken, async (req, res) => {
     try {
-        const result = await leadHunterService.runAutonomousHunt({
-            manual: true,
+        const result = await leadHunterService.runManualCycle({
             customCity: req.body?.city,
             customIndustry: req.body?.industry,
             customCountry: req.body?.country,
@@ -4847,8 +5224,29 @@ app.post('/api/hunter/run-now', verifyToken, async (req, res) => {
 // 4. Get Hunter Status & Statistics
 app.get('/api/hunter/status', verifyToken, async (req, res) => {
     try {
+        await leadHunterService.loadConfig(); // this instance's copy may be stale (several instances)
         const status = leadHunterService.getStatus();
         res.json({ success: true, status });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// 5. Cycle tracking (read only): past cycles (hunter_cycles), the one running, and the next ones from the settings
+app.get('/api/hunter/cycles', verifyToken, async (req, res) => {
+    try {
+        const hunterCycles = require('./hunter-cycles');
+        const [config, cycles] = await Promise.all([leadHunterService.loadConfig(), hunterCycles.listCycles(req.query.limit)]);
+        const running = cycles.find(c => c.status === 'running') || null;
+        const upcoming = hunterCycles.forecastCycles({
+            config,
+            history: cycles,
+            running,
+            count: 6,
+            regionsData: leadHunterService.REGIONS_DATA,
+            defaultIndustries: leadHunterService.DEFAULT_INDUSTRIES
+        });
+        res.json({ success: true, now: new Date().toISOString(), current: running, past: cycles.filter(c => c !== running), upcoming });
     } catch (e) {
         res.status(500).json({ success: false, error: e.message });
     }
@@ -4960,6 +5358,115 @@ app.post('/api/leads/:id/enrich-decision-maker', verifyToken, async (req, res) =
     }
 });
 
+// The business's public email from Google results (official Facebook page, website, directories), with its source.
+// Only an address the business published itself (website / official Facebook page) without a "no solicitation"
+// notice becomes public_email, which CASL accepts for Canadian leads.
+const publicEmailFinder = require('./public-email-finder');
+app.post('/api/leads/:id/find-public-email', verifyToken, async (req, res) => {
+    try {
+        const leadId = req.params.id;
+        let col = 'crm_leads';
+        let snap = await db.collection(col).doc(leadId).get();
+        if (!snap.exists) { col = 'leads'; snap = await db.collection(col).doc(leadId).get(); }
+        if (!snap.exists) return res.status(404).json({ success: false, error: 'Lead not found' });
+
+        const lead = snap.data();
+        const social = lead.social_links || {};
+        const result = await publicEmailFinder.findPublicEmail({
+            businessName: lead.business_name || lead.name || '',
+            city: lead.city || '',
+            provinceState: lead.state || lead.province || '',
+            websiteUrl: lead.website || '',
+            facebookUrl: social.facebook || lead.facebook || '',
+            country: lead.country || 'US'
+        });
+        if (!result.success) return res.json({ success: false, error: result.reason || 'Recherche impossible' });
+        // Keep the official Facebook page found on the way: the user checks the address there by hand
+        if (result.facebookUrl && !social.facebook) {
+            await db.collection(col).doc(leadId).update({ 'social_links.facebook': result.facebookUrl }).catch(() => {});
+        }
+        if (!result.found) return res.json({ success: true, found: false, facebookUrl: result.facebookUrl || null });
+
+        const now = new Date().toISOString();
+        const currentEmail = String(lead.email || '').trim().toLowerCase();
+        const sameOrEmpty = !currentEmail || currentEmail === result.email;
+        const publishedByBusiness = ['facebook', 'website'].includes(result.source_type) && result.verified && !result.no_solicitation_notice;
+
+        const updates = {
+            email_source: {
+                email: result.email,
+                type: result.source_type,
+                url: result.source_url,
+                verified: result.verified,
+                confidence: result.confidence,
+                noSolicitationNotice: result.no_solicitation_notice,
+                by: 'google',
+                foundAt: now
+            },
+            updatedAt: now
+        };
+        if (!currentEmail) updates.email = result.email;
+        if (sameOrEmpty && publishedByBusiness) updates.public_email = result.email;
+        await db.collection(col).doc(leadId).update(updates);
+
+        aiActivityService.log({
+            type: 'lead_email_found', category: 'audit', level: 'success',
+            leadName: lead.business_name || lead.name,
+            title: `Courriel public trouvé : ${result.email}`,
+            detail: `Source : ${result.source_type}${result.source_url ? ' · ' + result.source_url : ''}${result.verified ? '' : ' (non confirmé par les résultats de recherche)'}`
+        });
+
+        res.json({
+            success: true,
+            found: true,
+            email: result.email,
+            source_type: result.source_type,
+            source_url: result.source_url,
+            verified: result.verified,
+            no_solicitation_notice: result.no_solicitation_notice,
+            applied: !currentEmail,
+            differsFromCurrent: !sameOrEmpty,
+            currentEmail: lead.email || null,
+            caslOk: sameOrEmpty && publishedByBusiness,
+            facebookUrl: result.facebookUrl || null
+        });
+    } catch (e) {
+        console.error('[Find Public Email Error]', e.message);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
+// The user saw the lead's email published by the business itself (its official Facebook page or website):
+// recorded as proof (who, when, where), which makes it a published address for CASL.
+app.post('/api/leads/:id/confirm-email-source', verifyToken, async (req, res) => {
+    try {
+        const leadId = req.params.id;
+        const { type, url } = req.body || {};
+        if (!['facebook', 'website'].includes(type)) return res.status(400).json({ success: false, error: 'Source invalide' });
+        const cleanUrl = /^https?:\/\/\S+$/i.test(String(url || '').trim()) ? String(url).trim().slice(0, 500) : null;
+        if (!cleanUrl) return res.status(400).json({ success: false, error: 'Indiquez l\'adresse (URL) de la page où le courriel est publié.' });
+
+        let col = 'crm_leads';
+        let snap = await db.collection(col).doc(leadId).get();
+        if (!snap.exists) { col = 'leads'; snap = await db.collection(col).doc(leadId).get(); }
+        if (!snap.exists) return res.status(404).json({ success: false, error: 'Lead not found' });
+        const lead = snap.data();
+        // the address typed in the lead form (may not be saved yet), else the saved one
+        const email = String(req.body.email || lead.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return res.status(400).json({ success: false, error: 'Entrez d\'abord le courriel du prospect.' });
+
+        const now = new Date().toISOString();
+        const emailSource = {
+            email, type, url: cleanUrl, verified: true, confidence: 'high', noSolicitationNotice: false,
+            by: 'manual', confirmedBy: req.user?.email || req.user?.uid || 'staff', foundAt: now
+        };
+        await db.collection(col).doc(leadId).update({ email, email_source: emailSource, public_email: email, updatedAt: now });
+        res.json({ success: true, email_source: emailSource, public_email: email });
+    } catch (e) {
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // --- AUTONOMOUS LONG-TERM FOLLOW-UP ENGINE ENDPOINTS ---
 const followupService = require('./followup-service');
 
@@ -5047,7 +5554,16 @@ require('./billing').mountBilling(app, { verifyToken });
 voiceModule.mountVoice(app, { verifyToken });
 require('./quotes').mountQuotes(app, { verifyToken });
 require('./demos').mountDemos(app, { verifyToken });
+require('./coldcall').mountColdCall(app, { verifyToken });
+// Calls to the Telnyx SMS numbers: forwarded to Ben, voicemail when he does not answer (Telnyx TeXML webhooks)
+require('./sms-line-calls').mountSmsLineCalls(app);
 require('./booking').mountBooking(app, { verifyToken });
+// Client prospecting campaigns (qualified leads + discovery calls in the client's calendar), isolated from Quasar's leads
+require('./campaigns').mountCampaigns(app, { verifyToken });
+// Digital Investment module (partner companies, 5-phase deployment checklist, AI assistant, master contract & campaigns link)
+require('./investments').mountInvestments(app, { verifyToken });
+// External Seller Portal (strictly isolated assigned leads, SMS notifications, Twilio Voice WebRTC)
+require('./seller-service').mountSellerPortal(app, { verifyToken });
 
 if (require.main === module) {
     app.listen(PORT, () => {

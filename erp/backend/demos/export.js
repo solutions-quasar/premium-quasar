@@ -20,10 +20,10 @@ const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Site files taken from the live site (their current version)
-const HEROES = ['common', 'catalog', 'kinetic', 'liquid', 'dive', 'float', 'spotlight', 'bento', 'marquee', 'carousel'];
-const FILES = ['demo/template-loader.js', 'demo/site.css', 'demo/agent-chat.js', 'demo/voice-call.js', 'demo/quasar-cta.js', 'demo/track.js', ...HEROES.map(h => `demo/heroes/${h}.js`)];
+const HEROES = ['catalog'];   // one design only ("Classique immersif"): just its settings
+const FILES = ['demo/template-loader.js', 'demo/site.css', 'demo/agent-chat.js', 'demo/voice-call.js', 'demo/quasar-cta.js', 'demo/offer-price.js', 'demo/track.js', 'demo/sections.js', 'demo/verticals/funeral.js', ...HEROES.map(h => `demo/heroes/${h}.js`)];
 // What the client's site shows (no ERP data, no tracking, no video…)
-const CONTENT = ['clinicName', 'industry', 'lang', 'websiteUrl', 'theme', 'style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google', 'altDesign', 'slug'];
+const CONTENT = ['clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'theme', 'style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'logo', 'nav', 'pages', 'widget', 'heroImage', 'heroVideo', 'heroVideoBrightness', 'heroVideoOpacity', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'hours', 'hours_fr', 'social', 'google', 'altDesign', 'slug', 'customSections', 'faviconUrl', 'customCss', 'vertical', 'funeral'];
 
 // ---------- ZIP (deflate, no dependency) ----------
 function zip(entries) {
@@ -59,7 +59,7 @@ function zip(entries) {
 }
 
 // ---------- pieces of the site ----------
-const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/avif': 'avif' };
+const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'video/mp4': 'mp4', 'video/webm': 'webm' };
 async function download(url) {
     const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 20000, maxContentLength: 12e6, headers: { 'User-Agent': 'Mozilla/5.0 (Quasar site export)' } });
     const type = String(r.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
@@ -71,11 +71,13 @@ async function download(url) {
 async function localImages(site) {
     const urls = new Set();
     const add = (u) => { if (typeof u === 'string' && /^https:\/\//.test(u)) urls.add(u); };
-    ['logoUrl', 'heroImage', 'aboutImage'].forEach(k => add(site[k]));
+    ['logoUrl', 'faviconUrl', 'heroImage', 'heroVideo', 'aboutImage'].forEach(k => add(site[k]));
     (site.gallery || []).forEach(add);
+    (site.pages || []).forEach(p => add(p.heroImage));
     (site.services || []).forEach(s => add(s.image));
     (site.designs || []).forEach(x => add(x.params?.image));
     const map = new Map(), files = [], warnings = [];
+    (site.customSections || []).forEach(s => Object.values(s.images || {}).forEach(add));
     const list = [...urls];
     let n = 0;
     for (let i = 0; i < list.length; i += 6) {
@@ -85,10 +87,12 @@ async function localImages(site) {
         }));
     }
     const swap = (u) => (map.get(u) || u);
-    site.logoUrl = swap(site.logoUrl); site.heroImage = swap(site.heroImage); site.aboutImage = swap(site.aboutImage);
+    site.logoUrl = swap(site.logoUrl); site.faviconUrl = swap(site.faviconUrl); site.heroImage = swap(site.heroImage); site.heroVideo = swap(site.heroVideo); site.aboutImage = swap(site.aboutImage);
     site.gallery = (site.gallery || []).map(swap);
+    if (site.pages) site.pages = site.pages.map(p => ({ ...p, heroImage: swap(p.heroImage) }));
     site.services = (site.services || []).map(s => ({ ...s, image: swap(s.image) }));
     site.designs = (site.designs || []).map(x => ({ ...x, params: x.params?.image ? { ...x.params, image: swap(x.params.image) } : x.params }));
+    if (site.customSections) site.customSections = site.customSections.map(s => ({ ...s, images: Object.fromEntries(Object.entries(s.images || {}).map(([k, u]) => [k, swap(u)])) }));
     return { files, warnings };
 }
 
@@ -96,7 +100,7 @@ function indexHtml(site, email) {
     const fr = site.lang === 'fr';
     const title = `${site.clinicName || ''}${(fr ? site.heroHeadline_fr : site.heroHeadline) ? ` — ${fr ? site.heroHeadline_fr || site.heroHeadline : site.heroHeadline || site.heroHeadline_fr}` : ''}`;
     const desc = (fr ? site.heroSubhead_fr || site.heroSubhead : site.heroSubhead || site.heroSubhead_fr) || '';
-    const icon = site.logoUrl || '';
+    const icon = site.faviconUrl || site.logoUrl || '';
     return `<!DOCTYPE html>
 <html lang="${fr ? 'fr' : 'en'}">
 <head>
@@ -182,6 +186,7 @@ async function exportSite(demoId, user, { design = 0, email = '' } = {}) {
     const site = Object.fromEntries(CONTENT.filter(k => d[k] !== undefined).map(k => [k, d[k]]));
     site.id = d.slug || demoId;
     site.designs = [pickDesign];
+    if (Array.isArray(site.customSections)) site.customSections = site.customSections.filter(s => s && !s.hidden);
 
     const [{ files: images, warnings }, code] = await Promise.all([
         localImages(site),

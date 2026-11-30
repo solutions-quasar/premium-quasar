@@ -6,6 +6,7 @@
  * The editor re-renders itself after each change, so the conversation lives here (one per demo) and the panel
  * is attached again by demos.js (attachDemoAssistant).
  */
+import { applySectionOps } from './demo_sections.js?v=1';
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,6 +36,7 @@ const CSS = `
 .da-sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .da-sugg button{border:1px solid var(--border,#2d3139);background:rgba(255,255,255,.03);color:var(--text-main,#fff);border-radius:999px;padding:5px 11px;font-size:.76rem;cursor:pointer;text-align:left}
 .da-sugg button:hover{border-color:var(--gold,#dfa53a)}
+.da-meta{align-self:flex-end;font-size:.68rem;color:var(--text-muted,#94a3b8);margin:6px 4px -6px}
 .da-think{align-self:flex-start;display:flex;align-items:center;gap:8px;color:var(--text-muted,#94a3b8);font-size:.8rem}
 .da-dots span{display:inline-block;width:6px;height:6px;margin:0 1px;border-radius:50%;background:var(--gold,#dfa53a);animation:da-b 1.2s infinite ease-in-out}
 .da-dots span:nth-child(2){animation-delay:.15s}.da-dots span:nth-child(3){animation-delay:.3s}
@@ -72,7 +74,8 @@ const SUGGESTIONS = () => [
     L('Ajoute les vrais avis Google', 'Add the real Google reviews'),
     L('Rends le titre principal plus percutant', 'Make the headline punchier'),
     L('Reprends les couleurs du logo', 'Use the logo colors'),
-    L('Ajoute les services qu\'on voit sur la capture', 'Add the services shown in the screenshot')
+    L('Ajoute les services qu\'on voit sur la capture', 'Add the services shown in the screenshot'),
+    L('Crée une section « Notre équipe »', 'Create a “Meet the team” section')
 ];
 
 // One conversation per demo, kept while the ERP page is open
@@ -101,7 +104,7 @@ export function shrinkImage(file) {
 }
 
 const chatOf = (key) => {
-    if (!chats.has(key)) chats.set(key, { open: false, messages: [], refs: [], draft: '', busy: false, undo: null });
+    if (!chats.has(key)) chats.set(key, { open: false, messages: [], refs: [], draft: '', busy: false, undo: null, loaded: key === '_new' });
     return chats.get(key);
 };
 
@@ -127,7 +130,7 @@ export function openDemoAssistant(ctx) {
     el.style.bottom = `${ctx.bottom || 0}px`;   // the editor's footer (Save) stays visible
     el.innerHTML = `
         <div class="da-head"><span class="material-icons">auto_awesome</span>
-            <strong>${L('Assistant de la démo', 'Demo assistant')}<small>${L('Les changements vont dans le formulaire : relisez, puis enregistrez.', 'Changes go into the form: review, then save.')}</small></strong>
+            <strong>${L('Assistant de la démo', 'Demo assistant')}<small>${ctx.key === '_new' ? L('Les changements vont dans le formulaire : relisez, puis enregistrez.', 'Changes go into the form: review, then save.') : L('Conversation partagée avec l’équipe · les changements vont dans le formulaire.', 'Conversation shared with the team · changes go into the form.')}</small></strong>
             <button type="button" class="da-x" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button></div>
         <div class="da-body"></div>
         <div class="da-drop"><span class="material-icons">add_photo_alternate</span>${L('Déposez les images ici', 'Drop the images here')}</div>
@@ -158,17 +161,20 @@ export function openDemoAssistant(ctx) {
         refsBox.innerHTML = chat.refs.map((r, i) => `<div class="da-ref"><img src="${r.data}" alt=""><button type="button" data-rm="${i}" title="${L('Retirer', 'Remove')}"><span class="material-icons">close</span></button>
             <select data-kind="${i}">${KINDS.map(([k, l]) => `<option value="${k}" ${r.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('');
     };
+    // Who wrote it and when (conversation shared with the team, kept on the demo)
+    const when = (t) => t ? new Date(t).toLocaleString(isEn() ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    const meta = (m) => m.role === 'user' && (m.author || m.at) ? `<div class="da-meta">${esc(m.author?.name || m.author?.email || L('Vous', 'You'))}${m.at ? ` · ${esc(when(m.at))}` : ''}</div>` : '';
     const render = () => {
         const last = chat.messages.length - 1;
         body.innerHTML = chat.messages.length ? chat.messages.map((m, i) => {
-            if (m.role === 'user') return `<div class="da-msg user">${esc(m.text)}${m.images?.length ? `<div class="da-imgs">${m.images.map(s => `<img src="${s}" alt="">`).join('')}</div>` : ''}</div>`;
+            if (m.role === 'user') return `${meta(m)}<div class="da-msg user">${esc(m.text)}${m.images?.length ? `<div class="da-imgs">${m.images.map(s => `<img src="${s}" alt="">`).join('')}</div>` : m.imageCount ? `<div class="da-imgs"><small>${m.imageCount} image${m.imageCount > 1 ? 's' : ''}</small></div>` : ''}</div>`;
             if (m.role === 'error') return `<div class="da-msg error">${esc(m.text)}</div>`;
             const undo = i === last && chat.undo && m.changes?.length;
             return `<div class="da-msg assistant">${esc(m.text)}${m.changes?.length ? `<div class="da-chg">${m.changes.map(c => `<span>${esc(c)}</span>`).join('')}${undo ? `<button type="button" class="da-undo"><span class="material-icons">undo</span>${L('Annuler', 'Undo')}</button>` : ''}</div>` : ''}</div>`;
         }).join('') : `<div class="da-empty">${L('Dites-moi quoi changer sur cette démo, en mots simples. Vous pouvez <b>coller des captures d\'écran</b> (ancien site, Facebook, dépliant, un site qui vous inspire) ou des <b>photos de l\'entreprise</b>.', 'Tell me what to change on this demo, in plain words. You can <b>paste screenshots</b> (current site, Facebook, flyer, a site you like) or <b>photos of the business</b>.')}
             <div class="da-sugg">${SUGGESTIONS().map(s => `<button type="button">${esc(s)}</button>`).join('')}</div>
             <div class="da-pick" role="button" tabindex="0"><span class="material-icons">add_photo_alternate</span><span>${L('<b>Glissez des images ici</b>, collez une capture (Ctrl+V) ou cliquez pour choisir des fichiers', '<b>Drop images here</b>, paste a screenshot (Ctrl+V) or click to pick files')}</span></div></div>`;
-        if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${chat.imaging ? L('Création de l\'image… (30 à 60 s)', 'Creating the image… (30 to 60 s)') : L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
+        if (chat.busy) body.insertAdjacentHTML('beforeend', `<div class="da-think"><span class="da-dots"><span></span><span></span><span></span></span>${chat.section ? L('Codage de la section… (1 à 3 min)', 'Coding the section… (1–3 min)') : chat.imaging ? L('Création de l\'image… (30 à 60 s)', 'Creating the image… (30 to 60 s)') : L('L\'IA modifie la démo…', 'The AI is editing the demo…')}</div>`);
         body.scrollTop = body.scrollHeight;
         send.disabled = chat.busy;
     };
@@ -193,15 +199,17 @@ export function openDemoAssistant(ctx) {
         text = String(text ?? input.value).trim();
         if (chat.busy || (!text && !chat.refs.length)) return;
         const refs = chat.refs.splice(0);
-        const history = chat.messages.filter(m => m.role !== 'error').map(m => ({ role: m.role, text: m.text }));
-        chat.messages.push({ role: 'user', text: text || L('(images)', '(images)'), images: refs.map(r => r.data) });
+        const history = chat.messages.filter(m => m.role !== 'error').slice(-12).map(m => ({ role: m.role, text: m.text }));
+        chat.messages.push({ role: 'user', text: text || L('(images)', '(images)'), images: refs.map(r => r.data), author: { name: L('Vous', 'You') }, at: Date.now() });
         input.value = ''; chat.draft = ''; grow(); renderRefs();
         // Asking for a new picture: say it takes longer
         chat.imaging = /(g[ée]n[èe]re|cr[ée]e|fais|make|create|generate|new)\b.{0,40}\b(image|photo|picture|visuel)/i.test(text || '');
+        chat.section = !chat.imaging && /\bsection|[ée]quipe|\bteam\b|\bfaq\b|tarif|pricing|avant.?apr[èe]s|before.?after/i.test(text || '');
         chat.busy = true; render();
         const before = ctx.getDemo();
+        delete before.sectionHistory;   // old versions: not for the AI
         // The hero designs it may offer and their settings (the AI changes "designs" with them)
-        const heroCatalog = await import('./demo_designs.js?v=5').then(m => m.catalog()).then(C => C.HEROES.map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
+        const heroCatalog = await import('./demo_designs.js?v=8').then(m => m.catalog()).then(C => C.HEROES.filter(H => H.id === 'classic-immersive').map(H => ({ id: H.id, name: H.fr, desc: H.dfr, params: H.params.map(p => ({ key: p.key, type: p.type, label: p.fr, min: p.min, max: p.max, step: p.step, def: p.def, options: p.options?.map(o => o[0]) })) }))).catch(() => null);
         try {
             // Straight to the function (120 s): creating an image takes 20–60 s, past the site's 60 s proxy
             const res = await fetch(`${location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : ctx.apiBase}/api/demos/assistant`, {
@@ -215,10 +223,11 @@ export function openDemoAssistant(ctx) {
             const patch = data.patch || {};
             // Editor closed meanwhile: keep the answer, change nothing
             if (!ui || ui.el !== el || !document.body.contains(el)) { chat.undo = null; return; }
-            if (Object.keys(patch).length) {
+            const ops = data.sectionOps || [];
+            if (Object.keys(patch).length || ops.length) {
                 const now = ctx.getDemo();   // includes edits made by hand while the AI was working
                 chat.undo = now;
-                ctx.applyDemo({ ...now, ...patch });   // re-renders the editor, which attaches this panel again
+                ctx.applyDemo({ ...now, ...patch, ...(ops.length ? applySectionOps(now, ops) : {}) });   // re-renders the editor, which attaches this panel again
             } else { chat.undo = null; render(); }
         } catch (e) {
             chat.busy = false;
@@ -274,5 +283,20 @@ export function openDemoAssistant(ctx) {
     });
 
     input.value = chat.draft; grow(); renderRefs(); render();
+    // Saved demo: the team's past conversation with the assistant (kept on the demo by the server)
+    if (!chat.loaded) {
+        chat.loaded = true;
+        (async () => {
+            try {
+                const res = await fetch(`${ctx.apiBase}/api/demos/${encodeURIComponent(ctx.key)}/assistant/log`, { headers: { Authorization: `Bearer ${await ctx.getToken()}` } });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success || !data.messages?.length) return;
+                const past = data.messages.map(m => ({ role: m.role, text: m.text, changes: m.changes, author: m.author, at: m.at, imageCount: m.images || 0 }));
+                // Messages sent in this session before the history arrived stay after it
+                chat.messages = [...past, ...chat.messages.filter(m => !m.at || m.at > (past[past.length - 1]?.at || 0))];
+                if (ui && ui.el === el && document.body.contains(el)) render();
+            } catch (e) { console.warn('[Demo assistant] history:', e.message); }
+        })();
+    }
     if (!chat.busy) setTimeout(() => input.focus({ preventScroll: true }), 30);
 }

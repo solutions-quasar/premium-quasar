@@ -6,7 +6,7 @@
  *    CDP screencast frames → ffmpeg at a constant 30 fps (the last frame is repeated while the page is still).
  * 3. Scenes are concatenated, the narration track is laid on top → MP4 (H.264 + AAC).
  *
- * Scenes: intro (card) · today (their current website + measured facts) · site (the demo website) · agent (live chat) ·
+ * Scenes: intro (card) · today (a customer on their current website) · site (the same visit on the demo) · agent (live chat) ·
  *         erp (the demo ERP) · compare (card: today vs with Quasar) · cta (card)
  */
 const fs = require('fs');
@@ -285,6 +285,49 @@ async function clickOn(page, selector, clk = null) {
     await page.locator(selector).first().click({ timeout: 3000 }).catch(() => { });
     return true;
 }
+/** Cookie, privacy and language panels of a visited site: not part of it, taken off the picture. */
+const clearPanels = (page) => page.evaluate(() => {
+    const re = /cookie|your privacy|privacy (preferences|settings|choices)|consent|gdpr|preferred language/i;
+    for (const e of document.querySelectorAll('body *')) {
+        if (e.id.startsWith('qv-') || !e.isConnected) continue;
+        const s = getComputedStyle(e);
+        if (s.position !== 'fixed' && s.position !== 'sticky' && e.getAttribute('role') !== 'dialog') continue;
+        const t = (e.innerText || '').slice(0, 1500);
+        if (t.length < 1500 && re.test(t) && !e.querySelector('nav,h1')) e.remove();
+    }
+    // Veils left behind (full screen, no text) and blocked scrolling
+    for (const e of document.querySelectorAll('body *')) {
+        const s = getComputedStyle(e);
+        if (s.position !== 'fixed' || e.id.startsWith('qv-') || (e.innerText || '').trim() || e.querySelector('img,video,svg,canvas')) continue;
+        const q = e.getBoundingClientRect();
+        if (q.width >= innerWidth * .95 && q.height >= innerHeight * .95 && s.backgroundImage === 'none' && /rgba\(/.test(s.backgroundColor)) e.remove();
+    }
+    const pics = (b) => [...b.querySelectorAll('*')].filter(e => e.tagName === 'IMG' || /url\(/.test(getComputedStyle(e).backgroundImage));
+    for (const h of [...document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div,span,strong')].filter(e => /^(recent |latest |current )?(obituar(y|ies)|avis de décès|in memoriam)( notices)?$/i.test((e.innerText || '').trim()))) {
+        let box = h;
+        for (let k = 0; k < 8 && box.parentElement && box.parentElement !== document.body && (box.getBoundingClientRect().height < 220 || !pics(box).length); k++) box = box.parentElement;
+        if (box.getBoundingClientRect().height > innerHeight * 2.5) continue;
+        const top = h.getBoundingClientRect().bottom;
+        pics(box).filter(e => e.getBoundingClientRect().top >= top - 2).forEach(e => { if (e.getBoundingClientRect().width > 30) e.style.filter = 'blur(10px)'; });
+        box.querySelectorAll('*').forEach(e => { if (!e.children.length && (e.innerText || '').trim() && e.getBoundingClientRect().top >= top && !/obituar|^\W*$/i.test(e.innerText) && !e.closest('button,input')) e.style.filter = 'blur(6px)'; });
+    }
+    document.documentElement.style.overflow = 'visible'; document.body.style.overflow = 'visible';
+}).catch(() => { });
+/** The button the video talks about: the call button for a call, else the demo's own main button on screen. */
+async function mainButton(page, type, mobile) {
+    const list = type === 'call' ? (mobile ? ['.mbar [data-call]'] : ['#top a[href^="tel:"]', '.qa-launch']) : ['#top a.btn-primary', '#top a[href="#contact"]'];
+    for (const s of [...list, mobile ? '.mbar .btn-primary' : '.nav-acts .btn-primary']) {
+        const b = await page.locator(s).first().boundingBox().catch(() => null);
+        if (b && b.y > 0 && b.y + b.height < page.viewportSize().height) return s;
+    }
+    return mobile ? '.mbar .btn-primary' : '.nav-acts .btn-primary';
+}
+async function pointAt(page, selector, { ring = false } = {}) {
+    const box = await page.locator(selector).first().boundingBox().catch(() => null);
+    if (!box) return false;
+    await page.evaluate(([x, y, ring]) => { const c = document.getElementById('qv-cursor'); if (!c) return; c.style.transform = `translate(${x}px, ${y}px)`; if (ring) setTimeout(() => { c.classList.remove('click'); void c.offsetWidth; c.classList.add('click'); }, 1000); }, [box.x + box.width / 2, box.y + box.height / 2, ring]).catch(() => { });
+    return true;
+}
 const elementY = (page, selector, offset = 90) => page.evaluate(([s, o]) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top + scrollY - o : null; }, [selector, offset]).catch(() => null);
 
 // ---------- cards (intro, compare, cta) ----------
@@ -373,30 +416,36 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
     // On a phone the demo site opens the chat and the call from its bottom bar, the ERP has bottom tabs
     const sel = F.mobile ? { chat: '.mbar [data-chat]', nav: '.tabs' } : { chat: '.qa-launch', nav: '.side' };
     const demoUrl = `${PUBLIC_SITE}/d/${d.slug}`;
+    // How this trade calls the people it serves (family, patient…)
+    const who = script.customerWord || 'customer', whos = who === 'family' ? 'families' : `${who}s`;
     const b = brandOf(d);
     const intro = quasarCard(`${b.logo ? `<div class="for in" style="animation-delay:.1s"><span class="chip"><img src="${esc(b.logo)}"></span></div>` : ''}
         <div class="eyebrow in" style="animation-delay:.3s">Prepared for ${esc(d.clinicName)}</div>
         <h1 class="in" style="animation-delay:.5s">${esc(script.title || `A new online presence for ${d.clinicName}`)}</h1>
-        <p class="sub in" style="animation-delay:.8s">A short walkthrough of your new website and business software</p>
+        <p class="sub in" style="animation-delay:.8s">From the first screen to the request, the way your ${whos} live it</p>
         <div class="foot in" style="animation-delay:1.1s"><span>Custom digital systems, built for you</span><span>${esc(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))}</span></div>`, F);
     const compare = cardHtml(d, `<div class="eyebrow in">Today vs. with Quasar</div>
         <table><tr class="in" style="animation-delay:.2s"><th></th><th>Today</th><th>With Quasar</th></tr>
         ${(script.compare || []).map((r, i) => `<tr class="in" style="animation-delay:${0.6 + i * 0.7}s"><td class="topic">${esc(r.topic)}</td><td class="today">${esc(r.today)}</td><td class="q">${esc(r.withQuasar)}</td></tr>`).join('')}</table>`, F);
     // Benefits: only what Quasar delivers; anything else is offered as "built for you"
     const tiles = [
-        ['call', 'No more missed calls', `${esc(d.erp?.agentName || 'Your AI receptionist')} answers 24/7, phone and chat`],
-        ['trending_up', 'Stop losing business', 'Every request captured and followed up'],
-        ['hub', 'Everything in one place', 'Contacts, calendar, messages and calls'],
-        ['devices', 'On every device', 'Desktop, tablet and phone'],
-        ['lock', 'Your data, secured', 'Private, protected, backed up'],
-        ['key', 'You own it', 'Your system, not a rental'],
-        ['tune', 'Built 100% for you', 'Exactly what you need, nothing extra'],
-        ['translate', 'Bilingual', 'Answers in English and French']
+        ['visibility', 'Understood in seconds', 'What you do, for whom, on the first screen'],
+        ['touch_app', 'One clear next step', 'Call, book or ask, with one thumb'],
+        ['verified', 'Trust before deciding', 'Your real reviews, where it counts'],
+        ['forum', 'Questions answered 24/7', `${esc(d.erp?.agentName || 'Alex')}, by chat and phone`],
+        ['inbox', 'No request lost', 'All in one place, ready to follow up'],
+        ['smartphone', 'Made for phones', 'Comfortable to read and use'],
+        ['translate', 'Two languages', d.lang2 === 'es' ? 'English and Spanish' : 'English and French'],
+        ['key', 'Built for you, yours', 'Around how you work, not a rental']
     ];
-    const benefits = quasarCard(`<div class="eyebrow in">What changes for you</div>
+    // Google, lightly: what the site does for it, never a ranking
+    const search = quasarCard(`<div class="eyebrow in">And on Google</div>
+        <h1 class="in" style="animation-delay:.3s">Easier to <em>find</em>, too.</h1>
+        <div class="tiles" style="grid-template-columns:1fr">${[['article', 'Your main service, its own page', 'Written around what people look for'], ['place', 'Where you work, clearly stated', 'Your city and your services, readable by Google'], ['fact_check', 'Set up from launch', 'Search Console and Business Profile included']].map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.6 + i * 0.5}s;flex-direction:row;align-items:center;gap:26px"><span class="mi" style="flex:none;margin:0">${ic}</span><span style="display:flex;flex-direction:column;gap:6px"><b>${t}</b><small>${s}</small></span></div>`).join('')}</div>`, F);
+    const benefits = quasarCard(`<div class="eyebrow in">What changes for your ${whos}</div>
         <div class="tiles">${tiles.map(([ic, t, s], i) => `<div class="tile in" style="animation-delay:${0.4 + i * 0.55}s"><span class="mi">${ic}</span><b>${t}</b><small>${s}</small></div>`).join('')}</div>`, F);
     const cta = quasarCard(`<div class="eyebrow in">Next step</div>
-        <h1 class="in" style="animation-delay:.3s">Let's build <em>your</em> system, together.</h1>
+        <h1 class="in" style="animation-delay:.3s">Try it as <em>your ${whos}</em> would.</h1>
         <div class="in" style="animation-delay:.8s"><span class="btn">Book your call, right below ↓</span></div>
         <p class="url in" style="animation-delay:1.2s">Pick your time: <b>${esc(PUBLIC_SITE.replace(/^https?:\/\//, ''))}/rdv</b> · Your demo: <b>${esc(demoUrl.replace(/^https?:\/\//, ''))}</b></p>
         <div class="foot in" style="animation-delay:1.5s"><span>solutionsquasar.ca</span><span>100% custom · You own it</span></div>`, F);
@@ -404,13 +453,15 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
     return {
         intro: { html: intro },
         compare: { html: compare },
+        search: { html: search },
         cta: { html: cta },
         benefits: { html: benefits },
         today: presence?.website?.reachable ? {
             url: presence.website.url,
             frames: true,   // scrolls: recorded frame by frame (recordFrames)
             async act(page, ms, at, clk) {
-                await label(page, 'Your website today');
+                await clearPanels(page);
+                await label(page, `A ${who} on your site today`);
                 const facts = script.todayFacts || [];
                 await page.evaluate((f) => { const box = document.createElement('div'); box.id = 'qv-facts'; const c = (t) => String(t || '').replace(/[<>&]/g, ''); box.innerHTML = f.map(x => (typeof x === 'string' ? `<div><i></i>${c(x)}</div>` : `<div><i></i><span>${c(x.fact)}${x.impact ? `<small>${c(x.impact)}</small>` : ''}</span></div>`)).join(''); document.body.append(box); }, facts).catch(() => { });
                 const max = await page.evaluate(() => Math.max(0, Math.min(document.body.scrollHeight - innerHeight, innerHeight * 2.2))).catch(() => 0);
@@ -421,17 +472,28 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
                     await page.evaluate((i) => document.querySelectorAll('#qv-facts div')[i]?.classList.add('on'), i).catch(() => { });
                 }
             }
-        } : { html: cardHtml(d, `<div class="eyebrow in">Your online presence today</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`, F) },
+        } : { html: cardHtml(d, `<div class="eyebrow in">What your ${whos} look for</div><h1 class="in" style="animation-delay:.3s;font-size:80px">${(script.todayFacts || []).map(x => esc(typeof x === 'string' ? x : x.fact)).join('<br>')}</h1>`, F) },
         site: {
             url: `${demoUrl}?lang=en`,
             frames: true,
-            async act(page, ms, at) {
-                await label(page, 'Your new website');
+            async act(page, ms, at, clk) {
+                await label(page, `The same ${who}, on your new site`);
                 // Scroll to each section as the sentence about it starts (the scroll takes ~1.1 s)
-                for (const sec of ['services', 'about', 'reviews', 'contact']) {
+                // A finger points at the main button (no click: the visitor is shown where to act)
+                if (await at('action', 900)) await pointAt(page, await mainButton(page, script.mainAction?.type, F.mobile), { ring: true });
+                for (const sec of ['services', 'reviews', 'contact']) {
                     if (!(await at(sec, 700))) continue;
                     const y = await elementY(page, `#${sec}`, F.mobile ? 64 : 90);
                     if (y !== null) await scrollTo(page, y, 1100);
+                }
+                // A visitor fills in the request (never sent: it would create a request in the demo)
+                if (await at('form', 900)) {
+                    const y = await elementY(page, '#lead-form', F.mobile ? 150 : 200);
+                    if (y !== null) await scrollTo(page, y, 800);
+                    for (const [name, text] of [['firstName', 'Maria'], ['lastName', 'Lopez'], ['phone', '555 0142']]) {
+                        if (!(await clickOn(page, `#lead-form [name=${name}]`, clk))) break;
+                        for (const ch of text) { await page.keyboard.type(ch).catch(() => { }); await clk.sleep(45); }
+                    }
                 }
             }
         },
@@ -439,7 +501,7 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
         agent: {
             url: `${demoUrl}?lang=en`,
             async act(page, ms, at, clk) {
-                await label(page, `${d.erp?.agentName || 'Your AI receptionist'} · AI receptionist, 24/7`);
+                await label(page, `${d.erp?.agentName || 'Alex'} · AI receptionist, 24/7`);
                 await clk.sleep(700);
                 await clickOn(page, sel.chat, clk);
                 await clk.sleep(900);
@@ -461,7 +523,7 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
             timeline: [],
             async act(page, ms, at, clk) {
                 const t0 = clk.now();
-                await label(page, `${d.erp?.agentName || 'Your AI receptionist'} answers the phone too · 24/7`);
+                await label(page, `${d.erp?.agentName || 'Alex'} answers the phone too · 24/7`);
                 await clk.sleep(400);
                 if (F.mobile) { await clickOn(page, '.mbar [data-call]', clk); await clk.sleep(700); }
                 else {
@@ -497,10 +559,10 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
         erp: {
             url: `${demoUrl}/erp?lang=en`,
             async act(page, ms, at, clk) {
-                await label(page, 'Your business software');
+                await label(page, 'Every request, in one place');
                 // Click each module as the sentence about it starts (cursor travel ~1 s, then the click)
-                for (const [cue, nav] of [['pipeline', 'crm'], ['calendar', 'calendar'], ['inbox', 'inbox']]) {
-                    if (!(await at(cue, 1250))) await clk.sleep(ms * 0.22);
+                for (const [cue, nav] of [['pipeline', 'crm'], ['inbox', 'inbox']]) {
+                    if (!(await at(cue, 1250))) continue;
                     await clickOn(page, `${sel.nav} [data-nav="${nav}"]`, clk);
                 }
             }
@@ -558,13 +620,19 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             const male = require('./voice').isMale(d.erp?.agentName);
             const caller = male ? { voice: 'Telnyx.Ultra.2747b6cf-fa34-460c-97db-267566918881', name: 'Sarah Miller' } : { voice: 'Telnyx.Ultra.565510e8-6b45-45de-8758-13588fbaec73', name: 'Mike Carter' };
             // One exchange keeps the video short: the caller asks and gives what Harper needs to book in the same breath
-            const ask = `${(script.callQuestion || 'Hi, I would like to book an appointment.').replace(/\s*$/, '')} Your earliest opening works for me. I'm ${caller.name}, 555-0142.`;
+            const ask = `${(script.callQuestion || 'Hi, I would like to book an appointment.').replace(/\s*$/, '')} I'm ${caller.name}, 555-0142, your first opening works.`;
             const replies = (await askAgent([ask])).map(r => { try { return JSON.parse(r).reply || ''; } catch (_) { return ''; } });
-            // Spoken reply: first sentence + the one that confirms the booking (the point of the call), ≤ ~280 chars
-            const short = (t) => { const ss = (String(t).match(/[^.!?]+[.!?]+/g) || [String(t)]).map(x => x.trim()); const keep = [ss[0], ...ss.slice(1).filter(x => /book|confirm|schedul|set (you )?(up|for)|appointment|see you|reserved/i.test(x)).slice(0, 2)].filter(Boolean); let out = ''; for (const x of keep) if (!out || out.length + x.length <= 280) out += (out ? ' ' : '') + x; return out; };
+            // Spoken reply: only the sentence that gives the time (the point of the call), ≤ ~150 characters
+            const short = (t) => {
+                const ss = (String(t).replace(/\b(\d+)\.(\d)/g, '$1,$2').match(/[^.!?]+[.!?]+/g) || [String(t)]).map(x => x.trim());
+                const pick = ss.find(x => /\d/.test(x) && /book|confirm|schedul|set (you )?(up|for)|appointment|see you|reserved|opening|available/i.test(x)) || ss[0];
+                if (pick.length <= 150) return pick;
+                const cut = pick.slice(0, 150), k = Math.max(cut.lastIndexOf(', and'), cut.lastIndexOf(';'), cut.lastIndexOf(', '), cut.lastIndexOf(' and '));
+                return `${(k > 60 ? cut.slice(0, k) : cut.slice(0, cut.lastIndexOf(' '))).replace(/[,;\s]+$/, '')}.`;
+            };
             if (replies.length >= 1 && replies[0]) {
                 callTurns = [
-                    { role: 'assistant', text: `Hi, thanks for calling ${d.clinicName}, this is ${d.erp?.agentName || 'the front desk'}. How can I help you today?` },
+                    { role: 'assistant', text: `${String(d.clinicName || '').replace(/,?\s*(inc|ltd|llc|corp)\.?$/i, '')}, this is ${d.erp?.agentName || 'Alex'}, how can I help?` },
                     { role: 'user', text: ask },
                     { role: 'assistant', text: short(replies[0]) }
                 ].map(t => ({ ...t, voice: t.role === 'assistant' ? (male ? 'Azure.en-US-AndrewNeural' : VOICE) : caller.voice }));
@@ -611,7 +679,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
                 await wav(path.join(dir, `c${k}.mp3`), f);
                 const dur = await durationOf(f);
                 timeline.push({ at: Math.round(t * 1000), dur: Math.round(dur * 1000), role: callTurns[k].role, text: callTurns[k].text });
-                scenes[ci].lines.push({ start: t, end: t + dur, text: callTurns[k].text, who: callTurns[k].role === 'assistant' ? (d.erp?.agentName || 'Receptionist') : 'Caller' });
+                scenes[ci].lines.push({ start: t, end: t + dur, text: callTurns[k].text, who: callTurns[k].role === 'assistant' ? (d.erp?.agentName || 'Alex') : 'Caller' });
                 pieces.push(f); t += dur;
                 if (k < callTurns.length - 1) { pieces.push(path.join(dir, 'sg.wav')); t += 0.45; }
             }
@@ -644,7 +712,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             if (sc.html) { await page.setContent(sc.html, { waitUntil: 'networkidle' }).catch(() => { }); await page.evaluate(() => document.fonts.ready).catch(() => { }); }
             else {
                 // Pages with a map or live data never reach "network idle": wait for the content itself, retry a failed load
-                const ready = { site: '.hero h1', agent: '.hero h1', call: '.hero h1', erp: F.mobile ? '.tabs [data-nav]' : '.side .nav-item' }[scenes[i].id] || 'body';
+                const ready = { site: '#top h1', agent: '#top h1', call: '#top h1', erp: F.mobile ? '.tabs [data-nav]' : '.side .nav-item' }[scenes[i].id] || 'body';
                 for (let k = 0; k < 3; k++) {
                     await page.goto(sc.url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
                     const ok = await page.waitForSelector(ready, { timeout: 20000 }).then(() => true).catch(() => false);
@@ -659,7 +727,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
             const t1 = Date.now();
             const stats = await recordFrames(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
-                if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : '19%');
+                if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : scenes[i].id === 'site' ? '12%' : '19%');
                 if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
                 const clk = vclock;
                 // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
@@ -759,4 +827,48 @@ function toVtt(lines) {
     return out.join('\n');
 }
 
-module.exports = { renderVideo, FORMATS, _tts: tts, _toVtt: toVtt, _cueChunks: cueChunks };
+/**
+ * Their current home page as a customer sees it on a phone: 3 screens + what the page offers on the first one.
+ * Only what is plainly there (the script may not say something is missing from the site). Null when it cannot be shown.
+ */
+async function lookAtSite(url) {
+    if (!/^https?:\/\//i.test(url || '')) return null;
+    const F = FORMATS.vertical;
+    const browser = await launch();
+    try {
+        const ctx = await browser.newContext({ viewport: { width: F.vw, height: F.vh }, deviceScaleFactor: 1.5, locale: 'en-US', isMobile: true, hasTouch: true, userAgent: MOBILE_UA, ignoreHTTPSErrors: true });
+        const page = await ctx.newPage();
+        const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+        if (!res || res.status() >= 400) return null;
+        await page.waitForLoadState('load', { timeout: 15000 }).catch(() => { });
+        await sleep(3500);
+        await page.addStyleTag({ content: '[class*="cookie" i],[id*="cookie" i],[class*="consent" i],[id*="consent" i],[class*="gdpr" i],[id*="gdpr" i]{display:none!important}' }).catch(() => { });
+        await clearPanels(page);
+        const observed = await page.evaluate(() => {
+            const vis = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 8 && r.height > 8 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > .1 ? r : null; };
+            const txt = (e) => (e.innerText || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+            const all = [...document.querySelectorAll('a,button,[role=button]')].map(e => [e, vis(e)]).filter(x => x[1]);
+            const form = [...document.querySelectorAll('form')].map(f => [f, vis(f)]).find(([f, r]) => r && f.querySelector('input[type=email],input[type=tel],textarea'));
+            return {
+                headline: [...document.querySelectorAll('h1,h2')].filter(vis).map(txt).find(Boolean) || '',
+                buttonsOnFirstScreen: [...new Set(all.filter(([, r]) => r.top >= 0 && r.bottom <= innerHeight && r.left >= 0).map(([e]) => txt(e)).filter(Boolean))].slice(0, 12),
+                phoneTappableOnFirstScreen: all.some(([e, r]) => r.top >= 0 && r.bottom <= innerHeight && /^tel:/i.test(e.getAttribute('href') || '')),
+                screensToScrollBeforeContactForm: form ? +(((form[1].top + scrollY) / innerHeight).toFixed(1)) : null,
+                pageLengthInScreens: +((document.body.scrollHeight / innerHeight).toFixed(1)),
+                pageWiderThanScreen: document.documentElement.scrollWidth > innerWidth + 20
+            };
+        }).catch(() => null);
+        const shots = [];
+        for (let k = 0; k < 3; k++) {
+            if (k) { await page.evaluate((k) => scrollTo(0, innerHeight * k * .9), k).catch(() => { }); await sleep(1200); }
+            const b = await page.screenshot({ type: 'jpeg', quality: 70, timeout: 15000 }).catch(() => null);
+            if (b) shots.push(b.toString('base64'));
+        }
+        // A security check or an empty page is not their site
+        const text = await page.evaluate(() => document.body.innerText.slice(0, 600)).catch(() => '');
+        if (!observed || !shots.length || text.trim().length < 60 || /verify you are human|checking your browser|just a moment|access denied|attention required|captcha/i.test(text)) return null;
+        return { observed, shots };
+    } catch (e) { console.warn('[video] look at site:', e.message); return null; } finally { await browser.close().catch(() => { }); }
+}
+
+module.exports = { renderVideo, lookAtSite, FORMATS, _tts: tts, _toVtt: toVtt, _cueChunks: cueChunks };

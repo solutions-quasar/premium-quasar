@@ -66,7 +66,7 @@ function businessFacts(d) {
 const RULES = (agentName, business, lang) => `You are ${agentName}, the virtual assistant of ${business}, on its website. You chat with a potential customer: treat every visitor as a real customer, never say this is a demo or a test, and never mention Solutions Quasar unless the visitor asks who built you.
 
 Rules:
-- Answer in the visitor's language (English or French; Quebec French when French). If unsure, use ${lang === 'fr' ? 'French' : 'English'}.
+- Answer in the visitor's language (English, Spanish or French; Quebec French when French). If unsure, use ${{ fr: 'French', es: 'Spanish' }[lang] || 'English'}.
 - Be warm, concise and useful: 1–3 short sentences, no lists unless asked, no markdown.
 - Use ONLY the business facts provided. Never invent prices, hours, guarantees, staff names or policies. If a fact is missing, say a team member will confirm it and offer to book a call or take their contact.
 - Your goal is to help and to convert: answer, then guide toward booking an appointment / a quote / a call.
@@ -83,7 +83,7 @@ async function agentChat(demoId, body = {}, { ip } = {}) {
     const d = snap.data();
     if (!(await limitDemo(id))) { const e = new Error('limit'); e.status = 429; throw e; }
 
-    const lang = body.lang === 'fr' ? 'fr' : 'en';
+    const lang = ['fr', 'es'].includes(body.lang) ? body.lang : 'en';
     const agentName = t(d.erp?.agentName, 30) || 'Alex';
     const slots = (Array.isArray(body.slots) ? body.slots : []).slice(0, 24).map(s => ({ id: t(s.id, 40), label: t(s.label, 60) })).filter(s => s.id && s.label);
     const history = (Array.isArray(body.messages) ? body.messages : []).slice(-12)
@@ -102,7 +102,7 @@ async function agentChat(demoId, body = {}, { ip } = {}) {
     });
     let out;
     try { out = JSON.parse(r.output_text || '{}'); } catch (_) { out = { reply: '', booking: { confirmed: false } }; }
-    const reply = t(out.reply, 1200) || (lang === 'fr' ? 'Désolé, pouvez-vous reformuler ?' : 'Sorry, could you rephrase that?');
+    const reply = t(out.reply, 1200) || (lang === 'es' ? 'Disculpe, ¿podría reformular su pregunta?' : lang === 'fr' ? 'Désolé, pouvez-vous reformuler ?' : 'Sorry, could you rephrase that?');
     const b = out.booking || {};
     const slot = slots.find(s => s.id === b.slot);
     const booking = b.confirmed && slot && t(b.name, 80) && t(b.phone, 40)

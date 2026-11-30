@@ -83,14 +83,14 @@ class StalledRecoveryService {
                 updatedAt: nowIso
             });
 
-            // Reactivate lead to INTERESTED if it was in COLD_NURTURE
+            // The pipeline status comes from the reply intent (twilio-service → cancelSequenceOnReply):
+            // a reply alone no longer makes the lead INTERESTED
             if (data.leadId) {
                 await db.collection('leads').doc(data.leadId).update({
-                    status: 'INTERESTED',
                     stalledStatus: 'RESOLVED_REPLIED',
                     lastContactDate: nowIso,
                     updatedAt: nowIso
-                }).catch(() => {});
+                }).catch(() => { });
             }
 
             // Cancel any pending scheduled follow-ups
@@ -106,9 +106,9 @@ class StalledRecoveryService {
                         cancelledAt: nowIso,
                         cancelReason: 'Prospect a répondu au SMS',
                         updatedAt: nowIso
-                    }).catch(() => {});
+                    }).catch(() => { });
                 }
-            } catch (_) {}
+            } catch (_) { }
 
             console.log(`[StalledRecoveryService] Conversation ${normalized} marked as RESOLVED_REPLIED & pending follow-ups cancelled.`);
         }
@@ -142,9 +142,9 @@ class StalledRecoveryService {
                     cancelledAt: nowIso,
                     cancelReason: 'Rendez-vous réservé avec succès',
                     updatedAt: nowIso
-                }).catch(() => {});
+                }).catch(() => { });
             }
-        } catch (_) {}
+        } catch (_) { }
 
         console.log(`[StalledRecoveryService] Conversation ${normalized} marked as RESOLVED_BOOKED & pending follow-ups cancelled.`);
     }
@@ -156,9 +156,9 @@ class StalledRecoveryService {
      */
     generateSoftBumpMessage({ lead, clientName, companyName, language = 'fr' }) {
         const isEn = language === 'en';
-        const humanFirstName = smsSequenceService.extractHumanFirstName(lead || { 
-            name: clientName, 
-            company: companyName 
+        const humanFirstName = smsSequenceService.extractHumanFirstName(lead || {
+            name: clientName,
+            company: companyName
         });
 
         if (isEn) {
@@ -178,9 +178,9 @@ class StalledRecoveryService {
      */
     generateBreakupMessage({ lead, clientName, companyName, language = 'fr' }) {
         const isEn = language === 'en';
-        const humanFirstName = smsSequenceService.extractHumanFirstName(lead || { 
-            name: clientName, 
-            company: companyName 
+        const humanFirstName = smsSequenceService.extractHumanFirstName(lead || {
+            name: clientName,
+            company: companyName
         });
         const targetOrg = companyName ? companyName.trim() : (isEn ? 'your business' : 'votre entreprise');
 
@@ -215,6 +215,7 @@ class StalledRecoveryService {
 
         for (const doc of snap.docs) {
             const conv = doc.data();
+            if (conv.isTest === true) continue; // simulated contact
             const messages = conv.messages || [];
             if (messages.length === 0) continue;
 
@@ -258,7 +259,7 @@ class StalledRecoveryService {
             }
 
             const lang = conv.language || (leadData && !smsSequenceService.isLeadFrancophone(leadData) ? 'en' : 'fr');
-            const lastAssistantTime = conv.lastAssistantReplyAt 
+            const lastAssistantTime = conv.lastAssistantReplyAt
                 ? new Date(conv.lastAssistantReplyAt).getTime()
                 : (lastMsg.timestamp ? new Date(lastMsg.timestamp).getTime() : 0);
 
@@ -282,7 +283,12 @@ class StalledRecoveryService {
                     });
 
                     console.log(`[StalledRecoveryService] 🚀 Sending Stage 1 Soft Bump to ${normalizedPhone}: "${bumpText}"`);
-                    const sendRes = await twilioService.sendSms(normalizedPhone, bumpText);
+                    const sendRes = await twilioService.sendSms({
+                        to: normalizedPhone,
+                        message: bumpText,
+                        leadContext: leadData || conv,
+                        forceProvider: conv.provider === 'telnyx' ? 'telnyx' : null
+                    });
 
                     if (sendRes.success) {
                         const nowIso = new Date().toISOString();
@@ -306,7 +312,7 @@ class StalledRecoveryService {
                                 stalledStatus: 'BUMP_SENT',
                                 lastContactDate: nowIso,
                                 updatedAt: nowIso
-                            }).catch(() => {});
+                            }).catch(() => { });
                         }
 
                         aiActivityService.log({
@@ -337,7 +343,12 @@ class StalledRecoveryService {
                     });
 
                     console.log(`[StalledRecoveryService] 🚪 Sending Stage 2 Break-up to ${normalizedPhone}: "${breakupText}"`);
-                    const sendRes = await twilioService.sendSms(normalizedPhone, breakupText);
+                    const sendRes = await twilioService.sendSms({
+                        to: normalizedPhone,
+                        message: breakupText,
+                        leadContext: leadData || conv,
+                        forceProvider: conv.provider === 'telnyx' ? 'telnyx' : null
+                    });
 
                     if (sendRes.success) {
                         const nowIso = new Date().toISOString();
@@ -384,7 +395,7 @@ class StalledRecoveryService {
                                 stalledStatus: 'COLD_NURTURE_SCHEDULED',
                                 lastContactDate: nowIso,
                                 updatedAt: nowIso
-                            }).catch(() => {});
+                            }).catch(() => { });
                         }
 
                         aiActivityService.log({
@@ -420,7 +431,7 @@ class StalledRecoveryService {
                             archivedAt: nowIso,
                             archiveReason: 'Silence radio après 6 mois et 2 relances de nurturing (LCAP/CASL respecté)',
                             updatedAt: nowIso
-                        }).catch(() => {});
+                        }).catch(() => { });
                     }
 
                     aiActivityService.log({

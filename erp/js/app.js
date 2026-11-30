@@ -33,27 +33,33 @@ window.erpApiFetch = erpApiFetch;
 // Imports with versioning removed for stability in this step
 // Imports with versioning removed for stability in this step
 // Imports
-import { initDashboard } from './modules/dashboard.js?v=3';
-import { initCRM, addClient } from './modules/crm.js?v=3';
+import { initDashboard } from './modules/dashboard.js?v=4';
+import { initProspectionStats } from './modules/prospection_stats.js?v=3';
+import { initSellerPortal } from './modules/seller_portal.js?v=18';
+import { initMobileBottomNav, openMobileNavCustomizerModal } from './services/mobileNavService.js?v=1';
+import { initCRM, addClient } from './modules/crm.js?v=4';
 import { initCalendar } from './modules/calendar.js?v=39';
-import { initSales } from './modules/sales.js?v=16';
-import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=73';
-import { initSms } from './modules/sms.js?v=97';
-import { initLeadHunter } from './modules/leadhunter.js?v=44';
-import { initColdCall } from './modules/coldcall.js?v=5';
+import { initSales } from './modules/sales.js?v=22';
+import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=97';
+import { initSms } from './modules/sms.js?v=103';
+import { initLeadHunter } from './modules/leadhunter.js?v=46';
+import { initColdCall } from './modules/coldcall.js?v=21';
 import { initFollowup } from './modules/followup.js';
 import { initAccount } from './modules/account.js?v=3';
-import { initTeam } from './modules/team.js?v=2';
-import { initAiAgents } from './modules/ai_agents.js?v=2';
+import { initTeam } from './modules/team.js?v=3';
+import { initAiAgents } from './modules/ai_agents.js?v=4';
 import { initEmails } from './modules/emails.js?v=2';
 import { initCashflow } from './modules/cashflow.js?v=2';
 import { initAutomations } from './modules/automations.js?v=5';
-import { initDemos } from './modules/demos.js?v=50';
-import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=84';
-import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=67';
-import { openAuditConfigModal } from './modules/audit.js?v=48';
+import { initDemos } from './modules/demos.js?v=86';
+import { initCampaigns } from './modules/campaigns.js?v=6';
+import { initInvestments } from './modules/investments.js?v=9';
+import { closeInvestmentAssistant } from './modules/investment_assistant.js?v=1';
+import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=85';
+import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=73';
+import { openAuditConfigModal } from './modules/audit.js?v=49';
 import { applyTranslations, setLanguage, t, getCurrentLanguage } from './services/translationService.js?v=73';
-import { initProspectionAlertService } from './services/prospectionAlertService.js?v=66';
+import { initProspectionAlertService } from './services/prospectionAlertService.js?v=68';
 
 // --- UTILS ---
 
@@ -149,11 +155,12 @@ async function startApp() {
 
         if (user) {
             console.log('Premium Quasar: Session Verified for', user.email);
-            // Only Quasar team accounts (custom claim staff: true) may open the ERP.
-            // Refresh once so a newly granted claim is picked up without signing in again.
+            // Allow Quasar staff (staff: true) OR strictly isolated External Sellers (role: 'external_seller')
             let idt = await user.getIdTokenResult();
-            if (!idt.claims.staff) idt = await user.getIdTokenResult(true);
-            if (!idt.claims.staff) {
+            if (!idt.claims.staff && idt.claims.role !== 'external_seller') idt = await user.getIdTokenResult(true);
+            const isStaffUser = idt.claims.staff === true;
+            const isExternalSeller = !isStaffUser && idt.claims.role === 'external_seller' && Boolean(idt.claims.sellerId);
+            if (!isStaffUser && !isExternalSeller) {
                 hideSplash();
                 await signOut(auth);
                 window.showToast?.(idt.claims.role === 'client'
@@ -161,10 +168,15 @@ async function startApp() {
                     : 'Ce compte n\'a pas accès à l\'ERP.', 'error');
                 return;
             }
+            window.__isExternalSeller = isExternalSeller;
+            document.body.classList.toggle('external-seller-mode', isExternalSeller);
+
             const token = idt.token;
             localStorage.setItem('authToken', token);
-            // This browser is the team's: its visits of demo sites and video pages are not counted (demo/track.js)
-            try { localStorage.setItem('qStaff', '1'); } catch (_) { }
+            if (isStaffUser) {
+                // This browser is the team's: its visits of demo sites and video pages are not counted (demo/track.js)
+                try { localStorage.setItem('qStaff', '1'); } catch (_) { }
+            }
 
             // Populate sidebar user profile dynamically
             const dispName = user.displayName || localStorage.getItem('erp_user_display_name') || (user.email ? user.email.split('@')[0] : 'Admin');
@@ -179,13 +191,20 @@ async function startApp() {
 
             if (appView) {
                 appView.style.display = 'flex';
-                if (!window.location.hash || window.location.hash === '#') {
-                    window.location.hash = '#dashboard';
+                if (isExternalSeller) {
+                    if (!window.location.hash.startsWith('#seller')) {
+                        window.location.hash = '#seller';
+                    }
+                    handleRoute();
+                } else {
+                    if (!window.location.hash || window.location.hash === '#') {
+                        window.location.hash = '#dashboard';
+                    }
+                    handleRoute();
+                    setupUI();
+                    import('./nav.js?v=1').then(m => m.initNav()).catch(e => console.error('[Nav]', e));
+                    initProspectionAlertService(db);
                 }
-                handleRoute();
-                setupUI();
-                import('./nav.js?v=1').then(m => m.initNav()).catch(e => console.error('[Nav]', e));
-                initProspectionAlertService(db);
 
                 window.removeEventListener('hashchange', handleRoute);
                 window.addEventListener('hashchange', handleRoute);
@@ -212,6 +231,7 @@ const routes = {
     '#calendar': initCalendar,
     '#sales': initSales,
     '#prospection': initProspectionView,
+    '#prospection-stats': initProspectionStats,
     '#leads': initLeads,
     '#sms': initSms,
     '#leadhunter': initLeadHunter,
@@ -223,7 +243,10 @@ const routes = {
     '#ai-agents': initAiAgents,
     '#emails': initEmails,
     '#cashflow': initCashflow,
-    '#demos': initDemos
+    '#demos': initDemos,
+    '#campaigns': initCampaigns,
+    '#investments': initInvestments,
+    '#seller': initSellerPortal
 };
 
 const MODULE_TITLES = {
@@ -232,6 +255,7 @@ const MODULE_TITLES = {
     '#crm': { fr: 'Clients', en: 'Clients' },
     '#workspace': { fr: 'Notion', en: 'Notion' },
     '#prospection': { fr: 'Réglages IA', en: 'AI Settings' },
+    '#prospection-stats': { fr: 'Statistiques de prospection', en: 'Prospecting Analytics' },
     '#leads': { fr: 'Pipeline', en: 'Pipeline' },
     '#sms': { fr: 'Messages', en: 'Messages' },
     '#leadhunter': { fr: 'Chasseur de Leads', en: 'Lead Hunter' },
@@ -241,11 +265,14 @@ const MODULE_TITLES = {
     '#sales': { fr: 'Soumissions et factures', en: 'Quotes and invoices' },
     '#cashflow': { fr: 'Trésorerie', en: 'Cashflow' },
     '#demos': { fr: 'Démos Web', en: 'Web Demos' },
+    '#campaigns': { fr: 'Campagnes clients', en: 'Client campaigns' },
+    '#investments': { fr: 'Investissement digital', en: 'Digital investment' },
     '#team': { fr: 'Équipe', en: 'Team' },
     '#emails': { fr: 'Modèles de Courriel', en: 'Email Templates' },
     '#ai-agents': { fr: 'Agents IA', en: 'AI Agents' },
     '#automations': { fr: 'Automations', en: 'Automations' },
-    '#account': { fr: 'Mon Compte', en: 'My Account' }
+    '#account': { fr: 'Mon Compte', en: 'My Account' },
+    '#seller': { fr: 'Espace Vendeur', en: 'Seller Portal' }
 };
 
 export function updateDocumentTitle(customTitle = null) {
@@ -287,8 +314,25 @@ window.addEventListener('languageChanged', () => {
 let activeBaseHash = '';
 
 function handleRoute() {
-    const rawHash = window.location.hash || '#dashboard';
-    const baseHash = rawHash.split('?')[0] || '#dashboard';
+    let rawHash = window.location.hash || '#dashboard';
+    let baseHash = rawHash.split('?')[0] || '#dashboard';
+
+    // Strict isolation: External Sellers can ONLY access #seller
+    if (window.__isExternalSeller && baseHash !== '#seller') {
+        window.location.hash = '#seller';
+        return;
+    }
+
+    // Hide internal ERP chrome on #seller (even for Admin preview, with "← Retour ERP" button)
+    document.body.classList.toggle('external-seller-mode', window.__isExternalSeller || baseHash === '#seller');
+    if (baseHash !== '#seller') {
+        const dock = document.getElementById('sp-floating-dock');
+        if (dock) dock.remove();
+        const smsW = document.getElementById('sp-sms-widget');
+        if (smsW) smsW.remove();
+        const smsSh = document.getElementById('sp-sms-sheet');
+        if (smsSh) smsSh.remove();
+    }
 
     console.log(`[Router] Navigating to: ${baseHash} (Raw: ${rawHash})`);
 
@@ -306,6 +350,11 @@ function handleRoute() {
     // Teardown workspace realtime & presence when leaving workspace module
     if (activeBaseHash === '#workspace' && baseHash !== '#workspace') {
         cleanupWorkspaceRealtime();
+    }
+
+    // Close retractable investment AI assistant when leaving investments module
+    if (activeBaseHash === '#investments' && baseHash !== '#investments') {
+        closeInvestmentAssistant();
     }
 
     // Teardown SMS thread open state (restore bottom nav) when leaving SMS module
@@ -364,30 +413,34 @@ function handleRoute() {
 function setupUI() {
     const drawer = document.getElementById('drawer');
     const overlay = document.getElementById('drawer-overlay');
-    const menuBtn = document.getElementById('menu-btn');
     const closeBtn = document.getElementById('close-drawer');
 
     const closeDrawerFunc = () => {
         if (drawer) drawer.classList.remove('open');
         if (overlay) overlay.classList.remove('active');
-        if (menuBtn) menuBtn.classList.remove('active');
+        const mb = document.getElementById('menu-btn');
+        if (mb) mb.classList.remove('active');
     };
 
-    if (menuBtn && !menuBtn.dataset.init) {
-        menuBtn.onclick = (e) => {
-            if (e) e.preventDefault();
-            if (window.innerWidth >= 1024) return;
-            const isOpen = drawer && drawer.classList.contains('open');
-            if (isOpen) {
-                closeDrawerFunc();
-            } else {
-                if (drawer) drawer.classList.add('open');
-                if (overlay) overlay.classList.add('active');
-                menuBtn.classList.add('active');
-            }
-        };
-        menuBtn.dataset.init = 'true';
-    }
+    const toggleDrawerFunc = (e) => {
+        if (e) e.preventDefault();
+        if (window.innerWidth >= 1024) return;
+        const isOpen = drawer && drawer.classList.contains('open');
+        if (isOpen) {
+            closeDrawerFunc();
+        } else {
+            if (drawer) drawer.classList.add('open');
+            if (overlay) overlay.classList.add('active');
+            const mb = document.getElementById('menu-btn');
+            if (mb) mb.classList.add('active');
+        }
+    };
+
+    initMobileBottomNav(toggleDrawerFunc);
+    window.openMobileNavCustomizer = () => {
+        closeDrawerFunc();
+        openMobileNavCustomizerModal();
+    };
 
     if (closeBtn) closeBtn.onclick = closeDrawerFunc;
     if (overlay) overlay.onclick = closeDrawerFunc;

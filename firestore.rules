@@ -67,6 +67,14 @@ service cloud.firestore {
     match /leads/{leadId} {
       allow read, write: if isStaff();
     }
+    // Client prospecting campaigns: staff only. Clients see their results only through /api/campaign-portal.
+    // campaigns/{id}/private/* (webhook secret, encrypted mailbox password) is server-only: no rule allows it.
+    match /campaigns/{campaignId}/{sub}/{document=**} {
+      allow read, write: if isStaff() && sub != 'private';
+    }
+    match /campaigns/{campaignId} {
+      allow read, write: if isStaff();
+    }
     match /clients/{clientId} {
       allow read, write: if isStaff();
     }

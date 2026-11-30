@@ -2,7 +2,7 @@
  * Demo editor › "Designs du prospect": which hero designs the prospect can switch between on the demo site, in which
  * order (the first one is recommended), and the settings of each, with a live preview.
  *
- * Catalogue + settings: /demo/heroes/catalog.js (shared with the demo site and the Hero Lab).
+ * Catalogue + settings: /demo/heroes/catalog.js (shared with the demo site). One design only: "Classique immersif".
  * Stored on the demo: designs = [{ hero, params }]; the Quasar AI assistant can change them too.
  */
 const PUBLIC_SITE = 'https://solutionsquasar.ca';
@@ -75,7 +75,7 @@ const CSS = `
 
 export function designsSection(secHead) {
     return `<section class="dm-sec" id="dm-designs">
-        ${secHead('auto_awesome_mosaic', L('Designs du prospect', 'Prospect designs'), L('Cliquez sur les designs que le prospect pourra essayer sur sa démo (il passe de l’un à l’autre) ; cliquez à nouveau pour en retirer un. Le premier est recommandé. Le choix est enregistré sur la démo aussitôt. Chaque design a ses réglages, que l’assistant IA peut aussi changer (« agrandis le titre du design 2 »).', 'Click the designs the prospect can try on the demo (they switch between them); click again to remove one. The first is recommended. The choice is saved on the demo right away. Each design has its settings, which the AI assistant can change too (“make the headline of design 2 bigger”).'))}
+        ${secHead('auto_awesome_mosaic', L('Design', 'Design'), L('Toutes les démos utilisent « Classique immersif » : photo pleine largeur, texte sur le bas de la photo. Réglez l’assombrissement, la hauteur et le point de la photo qui reste visible sur téléphone. Enregistré sur la démo aussitôt.', 'Every demo uses "Classic immersive": full-width photo, text over its lower part. Adjust the darkening, the height and the point of the photo kept visible on phones. Saved on the demo right away.'))}
         <div id="dd-root"><div class="dd-empty">${L('Chargement du catalogue…', 'Loading the catalogue…')}</div></div>
     </section>`;
 }
@@ -101,18 +101,17 @@ export async function mountDesigns(root, { state, demo, persist }) {
     if (!document.getElementById('dd-style')) document.head.insertAdjacentHTML('beforeend', `<style id="dd-style">${CSS}</style>`);
     let C;
     try { C = await catalog(); } catch (e) { root.innerHTML = `<div class="dd-empty">${L('Catalogue indisponible', 'Catalogue unavailable')} : ${esc(e.message)}</div>`; return; }
-    let open = -1, view = state.get()[0]?.hero || 'kinetic', viewIdx = state.get().length ? 0 : -1;
+    // One design only since 2026-11-28: "Classique immersif" (the other heroes were dropped). Its settings stay editable.
+    const ONLY = 'classic-immersive';
+    const kept = state.get().find(x => x && x.hero === ONLY);
+    // Not saved on opening (the site ignores the old designs anyway): saved with the next change or the Save button
+    state.set([kept || { hero: ONLY, params: {} }]);
+    let open = 0, view = ONLY, viewIdx = 0;
     const name = (H) => L(H.fr, H.en);
     const imagesOf = () => { const d = demo(); return [...new Set([d.heroImage, d.aboutImage, ...(d.gallery || []), ...(d.services || []).map(s => s.image)].filter(u => /^https:\/\//.test(u || '')))]; };
     // The whole demo site with this selection, even before saving (?designs=…)
     const siteUrl = () => { const d = demo(); const q = `designs=${b64(state.get())}`; return /^localhost$|^127\./.test(location.hostname) && d.id ? `/demo/index.html?id=${encodeURIComponent(d.id)}&${q}` : `${PUBLIC_SITE}/d/${encodeURIComponent(d.slug)}?${q}`; };
-    const previewUrl = () => {
-        const d = demo();
-        if (!d.slug) return '';
-        const list = state.get();
-        const params = viewIdx >= 0 && list[viewIdx]?.hero === view ? list[viewIdx].params : {};
-        return `${SITE}/demo/lab/hero.html?h=${view}&demo=${encodeURIComponent(d.slug)}&lang=${d.lang === 'fr' ? 'fr' : 'en'}&motion=1&p=${b64(params || {})}`;
-    };
+    const previewUrl = () => '';
 
     function control(p, val, i) {
         const id = `dd-${i}-${p.key}`;
@@ -151,24 +150,17 @@ export async function mountDesigns(root, { state, demo, persist }) {
             <div class="dd-list">${list.length ? list.map((x, i) => {
                 const H = C.heroOf(x.hero), S = C.settings(x.hero, x.params);
                 return `<div class="dd-row ${open === i ? 'on' : ''}">
-                    <div class="dd-rh" data-open="${i}"><span class="dd-n">${i + 1}</span><b>${esc(name(H))}</b>${i === 0 ? `<em>★ ${L('Recommandé', 'Recommended')}</em>` : ''}<span class="sp"></span>
-                        <button type="button" class="icon-btn" data-up="${i}" title="${L('Monter', 'Move up')}" ${i ? '' : 'disabled'}><span class="material-icons">arrow_upward</span></button>
-                        <button type="button" class="icon-btn" data-down="${i}" title="${L('Descendre', 'Move down')}" ${i < list.length - 1 ? '' : 'disabled'}><span class="material-icons">arrow_downward</span></button>
-                        ${H.params.length ? `<button type="button" class="icon-btn" title="${L('Réglages', 'Settings')}"><span class="material-icons">${open === i ? 'expand_less' : 'tune'}</span></button>` : ''}
-                        <button type="button" class="icon-btn" data-del="${i}" title="${L('Retirer', 'Remove')}"><span class="material-icons">close</span></button></div>
-                    ${open === i && H.params.length ? `<div class="dd-set">${H.params.map(p => control(p, S[p.key], i)).join('')}
+                    <div class="dd-rh" data-open="${i}"><span class="dd-n">${i + 1}</span><b>${esc(name(H))}</b><span class="sp"></span>
+                        ${H.params.length ? `<button type="button" class="icon-btn" title="${L('Réglages', 'Settings')}"><span class="material-icons">${open === i ? 'expand_less' : 'tune'}</span></button>` : ''}</div>
+                    ${open === i && H.params.length ? `<div class="dd-set">${H.params.map((p, n) => (p.part && !H.params[n - 1]?.part ? `<div style="grid-column:1/-1;font-weight:700;font-size:.85rem;border-top:1px solid var(--border);padding-top:10px;">${L('Éléments du hero : afficher et redimensionner', 'Hero elements: show and resize')}</div>` : '') + control(p, S[p.key], i)).join('')}
                         <div style="grid-column:1/-1;display:flex;justify-content:flex-end;"><button type="button" class="btn btn-secondary btn-sm" data-defaults="${i}">${L('Réglages par défaut', 'Default settings')}</button></div></div>` : ''}
                 </div>`;
             }).join('') : `<div class="dd-empty">${L('Aucun design choisi : le prospect voit les deux designs classiques (immersif et éditorial). Cochez ❤️ ci-dessous pour composer sa sélection.', 'No design chosen: the prospect sees the two classic designs (immersive and editorial). Tick ❤️ below to build the selection.')}</div>`}</div>
-            <div class="dd-cat">${C.HEROES.map(H => { const k = list.findIndex(x => x.hero === H.id); return `<div class="dd-card ${k >= 0 ? 'dd-on' : ''} ${view === H.id ? 'dd-sel' : ''}" data-heart="${H.id}" title="${k >= 0 ? L('Cliquer pour retirer de la démo', 'Click to remove from the demo') : L('Cliquer pour proposer au prospect', 'Click to offer to the prospect')}"><span class="dd-heart ${k >= 0 ? 'on' : ''}">❤️</span><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small>${k >= 0 ? `<span class="dd-badge">✓ Design ${k + 1}${k === 0 ? ` · ${L('recommandé', 'recommended')}` : ''}</span>` : `<span class="dd-add">+ ${L('Proposer', 'Offer')}</span>`}</div>`; }).join('')}</div>
+            <div class="dd-cat" hidden>${C.HEROES.filter(H => H.id === ONLY).map(H => { const k = list.findIndex(x => x.hero === H.id); return `<div class="dd-card ${k >= 0 ? 'dd-on' : ''} ${view === H.id ? 'dd-sel' : ''}" data-heart="${H.id}" title="${k >= 0 ? L('Cliquer pour retirer de la démo', 'Click to remove from the demo') : L('Cliquer pour proposer au prospect', 'Click to offer to the prospect')}"><span class="dd-heart ${k >= 0 ? 'on' : ''}">❤️</span><b>${esc(name(H))}</b><small>${esc(L(H.dfr, H.den))}</small>${k >= 0 ? `<span class="dd-badge">✓ Design ${k + 1}${k === 0 ? ` · ${L('recommandé', 'recommended')}` : ''}</span>` : `<span class="dd-add">+ ${L('Proposer', 'Offer')}</span>`}</div>`; }).join('')}</div>
         </div>
         <div class="dd-pv">
-            ${d.slug ? `<div class="dd-phone"><iframe id="dd-frame" title="Aperçu" src="${esc(previewUrl())}"></iframe></div>
-                <small>${esc(name(C.heroOf(view)))}${viewIdx >= 0 && state.get()[viewIdx]?.hero === view ? ` · Design ${viewIdx + 1}` : ` · ${L('aperçu', 'preview')}`}</small>
-                <div class="row"><a class="btn btn-secondary btn-sm" target="_blank" rel="noopener" href="${esc(previewUrl())}" id="dd-full"><span class="material-icons" style="font-size:16px;">open_in_new</span> ${L('Plein écran', 'Full screen')}</a>
-                <button type="button" class="btn btn-secondary btn-sm" id="dd-replay"><span class="material-icons" style="font-size:16px;">replay</span></button></div>
-                ${state.get().length ? `<a class="btn btn-primary btn-sm" target="_blank" rel="noopener" id="dd-site" href="${esc(siteUrl())}"><span class="material-icons" style="font-size:16px;">language</span> ${L('Voir le site avec ces designs', 'See the site with these designs')}</a>` : ''}`
-            : `<div class="dd-empty">${L('Enregistrez la démo une première fois pour voir l’aperçu en direct.', 'Save the demo once to see the live preview.')}</div>`}
+            ${d.slug ? `<a class="btn btn-primary btn-sm" target="_blank" rel="noopener" id="dd-site" href="${esc(siteUrl())}"><span class="material-icons" style="font-size:16px;">language</span> ${L('Voir le site avec ces réglages', 'See the site with these settings')}</a><small>${L('L’aperçu en direct est à droite de l’éditeur.', 'The live preview is on the right of the editor.')}</small>`
+            : `<div class="dd-empty">${L('Enregistrez la démo une première fois pour voir le site.', 'Save the demo once to see the site.')}</div>`}
         </div></div>`;
     }
 

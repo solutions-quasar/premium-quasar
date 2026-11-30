@@ -1,28 +1,60 @@
 // Demo website template — renders a `demos` record (ERP › Démos Web)
 // URLs: /d/<slug>  or  /demo/?id=<id>   (+ ?lang=fr|en)
 import { db } from '../erp/js/firebase-config.js';
-import { mountAgent } from '/demo/agent-chat.js?v=4';
-import { mountVoice } from '/demo/voice-call.js?v=7';
-import { mountQuasarCta } from '/demo/quasar-cta.js?v=2';
+import { mountAgent } from '/demo/agent-chat.js?v=5';
+import { mountVoice } from '/demo/voice-call.js?v=8';
+import { loadOfferPrice } from '/demo/offer-price.js?v=1';
+import { mountQuasarCta } from '/demo/quasar-cta.js?v=5';
 import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
 // Exported site (ERP › Exporter): the client's own website. Data from /site.json, one design, no demo tools
 // (no design switcher, no Quasar invitation, no demo AI agent, no visit tracking); the form opens an email.
 const EXPORT = window.QUASAR_SITE || null;
+// Preview inside the ERP editor (iframe): the draft demo comes from the editor (same origin), no tracking or widgets
+const PREVIEW = !EXPORT && params.get('preview') === '1' && window.parent !== window;
+// full=1: every part the prospect sees (design switcher, price, chat), but nothing leaves the page
+const PREVIEW_FULL = PREVIEW && params.get('full') === '1';
+let PREVIEW_DESIGN = 0;
+let PREVIEW_LANG = null;
 // Language: ?lang=…, else the business's language (English unless clearly francophone)
-const URL_LANG = ['fr', 'en'].includes(params.get('lang')) ? params.get('lang') : null;
+// LANG is the side shown: 'en', or 'fr' = the second language (the *_fr fields), which is Spanish when demo.lang2 is 'es'
+let ES = false;
+const URL_LANG = { fr: 'fr', es: 'fr', en: 'en' }[params.get('lang')] || null;
+const ui = () => (LANG === 'fr' && ES ? 'es' : LANG);
+const langParam = (l = URL_LANG) => (l === 'fr' && ES ? 'es' : l);
 let LANG = URL_LANG || 'en';
 const demoLang = (d) => (d.lang === 'fr' || d.lang === 'en' ? d.lang : (d.erp?.lang === 'fr' || /(QC|Québec|Quebec)/i.test(d.address || '') ? 'fr' : 'en'));
 
 const TT = {
+    es: {
+        home: 'Inicio', services: 'Servicios', about: 'Nosotros', gallery: 'Galería', reviews: 'Reseñas', contact: 'Contacto',
+        call: 'Llamar', write: 'Escribir', seeServices: 'Ver nuestros servicios', request: 'Solicitar información', menu: 'Menú',
+        svcEyebrow: 'Nuestros servicios', svcTitle: 'Lo que hacemos por usted', svcSub: 'Un servicio atento, desde la primera llamada hasta el resultado final.', more: 'Más información',
+        aboutEyebrow: 'Nosotros', aboutTitle: (n) => `Por qué elegir ${n}`,
+        galEyebrow: 'Galería', galTitle: 'En imágenes',
+        revEyebrow: 'Testimonios', revTitle: 'Lo que dicen nuestros clientes', reviewsN: (n) => `${n} reseña${n > 1 ? 's' : ''}`, simReview: 'Reseña simulada',
+        ctaTitle: '¿Listo para empezar?', ctaText: 'Escríbanos o llámenos: le respondemos rápidamente.',
+        ctEyebrow: 'Contacto', ctTitle: 'Hablemos de su proyecto', ctSub: '¿Una pregunta, un presupuesto, una cita? Estamos aquí.',
+        phone: 'Teléfono', email: 'Correo electrónico', address: 'Dirección', directions: 'Cómo llegar',
+        formTitle: 'Envíenos su solicitud', formSub: 'Respuesta rápida, sin compromiso.',
+        fname: 'Nombre', lname: 'Apellido', fphone: 'Teléfono', femail: 'Correo electrónico', fservice: 'Servicio', fchoose: 'Elija un servicio…', fother: 'Otro / no estoy seguro', fmsg: 'Mensaje', fmsgPh: 'Describa brevemente lo que necesita',
+        send: 'Enviar solicitud', sending: 'Enviando…', note: 'Su información es confidencial.',
+        okTitle: '¡Solicitud enviada!', okText: 'Gracias, le responderemos muy pronto.', erpPrompt: '¿Quiere ver a dónde llega esta solicitud?', erpBtn: 'Verla en el panel del negocio',
+        error: 'Ocurrió un error. Inténtelo de nuevo.',
+        spIncluded: 'Lo que incluye', spSteps: 'Cómo funciona', spFaq: 'Preguntas frecuentes', spOthers: 'Otros servicios',
+        rights: 'Todos los derechos reservados.', ftMap: 'Mapa del sitio', ftServices: 'Servicios', ftContact: 'Contacto', ftHours: 'Horario', ftFollow: 'Síganos', ftTop: 'Volver arriba', ftQuestion: '¿Una pregunta? Hablemos.', ftWrite: 'Escríbanos', credit: 'Sitio de demostración diseñado por Solutions Quasar',
+        pickDesign: 'Elija su diseño', recommended: 'Recomendado', notFound: 'Demo no encontrada', notFoundText: 'Este enlace ha caducado o no existe.',
+        emailSubject: (n) => `Su solicitud – ${n}`, hello: 'Hola', emailBody: (s, n) => `Hemos recibido su solicitud${s ? ` para <strong>${s}</strong>` : ''} en ${n}.`, emailNext: 'Nuestro equipo se comunicará con usted en breve.', details: 'Detalles', back: 'Volver al sitio'
+    },
     fr: {
+        home: 'Accueil', spIncluded: 'Ce qui est compris', spSteps: 'Comment ça se passe', spFaq: 'Questions fréquentes', spOthers: 'Autres services',
         services: 'Services', about: 'À propos', gallery: 'Galerie', reviews: 'Avis', contact: 'Contact',
         call: 'Appeler', write: 'Écrire', seeServices: 'Voir nos services', request: 'Faire une demande', menu: 'Menu',
         svcEyebrow: 'Nos services', svcTitle: 'Ce que nous faisons pour vous', svcSub: 'Un service attentionné, du premier appel jusqu\'au résultat.', more: 'En savoir plus',
         aboutEyebrow: 'À propos', aboutTitle: (n) => `Pourquoi choisir ${n}`,
         galEyebrow: 'Galerie', galTitle: 'En images',
-        revEyebrow: 'Témoignages', revTitle: 'Ce que disent nos clients', reviewsN: (n) => `${n} avis`,
+        revEyebrow: 'Témoignages', revTitle: 'Ce que disent nos clients', reviewsN: (n) => `${n} avis`, simReview: 'Avis simulé',
         ctaTitle: 'Prêt à passer à l\'action ?', ctaText: 'Écrivez-nous ou appelez-nous : nous vous répondons rapidement.',
         ctEyebrow: 'Contact', ctTitle: 'Parlons de votre projet', ctSub: 'Une question, une soumission, un rendez-vous ? Nous sommes là.',
         phone: 'Téléphone', email: 'Courriel', address: 'Adresse', directions: 'Itinéraire',
@@ -31,17 +63,18 @@ const TT = {
         send: 'Envoyer la demande', sending: 'Envoi…', note: 'Vos informations restent confidentielles.',
         okTitle: 'Demande envoyée !', okText: 'Merci, nous vous répondons très bientôt.', erpPrompt: 'Curieux de voir où arrive cette demande ?', erpBtn: 'La voir dans le tableau de bord',
         error: 'Une erreur est survenue. Veuillez réessayer.',
-        rights: 'Tous droits réservés.', credit: 'Site de démonstration conçu par Solutions Quasar',
+        rights: 'Tous droits réservés.', ftMap: 'Plan du site', ftServices: 'Services', ftContact: 'Nous joindre', ftHours: 'Heures d’ouverture', ftFollow: 'Suivez-nous', ftTop: 'Haut de page', ftQuestion: 'Une question ? Parlons-en.', ftWrite: 'Écrivez-nous', credit: 'Site de démonstration conçu par Solutions Quasar',
         pickDesign: 'Choisissez votre design', recommended: 'Recommandé', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.',
         emailSubject: (n) => `Confirmation de votre demande – ${n}`, hello: 'Bonjour', emailBody: (s, n) => `Nous avons bien reçu votre demande${s ? ` pour <strong>${s}</strong>` : ''} chez ${n}.`, emailNext: 'Notre équipe vous contactera sous peu.', details: 'Détails', back: 'Retour au site'
     },
     en: {
+        home: 'Home', spIncluded: 'What\'s included', spSteps: 'How it works', spFaq: 'Frequently asked questions', spOthers: 'Other services',
         services: 'Services', about: 'About', gallery: 'Gallery', reviews: 'Reviews', contact: 'Contact',
         call: 'Call', write: 'Message', seeServices: 'See our services', request: 'Make a request', menu: 'Menu',
         svcEyebrow: 'Our services', svcTitle: 'What we do for you', svcSub: 'Attentive service, from the first call to the final result.', more: 'Learn more',
         aboutEyebrow: 'About us', aboutTitle: (n) => `Why choose ${n}`,
         galEyebrow: 'Gallery', galTitle: 'In pictures',
-        revEyebrow: 'Testimonials', revTitle: 'What our clients say', reviewsN: (n) => `${n} review${n > 1 ? 's' : ''}`,
+        revEyebrow: 'Testimonials', revTitle: 'What our clients say', reviewsN: (n) => `${n} review${n > 1 ? 's' : ''}`, simReview: 'Simulated review',
         ctaTitle: 'Ready to get started?', ctaText: 'Message or call us — we get back to you quickly.',
         ctEyebrow: 'Contact', ctTitle: 'Let\'s talk about your project', ctSub: 'A question, a quote, an appointment? We\'re here.',
         phone: 'Phone', email: 'Email', address: 'Address', directions: 'Get directions',
@@ -50,7 +83,7 @@ const TT = {
         send: 'Send request', sending: 'Sending…', note: 'Your information stays confidential.',
         okTitle: 'Request sent!', okText: 'Thank you, we\'ll get back to you shortly.', erpPrompt: 'Curious where this request went?', erpBtn: 'See it in the business dashboard',
         error: 'Something went wrong. Please try again.',
-        rights: 'All rights reserved.', credit: 'Demo website designed by Solutions Quasar',
+        rights: 'All rights reserved.', ftMap: 'Site map', ftServices: 'Services', ftContact: 'Contact us', ftHours: 'Opening hours', ftFollow: 'Follow us', ftTop: 'Back to top', ftQuestion: 'Have a question? Let’s talk.', ftWrite: 'Write to us', credit: 'Demo website designed by Solutions Quasar',
         pickDesign: 'Pick your design', recommended: 'Recommended', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.',
         emailSubject: (n) => `Your request – ${n}`, hello: 'Hello', emailBody: (s, n) => `We have received your request${s ? ` for <strong>${s}</strong>` : ''} at ${n}.`, emailNext: 'Our team will contact you shortly.', details: 'Details', back: 'Back to the website'
     }
@@ -64,6 +97,7 @@ const icon = (n) => `<span class="material-icons-round" aria-hidden="true">${n}<
 // Web images, or the exported site's own images (/assets/...)
 const safeUrl = (u) => (/^https?:\/\/|^\/assets\/[\w./-]+$/i.test(u || '') ? u : '');
 const img = (u, alt = '', attrs = '') => (safeUrl(u) ? `<img src="${esc(u)}" alt="${esc(alt)}" loading="lazy" ${attrs} onerror="this.remove()">` : '');
+const vid = (u, poster = '', attrs = '') => (safeUrl(u) ? `<video src="${esc(u)}"${safeUrl(poster) ? ` poster="${esc(poster)}"` : ''} autoplay muted loop playsinline preload="metadata" ${attrs} onerror="this.remove()"></video>` : '');
 const telOf = (p) => String(p || '').replace(/[^0-9+]/g, '');
 const paragraphs = (t) => String(t || '').split(/\n+/).map(p => p.trim()).filter(Boolean).map(p => `<p>${esc(p)}</p>`).join('');
 
@@ -100,17 +134,26 @@ function loadFont(key) {
 // Designs of a demo. Chosen by the team (raw.designs: hero sections of /demo/heroes/catalog.js with their settings,
 // in the order shown, #1 recommended) or, by default, two classic ones: #1 = top-level fields, #2 = d.altDesign
 let D = {};
+let SECTIONS = null;                 // /demo/sections.js (loaded when the demo has custom sections)
+const custom = (d) => (SECTIONS && Array.isArray(d.customSections) ? d.customSections.filter(s => SECTIONS.validSection(s) && !s.hidden) : []);
+async function loadSections(raw) { if (!SECTIONS && Array.isArray(raw.customSections) && raw.customSections.length) SECTIONS = await import('/demo/sections.js?v=1').catch(() => null); }
+const customLinks = (d) => custom(d).map(s => [`#cs-${s.id}`, SECTIONS.navLabel(s, LANG)]).filter(x => x[1]).slice(0, 3);
+const slot = (k) => (SECTIONS ? `<div data-cs-slot="${k}" hidden></div>` : "");
 let CATALOG = null, HERO = null;     // hero catalogue (loaded when the demo has designs) · the hero module shown
+// Industry vertical (demo.vertical, e.g. 'funeral' → /demo/verticals/funeral.js): extra sections pages can show (keys f_…)
+let VERT = null;
+async function loadVertical(raw) {
+    if (raw?.vertical !== 'funeral') { VERT = null; return; }
+    if (!VERT) VERT = await import('/demo/verticals/funeral.js?v=1').catch((e) => { console.error('Vertical failed:', e); return null; });
+}
+// One design only since 2026-11-28: "Classique immersif" (full-width photo, text over its lower part), whatever the
+// demo had chosen before (the other heroes were dropped). Its settings (darkening, height, focus) are kept when set.
 function designsOf(raw) {
-    const classic = classicDesigns(raw);
-    const chosen = CATALOG && Array.isArray(raw.designs) ? CATALOG.designsOf(raw) : [];
-    if (!chosen.length) return classic;
-    return chosen.map((x, i) => {
-        const H = CATALOG.heroOf(x.hero);
-        const name = LANG === 'fr' ? H.fr : H.en;
-        if (H.classic) return { ...(classic.find(c => c.style === H.classic) || { ...classic[0], style: H.classic }), hero: x.hero, params: x.params, name, ...(i ? { why: '', why_fr: '' } : {}) };
-        return { ...classic[0], ...(i ? { why: '', why_fr: '' } : {}), style: CATALOG.darkOf(x) ? 'immersive' : 'editorial', hero: x.hero, params: x.params, module: true, name };
-    });
+    const c = classicDesigns(raw)[0];
+    const one = { ...c, style: 'immersive', headingFont: fontKey(raw.headingFont, 'immersive') };
+    const ci = CATALOG && Array.isArray(raw.designs) ? raw.designs.find(x => x && x.hero === 'classic-immersive') : null;
+    if (ci) { const H = CATALOG.heroOf('classic-immersive'); Object.assign(one, { hero: 'classic-immersive', params: CATALOG.settings ? CATALOG.settings('classic-immersive', ci.params || {}) : (ci.params || {}), name: LANG === 'fr' ? H.fr : H.en }); }
+    return [one];
 }
 function classicDesigns(raw) {
     const style1 = raw.style || (raw.theme === 'full' ? 'immersive' : 'editorial');
@@ -152,7 +195,9 @@ function applyBrand(d) {
     r.setProperty('--tint', toHex(mix(mix(W, accent, .035), [246, 246, 245], .5)));
     const rad = (v, fb) => (Number.isFinite(Number(v)) && v !== '' && v !== undefined ? Math.max(0, Math.min(40, Number(v))) : fb);
     const btn = rad(d.btnRadius, 999), card = rad(d.cardRadius, 20), image = rad(d.imgRadius, 18);
-    r.setProperty('--r-btn', `${btn >= 20 ? 999 : Math.max(btn, 8)}px`);
+    // Buttons are always pills (house style since 2026-11-30); btnRadius stays stored but no longer squares them
+    void btn;
+    r.setProperty('--r-btn', '999px');
     r.setProperty('--r-card', `${Math.max(card, 10)}px`);
     r.setProperty('--r-img', `${Math.max(image, 8)}px`);
     const F = FONTS[d.headingFont] || FONTS.intertight;
@@ -170,6 +215,7 @@ function applyBrand(d) {
 function dedupeImages(d) {
     const used = new Set();
     const take = (u) => { if (!safeUrl(u) || used.has(u)) return ''; used.add(u); return u; };
+    d.heroVideo = safeUrl(d.heroVideo);
     d.heroImage = take(d.heroImage);
     d.services = d.services.map(s => ({ ...s, image: take(s.image) }));
     d.aboutImage = take(d.aboutImage);
@@ -181,16 +227,18 @@ const cta = (d) => pick(d, 'heroCta') || T.request;
 
 // Logo settings (ERP › Marque › Logo): background chip, colour, size (computer / phone), version for dark backgrounds,
 // name beside it. Applied with classes on <html> and CSS variables (site.css › "Logo").
-const LOGO_DEFAULTS = { bg: 'auto', shape: 'rounded', pad: 6, color: 'original', h: 40, hm: 34, darkUrl: '', show: 'logo' };
+const LOGO_DEFAULTS = { bg: 'none', shape: 'rounded', pad: 6, color: 'auto', h: 64, hm: 48, darkUrl: '', show: 'logo' };
 let LOGO = { ...LOGO_DEFAULTS };
 function applyLogo(raw) {
     LOGO = { ...LOGO_DEFAULTS, ...(raw.logo || {}) };
     const html = document.documentElement;
     [...html.classList].filter(c => /^lg-/.test(c)).forEach(c => html.classList.remove(c));
     html.classList.add(`lg-bg-${LOGO.bg}`, `lg-col-${LOGO.color}`, `lg-sh-${LOGO.shape}`);
+    // White / pale logo (measured by the server or the ERP, see erp/backend/demos/logo-tone.js): dark on light places
+    if (raw.logoTone?.tone === 'light' && raw.logoTone.url === raw.logoUrl) html.classList.add('lg-tone-light');
     const n = (v, a, b, d) => Math.max(a, Math.min(b, Number(v) || d));
-    html.style.setProperty('--logo-h', `${n(LOGO.h, 20, 96, 40)}px`);
-    html.style.setProperty('--logo-hm', `${n(LOGO.hm, 18, 72, 34)}px`);
+    html.style.setProperty('--logo-h', `${n(LOGO.h, 20, 160, 64)}px`);
+    html.style.setProperty('--logo-hm', `${n(LOGO.hm, 18, 110, 48)}px`);
     html.style.setProperty('--logo-pad', `${n(LOGO.pad, 0, 24, 6)}px`);
 }
 function logoHtml(d, name, extra = '') {
@@ -198,29 +246,333 @@ function logoHtml(d, name, extra = '') {
     const fallback = esc(JSON.stringify(name));
     if (!ok) return `<span>${esc(name)}</span>`;
     const alt = safeUrl(LOGO.darkUrl);
-    return `<span class="lg ${alt ? 'lg-has-alt' : ''} ${extra}"><img class="lg-main" src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.closest('.lg').replaceWith(Object.assign(document.createElement('span'),{textContent:${fallback}}))">${alt ? `<img class="lg-alt" src="${esc(alt)}" alt="">` : ''}</span>${LOGO.show === 'logo-name' && !extra ? `<span class="lg-name">${esc(name)}</span>` : ''}`;
+    const opaque = /\.jpe?g(\?|$)/i.test(d.logoUrl) ? 'lg-opaque' : '';
+    return `<span class="lg ${alt ? 'lg-has-alt' : ''} ${opaque} ${extra}"><img class="lg-main" src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.closest('.lg').replaceWith(Object.assign(document.createElement('span'),{textContent:${fallback}}))">${alt ? `<img class="lg-alt" src="${esc(alt)}" alt="">` : ''}</span>${LOGO.show === 'logo-name' && !extra ? `<span class="lg-name">${esc(name)}</span>` : ''}`;
 }
 
-function header(d, name) {
+const NAV_DEFAULTS = {
+    align: 'center', fullWidth: false, height: 88, offsetY: 0,
+    fontSize: 15, weight: 500, font: 'body', uppercase: false, gap: 30,
+    bg: 'transparent', bgColor: '#0F1416', bgOpacity: 75,
+    colorMode: 'auto', textColor: '#FFFFFF', showLang: true, showCta: true, showPhone: true
+};
+let NAV = { ...NAV_DEFAULTS };
+function applyNav(raw) {
+    NAV = { ...NAV_DEFAULTS, ...(raw.nav || {}) };
+    const html = document.documentElement;
+    [...html.classList].filter(c => /^nv-/.test(c)).forEach(c => html.classList.remove(c));
+    const align = ['right', 'center', 'left'].includes(NAV.align) ? NAV.align : 'center';
+    const bg = ['transparent', 'pill-glass', 'pill-dark', 'pill-white', 'bar-glass', 'bar-dark', 'bar-white', 'bar-custom'].includes(NAV.bg) ? NAV.bg : 'transparent';
+    const col = ['auto', 'white', 'dark', 'brand', 'custom'].includes(NAV.colorMode) ? NAV.colorMode : 'auto';
+    html.classList.add(`nv-align-${align}`, `nv-bg-${bg}`, `nv-col-${col}`);
+    if (NAV.fullWidth) html.classList.add('nv-full');
+    const n = (v, a, b, d) => Math.max(a, Math.min(b, Number(v) || d));
+    html.style.setProperty('--header-h', `${n(NAV.height, 52, 108, 88)}px`);
+    html.style.setProperty('--nav-offset-y', `${Math.max(0, Math.min(24, Number(NAV.offsetY) || 0))}px`);
+    html.style.setProperty('--nav-fs', `${n(NAV.fontSize, 12, 22, 15)}px`);
+    html.style.setProperty('--nav-fw', String([400, 500, 600, 700].includes(Number(NAV.weight)) ? Number(NAV.weight) : 500));
+    html.style.setProperty('--nav-gap', `${n(NAV.gap, 12, 56, 30)}px`);
+    html.style.setProperty('--nav-font', NAV.font === 'head' ? 'var(--font-head)' : 'var(--font-body)');
+    html.style.setProperty('--nav-tt', NAV.uppercase ? 'uppercase' : 'none');
+    html.style.setProperty('--nav-ls', NAV.uppercase ? '0.06em' : 'normal');
+    const rgb = hexToRgb(NAV.bgColor) || [15, 20, 22];
+    const op = Math.max(0.1, Math.min(1, (Number(NAV.bgOpacity) || 75) / 100));
+    html.style.setProperty('--nav-custom-bg', `rgba(${rgb.join(',')}, ${op})`);
+    const customTxt = /^#[0-9a-f]{6}$/i.test(NAV.textColor || '') ? NAV.textColor : '#ffffff';
+    html.style.setProperty('--nav-custom-color', customTxt);
+}
+
+/**
+ * Mobile bottom bar (Appeler / Écrire / ☰), ERP › Marque › "Barre du bas (mobile)". Stored on the demo: mbar = { … }.
+ * style: light (page colour, frosted) | white | dark | brand | glass-light | glass-dark | custom
+ * shape: edge (stuck to the bottom) | float (floating with a margin); radius 0-40 (40 = pill); opacity / blur;
+ * border; shadow: none | soft | strong.
+ */
+// Default since 2026-11-30: dark glass, floating pill
+const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' };
+function applyMbar(raw) {
+    const m = { ...MBAR_DEFAULTS, ...(raw.mbar || {}) };
+    const html = document.documentElement, st = html.style;
+    [...html.classList].filter(c => /^mb-/.test(c)).forEach(c => html.classList.remove(c));
+    const n = (v, a, b, d) => { const x = Number(v); return Number.isFinite(x) ? Math.max(a, Math.min(b, x)) : d; };
+    const primary = /^#[0-9a-f]{6}$/i.test(raw.primaryColor || '') ? raw.primaryColor : '#C9A84C';
+    const custom = /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : '#0F1416';
+    const base = { light: 'var(--bg)', white: '#ffffff', 'glass-light': '#ffffff', dark: '#0F1216', 'glass-dark': '#0F1216', brand: primary, custom }[m.style] || 'var(--bg)';
+    // Dark background → white text and see-through light buttons
+    const darkOf = (h) => { const c = hexToRgb(h); return c ? lum(c) < 0.4 : false; };
+    const onDark = ['dark', 'glass-dark'].includes(m.style) || (m.style === 'brand' && darkOf(primary)) || (m.style === 'custom' && darkOf(custom));
+    st.setProperty('--mb-bg', `color-mix(in srgb, ${base} ${n(m.opacity, 20, 100, MBAR_DEFAULTS.opacity)}%, transparent)`);
+    st.setProperty('--mb-blur', `${n(m.blur, 0, 40, MBAR_DEFAULTS.blur)}px`);
+    st.setProperty('--mb-r', `${n(m.radius, 0, 40, 0) >= 40 ? 999 : n(m.radius, 0, 40, 0)}px`);
+    html.classList.add(`mb-st-${Object.keys({ light: 1, white: 1, dark: 1, brand: 1, 'glass-light': 1, 'glass-dark': 1, custom: 1 }).includes(m.style) ? m.style : 'light'}`);
+    html.classList.add(`mb-${m.shape === 'float' ? 'float' : 'edge'}`, `mb-sh-${['soft', 'strong'].includes(m.shadow) ? m.shadow : 'none'}`);
+    if (m.border !== false) html.classList.add('mb-border');
+    if (onDark) html.classList.add('mb-on-dark');
+}
+
+/**
+ * Home hero look (Classique immersif), ERP › Marque › "Hero". Stored on the demo: heroLook = { … }.
+ * frame: bleed (edge to edge) | framed (inset, rounded corners); align: left | center; proof: below (strip under
+ * the hero) | inside (glass chips at the bottom of the hero); second: link | glass (2nd action as a glass pill);
+ * shade: light | normal | strong (dark veil on the photo); height: full | tall; cue: scroll hint;
+ * cta: soft animation of the main button (hero + menu bar): none | glow | shine | arrow | breathe | ring | tilt (3D, /demo/cta3d.js).
+ */
+// Default since 2026-11-30: "Moderne verre"
+const HERO_DEFAULTS = { frame: 'framed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
+let HL = { ...HERO_DEFAULTS };
+function applyHeroLook(raw) {
+    const h = { ...HERO_DEFAULTS, ...(raw.heroLook || {}) };
+    const ok = (v, list, d) => (list.includes(v) ? v : d);
+    HL = {
+        frame: ok(h.frame, ['bleed', 'framed'], HERO_DEFAULTS.frame), align: ok(h.align, ['left', 'center'], HERO_DEFAULTS.align), proof: ok(h.proof, ['below', 'inside'], HERO_DEFAULTS.proof),
+        second: ok(h.second, ['link', 'glass'], HERO_DEFAULTS.second), shade: ok(h.shade, ['light', 'normal', 'strong'], HERO_DEFAULTS.shade), height: ok(h.height, ['full', 'tall'], HERO_DEFAULTS.height), cue: !!h.cue,
+        cta: ok(h.cta, ['none', 'glow', 'shine', 'arrow', 'breathe', 'ring', 'tilt'], HERO_DEFAULTS.cta)
+    };
+    const html = document.documentElement;
+    [...html.classList].filter(c => /^(hl|cta)-/.test(c)).forEach(c => html.classList.remove(c));
+    html.classList.add(`hl-${HL.frame}`, `hl-${HL.align}`, `hl-proof-${HL.proof}`, `hl-2nd-${HL.second}`, `hl-shade-${HL.shade}`, `hl-h-${HL.height}`, `cta-${HL.cta}`);
+    // Less motion asked by the device (unless ?motion=1, used to preview the animations)
+    html.classList.toggle('rm', !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && params.get('motion') !== '1');
+}
+
+/** Services section layout, ERP › Marque › "Services". Stored on the demo: svcLook = { layout }:
+ * cards (grid of cards) | list (editorial rows) | bento (first service large) | carousel (horizontal, swipe). */
+const SVC_DEFAULTS = { layout: 'cards' };
+let SL = { ...SVC_DEFAULTS };
+function applySvcLook(raw) {
+    const v = raw.svcLook?.layout;
+    SL = { layout: ['cards', 'list', 'bento', 'carousel'].includes(v) ? v : SVC_DEFAULTS.layout };
+}
+
+/** About section layout, ERP › Marque › "À propos". Stored on the demo: aboutLook = { layout }:
+ * classic (photo + text, glass badge on the photo, offset frame) | overlap (wide photo, text card over it) |
+ * bleed (photo fills the left half of the screen) | quote (first sentence as a large quote, arch-shaped photo). */
+// Default since 2026-11-30: "Superposé"
+const ABOUT_DEFAULTS = { layout: 'overlap' };
+let AL = { ...ABOUT_DEFAULTS };
+function applyAboutLook(raw) {
+    const v = raw.aboutLook?.layout;
+    AL = { layout: ['classic', 'overlap', 'bleed', 'quote'].includes(v) ? v : ABOUT_DEFAULTS.layout };
+}
+
+/** Reviews layout, ERP › Marque › "Avis". Stored on the demo: revLook = { layout }:
+ * grid (cards) | space (cards floating in 3D, one after another in front of the camera — /demo/reviews3d.js). */
+// Default since 2026-11-30: reviews floating in 3D (3 reviews or more; fewer → the grid)
+const REV_DEFAULTS = { layout: 'space' };
+let RL = { ...REV_DEFAULTS };
+function applyRevLook(raw) {
+    const v = raw.revLook?.layout;
+    RL = { layout: ['grid', 'space'].includes(v) ? v : REV_DEFAULTS.layout };
+}
+
+let ACTIVE_PAGE_ID = null;
+
+function getPages(d) {
+    if (!Array.isArray(d?.pages) || !d.pages.length) return [];
+    return d.pages;
+}
+
+function resolveActivePage(d, targetPageId = null) {
+    const pages = getPages(d);
+    if (!pages.length) return null;
+    if (targetPageId) {
+        const found = pages.find(p => p.id === targetPageId || p.slug === targetPageId);
+        if (found) return found;
+    }
+    if (ACTIVE_PAGE_ID) {
+        const found = pages.find(p => p.id === ACTIVE_PAGE_ID);
+        if (found) return found;
+    }
+    const pathMatch = (location.pathname.match(/^\/d\/[a-z0-9-]+\/([a-z0-9-]+)/i) || [])[1];
+    const pageParam = new URLSearchParams(location.search).get('page') || pathMatch || '';
+    if (pageParam && pageParam !== 'erp' && pageParam !== 'video') {
+        const found = pages.find(p => p.slug === pageParam || p.id === pageParam);
+        if (found) return found;
+    }
+    return pages.find(p => p.isHome || p.slug === '') || pages[0];
+}
+
+/** Page of a service (not the home page), when the demo has one. */
+const pageOfService = (d, s) => getPages(d).find(p => p.type === 'service' && p.service && (p.service === s.title || p.service === s.title_fr));
+const pageHref = (d, p) => {
+    let href = d.slug ? `/d/${d.slug}/${p.slug}` : (EXPORT ? `/${p.slug}.html` : `/demo/?id=${d.id || ''}&page=${p.slug}`);
+    if (URL_LANG) href += `${href.includes('?') ? '&' : '?'}lang=${langParam()}`;
+    return href;
+};
+const list = (a) => (Array.isArray(a) ? a : []).filter(x => x && (x.title || x.title_fr));
+
+function renderServicePage(page, d) {
+    const s = d.services.find(x => page.service === x.title || page.service === x.title_fr) || {};
+    const image = safeUrl((RAW?.services || []).find(x => x && (page.service === x.title || page.service === x.title_fr))?.image);
+    const points = list(page.points), steps = list(page.steps), faq = list(page.faq);
+    const others = d.services.filter(x => x !== s && pageOfService(d, x));
+    const body = pick(page, 'content');
+    return `
+    <section class="section sp-intro"><div class="wrap${image ? ' has-img' : ''}">
+        <div class="reveal"><div class="about-text">${paragraphs(body || pick(s, 'description'))}</div>
+            <div class="sp-acts"><a href="#contact" class="btn btn-primary">${esc(cta(d))} ${icon('arrow_forward')}</a>${s.price ? `<span class="svc-price">${esc(s.price)}</span>` : ''}</div></div>
+        ${image ? `<div class="sp-photo reveal">${img(image, pick(page, 'title'))}</div>` : ''}
+    </div></section>
+    ${points.length ? `<section class="section tinted"><div class="wrap"><div class="sec-head reveal"><div><h2>${esc(T.spIncluded)}</h2></div></div>
+        <div class="sp-points">${points.map((x, i) => `<div class="sp-point reveal" style="transition-delay:${(i % 4) * 60}ms">${icon('check_circle')}<h3>${esc(pick(x, 'title'))}</h3><p>${esc(pick(x, 'text'))}</p></div>`).join('')}</div></div></section>` : ''}
+    ${steps.length ? `<section class="section"><div class="wrap"><div class="sec-head reveal"><div><h2>${esc(T.spSteps)}</h2></div></div>
+        <ol class="sp-steps">${steps.map((x, i) => `<li class="reveal" style="transition-delay:${i * 70}ms"><span>${i + 1}</span><h3>${esc(pick(x, 'title'))}</h3><p>${esc(pick(x, 'text'))}</p></li>`).join('')}</ol></div></section>` : ''}
+    ${faq.length ? `<section class="section tinted"><div class="wrap sp-faq"><div class="sec-head reveal"><div><h2>${esc(T.spFaq)}</h2></div></div>
+        <div>${faq.map(x => `<details class="reveal"><summary>${esc(pick(x, 'title'))}${icon('expand_more')}</summary><p>${esc(pick(x, 'text'))}</p></details>`).join('')}</div></div></section>` : ''}
+    ${others.length ? `<section class="section sp-others"><div class="wrap"><h2>${esc(T.spOthers)}</h2><div>${others.map(x => { const p = pageOfService(d, x); return `<a href="${esc(pageHref(d, p))}" data-page-id="${esc(p.id)}">${esc(pick(x, 'title'))} ${icon('arrow_forward')}</a>`; }).join('')}</div></div></section>` : ''}`;
+}
+
+function renderInnerPage(page, d, name) {
+    const fr = LANG === 'fr';
+    const pageTitle = (fr ? page.title_fr : page.title) || (fr ? page.title : page.title_fr) || page.slug || 'Page';
+    const headline = (fr ? page.heroHeadline_fr : page.heroHeadline) || (fr ? page.heroHeadline : page.heroHeadline_fr) || pageTitle;
+    const subhead = (fr ? page.heroSubhead_fr : page.heroSubhead) || (fr ? page.heroSubhead : page.heroSubhead_fr) || '';
+    const bodyContent = (fr ? page.content_fr : page.content) || (fr ? page.content : page.content_fr) || '';
+    const bannerImg = safeUrl(page.heroImage);
+    const bannerOpacity = Math.max(5, Math.min(100, Number(page.heroImageOpacity ?? 40))) / 100;
+    const secs = Array.isArray(page.sections) ? page.sections : [];
+
+    let out = `
+    <section class="page-banner ${bannerImg ? 'has-bg' : ''}">
+        ${bannerImg ? `<div class="page-banner-bg" style="background-image:url('${esc(bannerImg)}'); opacity: ${bannerOpacity};"></div><div class="page-banner-overlay"></div>` : ''}
+        <div class="wrap page-banner-inner">
+            <nav class="page-breadcrumbs" aria-label="Breadcrumb">
+                <a href="${d.slug ? `/d/${d.slug}` : (EXPORT ? '/' : `/demo/?id=${d.id || ''}`)}" data-page-id="${d.pages?.find(p => p.isHome)?.id || ''}">
+                    ${esc(T.home)}
+                </a>
+                <span class="sep">/</span>
+                <span class="curr">${esc(pageTitle)}</span>
+            </nav>
+            <h1 class="page-title">${esc(headline)}</h1>
+            ${subhead ? `<p class="page-subhead">${esc(subhead)}</p>` : ''}
+        </div>
+    </section>`;
+
+    if (page.type === 'service') out += renderServicePage(page, d);
+    else if (bodyContent) {
+        out += `
+        <section class="sec page-body-sec">
+            <div class="wrap">
+                <div class="page-prose">${paragraphs(bodyContent)}</div>
+            </div>
+        </section>`;
+    }
+
+    // A vertical's page: its sections in the order chosen (the vertical's own f_… sections among the usual ones)
+    if (VERT) return out + orderedSections(secs.length ? secs : ['contact'], d, name, false);
+
+    if (secs.includes('services')) out += services(d);
+    if (secs.includes('about')) out += about(d, name, false);
+    if (secs.includes('gallery')) out += gallery(d);
+    if (secs.includes('reviews')) out += reviews(d);
+
+    if (Array.isArray(d.customSections)) {
+        d.customSections.forEach(cs => {
+            if (secs.includes(`cs_${cs.id}`)) {
+                out += `<div data-cs-slot="page_${cs.id}"></div>`;
+            }
+        });
+    }
+
+    if (secs.includes('contact') || !secs.length) {
+        out += contact(d);
+    }
+
+    return out;
+}
+
+/** Sections of a page in the order listed (vertical demos): the usual ones, custom ones (cs_…) and the vertical's (f_…). */
+function orderedSections(keys, d, name, home) {
+    let out = '';
+    const proofShown = home && !!proof(d);
+    for (const k of keys) {
+        if (k === 'hero') { if (home) out += hero(d, name) + proof(d) + slot('hero'); }
+        else if (k === 'services') out += services(d) + (home ? slot('services') : '');
+        else if (k === 'about') out += about(d, name, proofShown) + (home ? slot('about') : '');
+        else if (k === 'gallery') out += gallery(d) + (home ? slot('gallery') : '');
+        else if (k === 'reviews') out += reviews(d) + (home ? slot('reviews') : '');
+        else if (k === 'contact') out += contact(d);
+        else if (k.startsWith('cs_')) out += home ? '' : `<div data-cs-slot="page_${esc(k.slice(3))}"></div>`;
+        else if (k.startsWith('f_')) out += VERT.section(k);
+    }
+    // Home: the hero always comes first, and the anchors of custom sections stay in place
+    if (home && !keys.includes('hero')) out = hero(d, name) + proof(d) + slot('hero') + out;
+    if (home) ['services', 'about', 'gallery', 'reviews'].filter(k => !keys.includes(k)).forEach(k => { out += slot(k); });
+    return out;
+}
+
+/** Sends a request of the demo (vertical forms: plan ahead, grief support), like the contact form does. */
+async function sendLead(d, f) {
+    if (PREVIEW) return;
+    if (EXPORT) {
+        const to = EXPORT.email || d.email || '';
+        const body = [`${f.firstName} ${f.lastName}`, f.email, f.phone, f.service, '', f.message || ''].join(String.fromCharCode(10));
+        if (to) location.href = `mailto:${to}?subject=${encodeURIComponent(`${f.service || T.contact} — ${f.firstName} ${f.lastName}`)}&body=${encodeURIComponent(body)}`;
+        return;
+    }
+    const lead = { firstName: f.firstName || '', lastName: f.lastName || '', email: f.email || '', phone: f.phone || '', service: f.service || '', message: f.message || '', lang: ES ? 'en' : LANG, status: 'NEW', createdAt: serverTimestamp() };
+    const added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
+    fetch(`/api/demos/${encodeURIComponent(d.id)}/mockup-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: added.id }) }).catch(e => console.warn('Mockup email failed:', e));
+}
+
+/** Phone menu: the business's details (call, write, directions). */
+function drawerContact(d) {
+    const row = (href, ic, label, text, ext) => `<a href="${href}"${ext ? ' target="_blank" rel="noopener"' : ''}><span class="dc-ic">${icon(ic)}</span><span class="dc-tx"><small>${esc(label)}</small><b>${esc(text)}</b></span></a>`;
+    const rows = [
+        d.phone && row(`tel:${esc(telOf(d.phone))}`, 'call', T.phone, prettyPhone(d.phone)),
+        d.email && row(`mailto:${esc(d.email)}`, 'mail', T.email, d.email),
+        d.address && row(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.address)}`, 'place', T.address, d.address, true)
+    ].filter(Boolean).join('');
+    return rows ? `<div class="drawer-contact">${rows}</div>` : '';
+}
+
+function header(d, name, activePage = null) {
     const logo = logoHtml(d, name);
-    const links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ['#contact', T.contact]].filter(Boolean);
-    const lang = `<div class="lang" role="group" aria-label="Langue"><button data-lang="fr" class="${LANG === 'fr' ? 'on' : ''}">FR</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}">EN</button></div>`;
+    const pages = getPages(d);
+    let links = [];
+    if (pages.length > 1) {
+        const curPage = activePage || resolveActivePage(d);
+        links = pages.filter(p => p.showInNav !== false).map(p => {
+            const isHome = !!p.isHome || p.slug === '';
+            const label = (LANG === 'fr' ? (p.navLabel_fr || p.title_fr || p.title) : (p.navLabel || p.title || p.title_fr)) || (isHome ? T.home : p.slug);
+            let href;
+            if (isHome) {
+                href = d.slug ? `/d/${d.slug}` : (EXPORT ? '/' : `/demo/?id=${d.id || ''}`);
+            } else {
+                href = d.slug ? `/d/${d.slug}/${p.slug}` : (EXPORT ? `/${p.slug}.html` : `/demo/?id=${d.id || ''}&page=${p.slug}`);
+            }
+            if (URL_LANG) href += `${href.includes('?') ? '&' : '?'}lang=${langParam()}`;
+            const isCurrent = curPage && curPage.id === p.id;
+            return [href, label, isCurrent, p.id, isHome];
+        });
+    } else {
+        links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean);
+    }
+    const lang = `<div class="lang" role="group" aria-label="Langue"><button data-lang="fr" class="${LANG === 'fr' ? 'on' : ''}">${ES ? 'ES' : 'FR'}</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}">EN</button></div>`;
+    // Top bar: no "Accueil" (the logo goes home) and 5 links at most; every page stays in the ☰ menu and the footer
+    const barLinks = links.filter(l => !l[4]).slice(0, 5);
     return `
     <header class="site-header" id="hdr">
         <div class="wrap">
-            <a href="#top" class="brand" aria-label="${esc(name)}">${logo}</a>
+            <a href="${d.slug ? `/d/${d.slug}` : (EXPORT ? '/' : '#top')}" data-page-id="${pages.find(p => p.isHome)?.id || ''}" class="brand" aria-label="${esc(name)}">${logo}</a>
             <nav class="nav" aria-label="Menu">
-                ${links.map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join('')}
-                ${lang}
-                <a href="#contact" class="btn btn-primary btn-sm">${esc(cta(d))}</a>
+                <div class="nav-links">${barLinks.map(([h, l, isCur, pid]) => `<a href="${h}" ${pid ? `data-page-id="${pid}"` : ''} class="${isCur ? 'active on' : ''}">${esc(l)}</a>`).join('')}</div>
+                <div class="nav-acts">
+                    ${NAV.showPhone !== false && d.phone ? `<a class="nav-tel" href="tel:${esc(telOf(d.phone))}" data-call>${icon('call')}<span>${esc(prettyPhone(d.phone))}</span></a>` : ''}
+                    ${NAV.showLang !== false ? lang : ''}
+                    ${NAV.showCta !== false ? `<a ${VERT ? VERT.targets().help : 'href="#contact"'} class="btn btn-primary btn-sm">${esc(cta(d))}</a>` : ''}
+                </div>
             </nav>
+            ${NAV.showLang !== false ? `<div class="m-lang">${lang}</div>` : ''}
             <button class="burger" id="burger" aria-label="${T.menu}">${icon('menu')}</button>
         </div>
     </header>
+    <div class="drawer-veil" id="drawer-veil"></div>
     <div class="drawer" id="drawer" aria-hidden="true">
-        <div class="drawer-top"><span class="brand">${esc(name)}</span><button id="drawer-x" aria-label="Fermer">${icon('close')}</button></div>
-        <nav>${links.map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join('')}</nav>
-        <div class="drawer-foot">${lang}<a href="#contact" class="btn btn-primary">${esc(cta(d))}</a></div>
+        <div class="drawer-top"><span class="brand">${logo}</span><button id="drawer-x" aria-label="Fermer">${icon('close')}</button></div>
+        <nav>${links.map(([h, l, isCur, pid]) => `<a href="${h}" ${pid ? `data-page-id="${pid}"` : ''} class="${isCur ? 'active on' : ''}">${esc(l)}</a>`).join('')}</nav>
+        ${drawerContact(d)}
+        <div class="drawer-foot">${lang}<a ${VERT ? VERT.targets().help : 'href="#contact"'} class="btn btn-primary">${esc(cta(d))}</a></div>
     </div>`;
 }
 
@@ -255,21 +607,19 @@ function badge(d) {
     // Always where the business is (city, state / province), then its real Google rating when it is a strength
     const place = placeOf(d.address);
     const out = [];
-    if (place) out.push(`<span class="badge">${icon('place')} ${esc(place)}</span>`);
+    if (place) out.push(`<span class="badge badge-place">${icon('place')} ${esc(place)}</span>`);
     const g = d.google;
     if (g && Number(g.rating) >= 4 && Number(g.count) >= 5) {
         const txt = `<span class="stars">★★★★★</span> ${Number(g.rating).toFixed(1)} · ${esc(T.reviewsN(Number(g.count)))} Google`;
-        out.push(/^https:\/\//.test(g.url || '') ? `<a class="badge" href="${esc(g.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${txt}</a>` : `<span class="badge">${txt}</span>`);
-    } else if (d._reviews) {
+        out.push(/^https:\/\//.test(g.url || '') ? `<a class="badge badge-rating" href="${esc(g.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">${txt}</a>` : `<span class="badge badge-rating">${txt}</span>`);
+    } else if (d._reviews && !d.reviews.some(r => r.sample)) { // no average rating made of simulated reviews
         const avg = d.reviews.reduce((n, r) => n + (Number(r.rating) || 5), 0) / d.reviews.length;
-        out.push(`<span class="badge"><span class="stars">★★★★★</span> ${avg.toFixed(1)} · ${esc(T.reviewsN(d.reviews.length))}</span>`);
+        out.push(`<span class="badge badge-rating"><span class="stars">★★★★★</span> ${avg.toFixed(1)} · ${esc(T.reviewsN(d.reviews.length))}</span>`);
     }
     return out.length > 1 ? `<div class="badges" style="display:flex;flex-wrap:wrap;gap:8px;">${out.join('')}</div>` : out.join('');
 }
 
 function hero(d, name) {
-    // A hero section of the catalogue: drawn by its module once the page is in place (mountHero)
-    if (D.module) return `<section class="xhero" id="top" aria-label="${esc(pick(d, 'heroHeadline') || name)}"></section>`;
     const headline = pick(d, 'heroHeadline') || name;
     const sub = pick(d, 'heroSubhead');
     // One primary action + one quiet link (calls and chat live in the corner button / mobile bar)
@@ -277,44 +627,58 @@ function hero(d, name) {
         <a href="#contact" class="btn btn-primary">${esc(cta(d))} ${icon('arrow_forward')}</a>
         ${d.services.length ? `<a href="#services" class="link-arrow">${esc(T.seeServices)} ${icon('arrow_downward')}</a>` : ''}
     </div>`;
-    const text = `${badge(d)}<h1>${esc(headline)}</h1>${sub ? `<p class="hero-sub">${esc(sub)}</p>` : ''}${actions}`;
-    if (D.style === 'immersive' && d.heroImage) {
-        return `<section class="hero hero-full-wrap" id="top"><div class="bg">${img(d.heroImage, name, 'fetchpriority="high" loading="eager"')}</div><div class="wrap reveal">${text}</div></section>`;
+    const text = `${badge(d)}<h1>${esc(headline)}</h1>${sub ? `<p class="hero-sub">${esc(sub)}</p>` : ''}${VERT ? VERT.heroActions() : actions}`;
+    const hasVid = !!safeUrl(d.heroVideo);
+    const media = hasVid ? vid(d.heroVideo, d.heroImage) : img(d.heroImage, name, 'fetchpriority="high" loading="eager"');
+    if (D.style === 'immersive') { // always full width; no photo → the dark background of the section
+        const inside = HL.proof === 'inside' ? proofItems(d) : [];
+        const chips = inside.length ? `<ul class="hero-proof">${inside.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('')}</ul>` : '';
+        const cue = HL.cue ? `<a href="#${d.services.length ? 'services' : 'contact'}" class="hero-cue" aria-label="${esc(T.seeServices)}">${icon('expand_more')}</a>` : '';
+        return `<section class="hero hero-full-wrap" id="top"><div class="bg">${media}</div><div class="wrap reveal hero-in">${text}${chips}</div>${cue}</section>`;
     }
     return `<section class="hero hero-split" id="top"><div class="wrap">
         <div class="reveal">${text}</div>
-        <div class="hero-photo reveal ${d.heroImage ? '' : 'empty'}">${img(d.heroImage, name, 'fetchpriority="high" loading="eager"')}</div>
+        <div class="hero-photo reveal ${d.heroImage || hasVid ? '' : 'empty'}">${media}</div>
     </div></section>`;
 }
 
-function proof(d) {
+function proofItems(d) {
     const hl = pick(COPY, 'highlights');
     const items = (Array.isArray(hl) ? hl : []).filter(Boolean).slice(0, 4);
-    if (items.length < 2) return '';
-    return `<div class="proof"><div class="wrap"><ul style="--n:${items.length}">${items.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('')}</ul></div></div>`;
+    return items.length < 2 ? [] : items;
+}
+function proof(d) {
+    const items = proofItems(d);
+    if (!items.length) return '';
+    // Shown inside the hero on computers (heroLook.proof = 'inside'); the strip stays for phones only
+    const phoneOnly = HL.proof === 'inside' && D.style === 'immersive';
+    return `<div class="proof${phoneOnly ? ' proof-phone' : ''}"><div class="wrap"><ul style="--n:${items.length}">${items.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('')}</ul></div></div>`;
 }
 
 function services(d) {
     const n = d.services.length;
     if (!n) return '';
-    const base = '';   // the detail page still has the old design: cards are not links for now
     const grid = n === 2 ? 'n2' : n === 4 ? 'n4' : '';
-    return `<section class="section" id="services"><div class="wrap">
-        <div class="sec-head reveal"><div><span class="eyebrow">${esc(C('svcEyebrow'))}</span><h2>${esc(C('svcTitle'))}</h2></div><p>${esc(C('svcSub'))}</p></div>
-        <div class="services-grid ${grid}">
+    const lay = SL.layout === 'bento' && n < 4 ? 'cards' : SL.layout;   // a mosaic needs 4 services or more
+    const arrows = lay === 'carousel' ? `<div class="svc-arrows"><button type="button" data-svc-go="-1" aria-label="${esc(T.services)} ←">${icon('arrow_back')}</button><button type="button" data-svc-go="1" aria-label="${esc(T.services)} →">${icon('arrow_forward')}</button></div>` : '';
+    return `<section class="section svc-lay-${lay}" id="services"><div class="wrap">
+        <div class="sec-head reveal"><div><span class="eyebrow">${esc(C('svcEyebrow'))}</span><h2>${esc(C('svcTitle'))}</h2></div><p>${esc(C('svcSub'))}</p>${arrows}</div>
+        <div class="services-grid ${grid} n${n}">
         ${d.services.map((s, i) => {
-            const feature = i === 0 && n === 5 && s.image;
-            const tag = base ? 'a' : 'article';
-            return `<${tag} class="svc reveal ${feature ? 'feature' : ''}" ${base ? `href="${base}&serviceIndex=${i}"` : ''} style="transition-delay:${(i % 3) * 70}ms">
-                ${s.image ? `<div class="svc-img">${img(s.image, pick(s, 'title'))}</div>` : ''}
+        const feature = i === 0 && n === 5 && s.image;
+        const onImg = lay !== 'list';   // the title sits on the photo (bottom, over a shade); in the list the photo is a thumbnail
+        const page = pageOfService(d, s);
+        const tag = page ? 'a' : 'article';
+        return `<${tag} class="svc reveal ${feature ? 'feature' : ''}" ${page ? `href="${esc(pageHref(d, page))}" data-page-id="${esc(page.id)}"` : ''} style="transition-delay:${(i % 3) * 70}ms">
+                ${s.image ? `<div class="svc-img">${img(s.image, pick(s, 'title'))}${onImg ? `<h3 class="svc-ttl">${esc(pick(s, 'title'))}</h3>` : ''}</div>` : ''}
                 <div class="svc-body">
                     ${s.image ? '' : `<div class="svc-num">${String(i + 1).padStart(2, '0')}</div>`}
-                    <h3>${esc(pick(s, 'title'))}</h3>
+                    ${onImg && s.image ? '' : `<h3>${esc(pick(s, 'title'))}</h3>`}
                     ${pick(s, 'description') ? `<p>${esc(pick(s, 'description'))}</p>` : ''}
-                    <div class="svc-foot">${s.price ? `<span class="svc-price">${esc(s.price)}</span>` : ''}${base ? `<span class="svc-go">${icon('arrow_forward')}</span>` : ''}</div>
+                    <div class="svc-foot">${s.price ? `<span class="svc-price">${esc(s.price)}</span>` : ''}${page ? `<span class="svc-go">${esc(C('more'))} ${icon('arrow_forward')}</span>` : ''}</div>
                 </div>
             </${tag}>`;
-        }).join('')}
+    }).join('')}
         </div>
     </div></section>`;
 }
@@ -324,12 +688,24 @@ function about(d, name, proofShown) {
     if (!text) return '';
     const hl = pick(COPY, 'highlights');
     const checks = proofShown ? [] : (Array.isArray(hl) ? hl : []).filter(Boolean).slice(0, 4);
-    return `<section class="section about tinted" id="about"><div class="wrap">
-        ${d.aboutImage ? `<div class="about-photo reveal">${img(d.aboutImage, name)}</div>` : ''}
-        <div class="reveal" ${d.aboutImage ? '' : 'style="grid-column:1/-1; max-width:780px;"'}>
+    const lay = d.aboutImage ? AL.layout : 'classic';
+    // Badge on the photo: the real Google rating when it is a strength, else where the business is
+    const g = d.google, place = placeOf(d.address);
+    const badge = g && Number(g.rating) >= 4 && Number(g.count) >= 5
+        ? `<div class="about-badge"><b>${Number(g.rating).toFixed(1)} <span class="stars">★</span></b><small>${esc(T.reviewsN(Number(g.count)))} Google</small></div>`
+        : place ? `<div class="about-badge">${icon('place')}<small>${esc(place)}</small></div>` : '';
+    // Quote layout: the first sentence becomes the quote, the rest stays as text
+    let body = paragraphs(text);
+    if (lay === 'quote') {
+        const m = String(text).trim().match(/^(.{20,220}?[.!?…])\s+([\s\S]+)$/);
+        body = m ? `<p class="about-quote">${esc(m[1])}</p>${paragraphs(m[2])}` : `<p class="about-quote">${esc(text)}</p>`;
+    }
+    return `<section class="section about tinted about-${lay}" id="about"><div class="wrap">
+        ${d.aboutImage ? `<div class="about-photo reveal">${img(d.aboutImage, name)}${lay === 'classic' || lay === 'bleed' ? badge : ''}</div>` : ''}
+        <div class="reveal about-copy" ${d.aboutImage ? '' : 'style="grid-column:1/-1; max-width:780px;"'}>
             <span class="eyebrow">${esc(C('aboutEyebrow'))}</span>
             <h2>${esc(C('aboutTitle', name))}</h2>
-            <div class="about-text">${paragraphs(text)}</div>
+            <div class="about-text">${body}</div>
             ${checks.length > 1 ? `<ul class="checks">${checks.map(c => `<li>${icon('check_circle')}<span>${esc(c)}</span></li>`).join('')}</ul>` : ''}
         </div>
     </div></section>`;
@@ -346,17 +722,41 @@ function gallery(d) {
 
 function reviews(d) {
     if (!d._reviews) return '';
+    if (RL.layout === 'space' && d.reviews.length >= 3) return reviewsSpace(d);
     return `<section class="section ${d._about ? '' : 'tinted'}" id="reviews"><div class="wrap">
         <div class="sec-head center reveal"><span class="eyebrow">${esc(C('revEyebrow'))}</span><h2>${esc(C('revTitle'))}</h2></div>
         <div class="reviews-grid">${d.reviews.map((r, i) => {
-            const n = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
-            const role = pick(r, 'role');
-            return `<figure class="review reveal" style="transition-delay:${(i % 3) * 70}ms">
+        const n = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
+        const role = pick(r, 'role');
+        return `<figure class="review reveal" style="transition-delay:${(i % 3) * 70}ms">
                 <div class="stars" aria-label="${n}/5">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</div>
                 <blockquote>${esc(pick(r, 'quote'))}</blockquote>
-                <figcaption class="who"><div class="av">${esc((r.author || '?').charAt(0).toUpperCase())}</div><div><b>${esc(r.author)}</b>${role ? `<small>${esc(role)}</small>` : ''}</div></figcaption>
+                <figcaption class="who"><div class="av">${esc((r.author || '?').charAt(0).toUpperCase())}</div><div><b>${esc(r.author)}</b>${role ? `<small>${esc(role)}</small>` : ''}${r.sample ? `<small class="rev-sample" style="display:block;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;opacity:.6;margin-top:2px">${esc(T.simReview)}</small>` : ''}</div></figcaption>
             </figure>`;
-        }).join('')}</div>
+    }).join('')}</div>
+    </div></section>`;
+}
+
+/** Reviews floating in 3D (revLook.layout = 'space'); the motion is in /demo/reviews3d.js, wired in wire(). */
+function reviewsSpace(d) {
+    const g = d.google, real = g && Number(g.rating) >= 4 && Number(g.count) >= 5;
+    const cards = d.reviews.map((r, i) => {
+        const n = Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5)));
+        const role = pick(r, 'role');
+        return `<figure class="rv-card" data-i="${i}" role="button" aria-label="${esc(r.author || '')}"><div class="rv-in">
+            <div class="rv-top"><span class="stars" aria-label="${n}/5">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>${r.sample ? `<span class="rv-sample">${esc(T.simReview)}</span>` : ''}</div>
+            <blockquote>${esc(pick(r, 'quote'))}</blockquote>
+            <figcaption class="who"><div class="av">${esc((r.author || '?').charAt(0).toUpperCase())}</div><div><b>${esc(r.author)}</b>${role ? `<small>${esc(role)}</small>` : ''}</div></figcaption>
+        </div></figure>`;
+    }).join('');
+    // The real Google rating above the scene (never an average of simulated reviews)
+    const score = real ? `<a class="rv-score" ${/^https:\/\//.test(g.url || '') ? `href="${esc(g.url)}" target="_blank" rel="noopener"` : ''}><b>${Number(g.rating).toFixed(1)}</b><span class="stars">★★★★★</span><small>${esc(T.reviewsN(Number(g.count)))} Google</small></a>` : '';
+    return `<section class="section rv-space" id="reviews"><div class="wrap">
+        <div class="sec-head center reveal"><span class="eyebrow">${esc(C('revEyebrow'))}</span><h2>${esc(C('revTitle'))}</h2>${score}</div>
+    </div>
+    <div class="rv-stage">
+        <div class="rv-scene">${cards}</div>
+        <div class="rv-nav"><button type="button" data-rv="-1" aria-label="←">${icon('arrow_back')}</button><button type="button" data-rv="1" aria-label="→">${icon('arrow_forward')}</button></div>
     </div></section>`;
 }
 
@@ -372,7 +772,7 @@ function contact(d) {
         d.email && `<li><a href="mailto:${esc(d.email)}"><span class="ic">${icon('mail')}</span><span><small>${esc(T.email)}</small><b>${esc(d.email)}</b></span></a></li>`,
         d.address && `<li><a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.address)}" target="_blank" rel="noopener"><span class="ic">${icon('place')}</span><span><small>${esc(T.address)} · ${esc(T.directions)}</small><b>${esc(d.address)}</b></span></a></li>`
     ].filter(Boolean).join('');
-    const map = d.address ? `<div class="map"><iframe loading="lazy" title="Map" src="https://maps.google.com/maps?hl=${LANG}&q=${encodeURIComponent(d.address)}&z=14&output=embed"></iframe></div>` : '';
+    const map = d.address ? `<div class="map"><iframe loading="lazy" title="Map" src="https://maps.google.com/maps?hl=${ui()}&q=${encodeURIComponent(d.address)}&z=14&output=embed"></iframe></div>` : '';
     const options = d.services.map(s => `<option value="${esc(s.title || pick(s, 'title'))}">${esc(pick(s, 'title'))}</option>`).join('');
     return `<section class="section contact" id="contact"><div class="wrap">
         <div class="reveal">
@@ -397,23 +797,65 @@ function contact(d) {
     </div></section>`;
 }
 
+// Social networks shown in the footer (demo.social: { facebook, instagram, … } → https URLs only)
+const SOCIAL = [
+    ['facebook', 'Facebook', 'M14 8h3V4h-3c-2.8 0-4.5 1.8-4.5 4.6V11H7v4h2.5v9h4v-9h3l.5-4h-3.5V8.8c0-.5.3-.8.9-.8z'],
+    ['instagram', 'Instagram', 'M12 7.2A4.8 4.8 0 1 0 12 16.8 4.8 4.8 0 0 0 12 7.2zm0 7.9a3.1 3.1 0 1 1 0-6.2 3.1 3.1 0 0 1 0 6.2zM17 5.8a1.1 1.1 0 1 0 0 2.3 1.1 1.1 0 0 0 0-2.3zM12 3.6c2.7 0 3 0 4.1.1 2.7.1 4 1.4 4.1 4.1.1 1.1.1 1.4.1 4.2s0 3-.1 4.1c-.1 2.7-1.4 4-4.1 4.1-1.1.1-1.4.1-4.1.1s-3 0-4.1-.1c-2.7-.1-4-1.4-4.1-4.1C3.7 15 3.6 14.7 3.6 12s0-3 .1-4.1C3.8 5.1 5.1 3.8 7.9 3.7 9 3.6 9.3 3.6 12 3.6z'],
+    ['linkedin', 'LinkedIn', 'M6.5 8.5h-3V20h3V8.5zM5 3.7a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6zM20.5 13.4c0-3-1.6-5.1-4.4-5.1-1.5 0-2.6.8-3 1.6V8.5h-3V20h3v-6c0-1.6.6-2.9 2.2-2.9s2.1 1.3 2.1 2.9v6h3.1v-6.6z'],
+    ['youtube', 'YouTube', 'M21.6 7.2c-.2-.9-.9-1.6-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4c-.9.2-1.6.9-1.8 1.8C2 8.8 2 12 2 12s0 3.2.4 4.8c.2.9.9 1.6 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4c.9-.2 1.6-.9 1.8-1.8.4-1.6.4-4.8.4-4.8s0-3.2-.4-4.8zM10 15V9l5.2 3L10 15z'],
+    ['tiktok', 'TikTok', 'M16.6 3h-3.2v12.2a2.7 2.7 0 1 1-2.7-2.7c.3 0 .5 0 .8.1V9.3a6 6 0 1 0 5.1 5.9V9.1a7.6 7.6 0 0 0 4.4 1.4V7.3a4.4 4.4 0 0 1-4.4-4.3z']
+];
+const socialLinks = (d) => SOCIAL.filter(([k]) => /^https:\/\//.test(d.social?.[k] || '')).map(([k, label, path]) => `<a href="${esc(d.social[k])}" target="_blank" rel="noopener" aria-label="${label}"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="${path}"/></svg></a>`).join('');
+
+/** Premium footer: question band, brand (logo, one sentence, social), site map, services, contact (with hours), legal line. */
 function footer(d, name) {
     const year = new Date().getFullYear();
-    return `<footer class="footer"><div class="wrap">
-        <div class="top">
-            ${safeUrl(d.logoUrl) && LOGO.show !== 'name' ? logoHtml(d, name, 'lg-foot') : `<div class="fname">${esc(name)}</div>`}
-            <nav aria-label="Footer">
-                ${d.services.length ? `<a href="#services">${esc(T.services)}</a>` : ''}
-                ${d._about ? `<a href="#about">${esc(T.about)}</a>` : ''}
-                ${d._reviews ? `<a href="#reviews">${esc(T.reviews)}</a>` : ''}
-                <a href="#contact">${esc(T.contact)}</a>
-            </nav>
+    const pages = getPages(d);
+    const href = (p) => {
+        const isHome = !!p.isHome || p.slug === '';
+        let h = isHome ? (d.slug ? `/d/${d.slug}` : (EXPORT ? '/' : `/demo/?id=${d.id || ''}`)) : (d.slug ? `/d/${d.slug}/${p.slug}` : (EXPORT ? `/${p.slug}.html` : `/demo/?id=${d.id || ''}&page=${p.slug}`));
+        if (URL_LANG) h += `${h.includes('?') ? '&' : '?'}lang=${langParam()}`;
+        return h;
+    };
+    const label = (p) => (LANG === 'fr' ? (p.navLabel_fr || p.title_fr || p.title) : (p.navLabel || p.title || p.title_fr)) || (p.isHome || p.slug === '' ? T.home : p.slug);
+    const map = pages.length > 1
+        ? pages.filter(p => p.showInNav !== false).map(p => `<a href="${href(p)}" data-page-id="${p.id}">${esc(label(p))}</a>`).join('')
+        : [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean).map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join('');
+    const services = d.services.slice(0, 6).map(s => { const p = pageOfService(d, s); return p ? `<a href="${esc(href(p))}" data-page-id="${esc(p.id)}">${esc(pick(s, 'title'))}</a>` : `<a href="#services">${esc(pick(s, 'title'))}</a>`; }).join('');
+    const about = String(pick(d, 'heroSubhead') || pick(d, 'aboutText') || '').split('\n')[0];
+    const blurb = about.length > 170 ? `${about.slice(0, 167).replace(/\s+\S*$/, '')}…` : about;
+    const hours = pick(d, 'hours');
+    const social = socialLinks(d);
+    const contactRows = [
+        d.address && `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.address)}" target="_blank" rel="noopener">${icon('place')}<span>${esc(d.address)}</span></a>`,
+        d.phone && `<a href="tel:${esc(telOf(d.phone))}">${icon('call')}<span>${esc(prettyPhone(d.phone))}</span></a>`,
+        d.email && `<a href="mailto:${esc(d.email)}">${icon('mail')}<span>${esc(d.email)}</span></a>`,
+        hours && `<div class="ft-hours">${icon('schedule')}<span><small>${esc(T.ftHours)}</small>${esc(hours).replace(/\n/g, '<br>')}</span></div>`
+    ].filter(Boolean).join('');
+    return `<footer class="footer ft"><div class="wrap">
+        <div class="ft-band">
+            <p>${esc(T.ftQuestion)}</p>
+            <div class="ft-band-acts">
+                ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="btn btn-primary btn-sm">${icon('call')} ${esc(prettyPhone(d.phone))}</a>` : ''}
+                <a ${VERT ? VERT.targets().help : 'href="#contact"'} class="btn btn-sm ft-ghost">${esc(VERT ? cta(d) : T.ftWrite)} ${icon('arrow_forward')}</a>
+            </div>
         </div>
-        <div class="bottom"><span>© ${year} ${esc(name)}. ${esc(T.rights)}</span><a href="https://solutionsquasar.ca" target="_blank" rel="noopener">${esc(T.credit)}</a></div>
+        <div class="ft-grid">
+            <div class="ft-brand">
+                <div class="ft-logo">${safeUrl(d.logoUrl) && LOGO.show !== 'name' ? logoHtml(d, name, 'lg-foot') : `<div class="fname">${esc(name)}</div>`}</div>
+                ${blurb ? `<p>${esc(blurb)}</p>` : ''}
+                ${social ? `<div class="ft-social" aria-label="${esc(T.ftFollow)}">${social}</div>` : ''}
+            </div>
+            <nav class="ft-col" aria-label="${esc(T.ftMap)}"><h4>${esc(T.ftMap)}</h4>${map}</nav>
+            ${services ? `<nav class="ft-col" aria-label="${esc(T.ftServices)}"><h4>${esc(T.ftServices)}</h4>${services}</nav>` : ''}
+            ${contactRows ? `<div class="ft-col ft-contact"><h4>${esc(T.ftContact)}</h4>${contactRows}</div>` : ''}
+        </div>
+        <div class="bottom"><span>© ${year} ${esc(name)}. ${esc(T.rights)}</span><a href="#top" class="ft-top">${esc(T.ftTop)} ${icon('arrow_upward')}</a><a href="https://solutionsquasar.ca" target="_blank" rel="noopener">${esc(T.credit)}</a></div>
     </div></footer>
     <div class="mbar">
-        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn btn-light" data-call>${icon('call')} ${esc(T.call)}</a>
-        <a href="#contact" class="btn btn-primary" data-chat>${icon('chat')} ${esc(T.write)}</a>
+        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn ${VERT ? 'btn-primary' : 'btn-light'}" data-call>${icon('call')} ${esc(T.call)}</a>
+        <a href="#contact" class="btn ${VERT ? 'btn-light' : 'btn-primary'}" data-chat>${icon('chat')} ${esc(T.write)}</a>
+        <button type="button" class="btn btn-light mbar-menu" id="mbar-menu" aria-label="${T.menu}" aria-controls="drawer" aria-expanded="false">${icon('menu')}</button>
     </div>`;
 }
 
@@ -421,21 +863,85 @@ function footer(d, name) {
 // Live AI agent (chat bubble), mounted once per page
 let AGENT = null, VOICE = null, CTA = null;
 
+// The logo is never squeezed: when the links do not fit on one line beside the logo and the buttons (long labels,
+// mid-size screens), the last links are hidden one by one and the menu button appears beside the bar for them
+// (html.nav-more). Only when no link fits does the bar fall back to the menu button alone (html.nav-tight).
+let fitBound = false;
+function fitNav() {
+    const html = document.documentElement, wrap = document.querySelector('.site-header .wrap');
+    if (!wrap) return;
+    html.classList.remove('nav-tight', 'nav-more', 'nav-notel', 'nav-telicon');
+    const nav = wrap.querySelector('.nav');
+    const items = nav ? [...nav.querySelectorAll('.nav-links > a')] : [];
+    items.forEach(a => a.classList.remove('nav-x'));
+    if (!nav || getComputedStyle(nav).display === 'none') return;
+    const over = () => nav.scrollWidth > nav.clientWidth + 1 || wrap.scrollWidth > wrap.clientWidth + 1;
+    if (!over()) return;
+    // The phone number in the bar goes first (it stays in the bottom bar, the menu and the contact section)
+    if (wrap.querySelector('.nav-tel')) {
+        html.classList.add('nav-telicon'); if (!over()) return;   // the round phone icon alone
+        html.classList.add('nav-notel'); if (!over()) return;
+    }
+    html.classList.add('nav-more');
+    for (let i = items.length - 1; i >= 0 && over(); i--) items[i].classList.add('nav-x');
+    if (over() || !items.some(a => !a.classList.contains('nav-x'))) html.classList.replace('nav-more', 'nav-tight');
+}
+let unspace = null;
+let untilt = null;
 function wire(d) {
+    // Reviews in 3D: loaded only when that layout is on the page
+    unspace?.(); unspace = null;
+    const stage = document.querySelector('.rv-stage');
+    if (stage) import('./reviews3d.js?v=2').then(m => { unspace?.(); unspace = m.attachReviewSpace(stage, { force: !document.documentElement.classList.contains('rm') }); }).catch(() => { });
+    // 3D main button: tilts with the scroll (cta3d.js, loaded only when chosen)
+    untilt?.(); untilt = null;
+    if (HL.cta === 'tilt' && !document.documentElement.classList.contains('rm')) {
+        import('./cta3d.js?v=1').then(m => { untilt?.(); untilt = m.attachTilt(document.querySelectorAll('.hero .btn-primary, .site-header .nav-acts .btn-primary'), { force: true }); }).catch(() => { });
+    }
+    // Services carousel: the arrows scroll by one card
+    document.querySelectorAll('[data-svc-go]').forEach(b => b.addEventListener('click', () => {
+        const g = b.closest('section')?.querySelector('.services-grid'), c = g?.querySelector('.svc');
+        if (g && c) g.scrollBy({ left: Number(b.dataset.svcGo) * (c.offsetWidth + 18), behavior: 'smooth' });
+    }));
+    // …and no arrows when every card already fits
+    const svcFit = () => document.querySelectorAll('.svc-lay-carousel').forEach(sec => { const g = sec.querySelector('.services-grid'); if (g) sec.classList.toggle('svc-fit', g.scrollWidth <= g.clientWidth + 2); });
+    svcFit(); addEventListener('resize', svcFit);
+    fitNav();
+    document.querySelectorAll('.site-header .brand img').forEach(i => { if (!i.complete) i.addEventListener('load', fitNav, { once: true }); });
+    document.fonts?.ready?.then(fitNav);
+    if (!fitBound) { fitBound = true; let t; addEventListener('resize', () => { clearTimeout(t); t = setTimeout(fitNav, 120); }); }
     document.querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', (e) => { if (AGENT) { e.preventDefault(); AGENT.open(); } }));
     // "Call" buttons reach the AI receptionist (the real number stays in the contact section and footer)
     document.querySelectorAll('[data-call]').forEach(b => b.addEventListener('click', (e) => { if (VOICE) { e.preventDefault(); VOICE.open(); } }));
     onScroll();
 
     const drawer = document.getElementById('drawer');
-    const toggle = (open) => { drawer.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); document.body.style.overflow = open ? 'hidden' : ''; };
+    const mmenu = document.getElementById('mbar-menu');
+    const toggle = (open) => { drawer.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open)); mmenu?.setAttribute('aria-expanded', String(open)); document.body.style.overflow = open ? 'hidden' : ''; };
     document.getElementById('burger').onclick = () => toggle(true);
+    if (mmenu) mmenu.onclick = () => toggle(true);
+    // Phone: the menu is a panel rising from the bottom bar, a tap on the dark part closes it
+    document.getElementById('drawer-veil').onclick = () => toggle(false);
     document.getElementById('drawer-x').onclick = () => toggle(false);
     drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => toggle(false)));
 
     document.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => {
-        const u = new URL(location.href); u.searchParams.set('lang', b.dataset.lang); location.href = u.toString();
+        if (PREVIEW) return window.parent.postMessage({ type: 'quasar-demo-preview-lang', lang: b.dataset.lang }, location.origin);
+        const u = new URL(location.href); u.searchParams.set('lang', langParam(b.dataset.lang)); location.href = u.toString();
     }));
+
+    // Multi-page navigation links (seamless client-side SPA routing)
+    wirePageLinks(document, d);
+
+    if (!window._quasarPopstateWired) {
+        window._quasarPopstateWired = true;
+        window.addEventListener('popstate', () => {
+            if (!RAW) return;
+            const targetPage = resolveActivePage(RAW);
+            ACTIVE_PAGE_ID = targetPage ? targetPage.id : null;
+            render(RAW, undefined, ACTIVE_PAGE_ID);
+        });
+    }
 
     const lb = document.getElementById('lightbox');
     document.querySelectorAll('.g-item').forEach(g => g.addEventListener('click', () => { lb.querySelector('img').src = g.dataset.full; lb.hidden = false; }));
@@ -450,25 +956,55 @@ function wire(d) {
     setupForm(d);
 }
 
+/** Opens a page of the site without reloading; obit: an obituary to show there (funeral vertical, ?obit=…). */
+function goPage(d, pid, obit = '') {
+    const target = getPages(d).find(p => p.id === pid);
+    if (!target) return false;
+    const isHome = !!target.isHome || target.slug === '';
+    let newUrl = isHome ? (d.slug ? `/d/${d.slug}` : (EXPORT ? '/' : `/demo/?id=${d.id || ''}`)) : (d.slug ? `/d/${d.slug}/${target.slug}` : (EXPORT ? `/${target.slug}.html` : `/demo/?id=${d.id || ''}&page=${target.slug}`));
+    if (URL_LANG) newUrl += `${newUrl.includes('?') ? '&' : '?'}lang=${langParam()}`;
+    if (obit) newUrl += `${newUrl.includes('?') ? '&' : '?'}obit=${encodeURIComponent(obit)}`;
+    if (!PREVIEW) history.pushState({ pageId: target.id }, '', newUrl);
+    ACTIVE_PAGE_ID = target.id;
+    render(RAW, PREVIEW ? PREVIEW_DESIGN : undefined, target.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
+}
+function wirePageLinks(root, d) {
+    root.querySelectorAll('a[data-page-id]').forEach(link => {
+        if (link._qpl) return;
+        link._qpl = true;
+        link.addEventListener('click', (e) => {
+            const pid = link.dataset.pageId;
+            if (pid && goPage(d, pid)) e.preventDefault();
+        });
+    });
+}
+
 let lastY = 0;
 const onScroll = () => {
     document.getElementById('hdr')?.classList.toggle('solid', scrollY > 30 || !document.body.classList.contains('hero-full'));
     // Mobile: the design switcher hides while scrolling down, comes back when scrolling up
     const sw = document.querySelector('.dswitch');
     if (sw) sw.classList.toggle('away', scrollY > 200 && scrollY > lastY + 2);
+    // Phone: the top bar goes away too while scrolling down (the bottom bar has the actions), back when scrolling up
+    const hdr = document.getElementById('hdr');
+    if (hdr && Math.abs(scrollY - lastY) > 2) hdr.classList.toggle('away', innerWidth <= 680 && scrollY > 200 && scrollY > lastY && !document.getElementById('drawer')?.classList.contains('open'));
     if (Math.abs(scrollY - lastY) > 2) lastY = scrollY;
 };
 let closeDrawer = () => { };
 addEventListener('scroll', onScroll, { passive: true });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.getElementById('lightbox').hidden = true; closeDrawer(); } });
 
-const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp` : '/demo/erp.html', location.origin); if (!d.slug) u.searchParams.set('id', d.id); u.searchParams.set('lang', LANG); if (design) u.searchParams.set('design', String(design + 1)); return u.pathname + u.search; };
+const erpUrl = (d, design = 0) => { const u = new URL(d.slug ? `/d/${d.slug}/erp` : '/demo/erp.html', location.origin); if (!d.slug) u.searchParams.set('id', d.id); u.searchParams.set('lang', ES ? 'en' : LANG); if (design) u.searchParams.set('design', String(design + 1)); return u.pathname + u.search; };
 
 function switcher(designs, current, d) {
+    const priceBadge = CTA?.formatPrice ? CTA.formatPrice() : null;
     return `<div class="dswitch" role="group" aria-label="${esc(T.pickDesign)}">
-        <span class="lbl">${esc(T.pickDesign)}</span>
-        ${designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}" ${x.name ? `title="${esc(x.name)}"` : ''}>${designs.length > 3 ? `${i + 1}` : `Design ${i + 1}`}${i === 0 ? ` <em>★${designs.length > 3 ? '' : ` ${esc(T.recommended)}`}</em>` : ''}</button>`).join('')}
+        ${designs.length > 1 ? `<span class="lbl">${esc(T.pickDesign)}</span>` : ''}
+        ${designs.length < 2 ? '' : designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}" ${x.name ? `title="${esc(x.name)}"` : ''}>${designs.length > 3 ? `${i + 1}` : `<span class="ds-word">Design </span>${i + 1}`}${i === 0 ? ` <em>★${designs.length > 3 ? '' : ` ${esc(T.recommended)}`}</em>` : ''}</button>`).join('')}
         <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')} ERP</a>
+        ${priceBadge ? `<button type="button" class="ds-price-btn" data-qcta-offer title="${esc(ui() === 'fr' ? 'Voir l’offre et les bénéfices' : 'See offer and outcomes')}"><span class="ds-price-tag">${esc(priceBadge)}</span><span class="ds-price-short">${esc(priceBadge.replace(/^À partir de /, 'Dès ').replace(/^Starting from /, 'From '))}</span><span class="ds-price-hint">${esc(LANG === 'fr' ? 'Sur mesure' : 'Custom')}</span><span class="material-icons-round">arrow_forward</span></button>` : ''}
         ${CTA ? CTA.buttonHtml('ds-cta') : ''}
     </div>`;
 }
@@ -481,6 +1017,11 @@ function setupForm(d) {
         const bad = [...form.querySelectorAll('[required]')].find(i => !i.value.trim() || (i.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(i.value)));
         if (bad) { bad.focus(); bad.style.borderColor = '#ef4444'; return; }
         const btn = form.querySelector('[type=submit]');
+        // ERP preview: the real answer, but no request is created
+        if (PREVIEW) {
+            document.getElementById('form-card').innerHTML = `<div class="success"><div class="ok">${icon('check')}</div><h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p></div>`;
+            return;
+        }
         btn.disabled = true; btn.textContent = T.sending;
         const f = Object.fromEntries(new FormData(form));
         // The client's own site: the request goes to the business by email (their mail app opens, filled in)
@@ -492,7 +1033,7 @@ function setupForm(d) {
             document.getElementById('form-card').innerHTML = `<div class="success"><div class="ok">${icon('check')}</div><h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p></div>`;
             return;
         }
-        const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang: LANG, status: 'NEW', createdAt: serverTimestamp() };
+        const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang: ES ? 'en' : LANG, status: 'NEW', createdAt: serverTimestamp() };
         try {
             const added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
             fetch(`/api/demos/${encodeURIComponent(d.id)}/mockup-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: added.id }) }).catch(e => console.warn('Mockup email failed:', e));
@@ -528,39 +1069,117 @@ function hideLoader() {
 function ensureShell() {
     if (document.getElementById('app')) return;
     document.querySelectorAll('link[rel=stylesheet][href*="/demo/style.css"]').forEach(l => l.remove());
-    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=7"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=21"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
     if (!document.querySelector('meta[name=description]')) document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
     if (!document.getElementById('demo-favicon')) document.head.insertAdjacentHTML('beforeend', '<link rel="icon" id="demo-favicon" href="/demo/assets/images/logo.png">');
     document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="loader-ring"></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
 }
 
+/** Draft sent by the ERP editor: { type: 'quasar-demo-preview', demo, focus: section id, lang, page: page id }. */
+function previewMode() {
+    let last = '';
+    if (PREVIEW_FULL) {
+        // Nothing is sent from the preview (chat, call, discovery request, emails)
+        const realFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+            const method = String(init?.method || input?.method || 'GET').toUpperCase();
+            const url = new URL(input?.url || input, location.href);
+            if (method !== 'GET' && url.pathname.startsWith('/api/')) return Promise.resolve(new Response(JSON.stringify({ error: LANG === 'fr' ? 'Désactivé dans l’aperçu.' : 'Disabled in the preview.' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
+            return realFetch(input, init);
+        };
+        // Links to other pages open beside the editor, never inside the frame
+        document.addEventListener('click', (e) => {
+            const a = e.target.closest?.('a[href]');
+            if (!a || e.defaultPrevented || a.dataset.pageId) return;
+            const u = new URL(a.href, location.href);
+            if (/^https?:$/.test(u.protocol) && !(u.hash && u.pathname === location.pathname && u.origin === location.origin)) { a.target = '_blank'; a.rel = 'noopener'; }
+        }, true);
+        // Phone: no scroll bar, as on a real phone
+        document.head.insertAdjacentHTML('beforeend', '<style>.dswitch{animation:none!important}.dswitch:not(.away){opacity:1}@media(max-width:600px){html{scrollbar-width:none}html::-webkit-scrollbar{display:none}}</style>');
+    }
+    addEventListener('message', async (e) => {
+        if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'quasar-demo-preview' || !e.data.demo) return;
+        const { demo, focus, lang, page, restore } = e.data;
+        if (restore) PREVIEW_DESIGN = Number(restore.design) || 0;
+        if (Array.isArray(demo.designs) && demo.designs.length && !CATALOG) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
+        if (PREVIEW_FULL && demo.pricing?.enabled) await loadOfferPrice();
+        await loadSections(demo);
+        await loadVertical(demo);
+        PREVIEW_LANG = lang === 'fr' || lang === 'en' ? lang : null;
+        const y = restore ? Number(restore.y) || 0 : scrollY;
+        render(demo, PREVIEW_DESIGN, page || restore?.page);
+        window.__quasarPreview = { get design() { return PREVIEW_DESIGN; }, get page() { return ACTIVE_PAGE_ID; } };
+        document.querySelectorAll('.reveal').forEach(x => x.classList.add('in'));
+        const go = () => { const el = focus && document.getElementById(`cs-${focus}`); if (el) el.scrollIntoView({ block: 'start', behavior: 'instant' }); };
+        scrollTo({ top: y, behavior: 'instant' });
+        if (last !== focus) { setTimeout(go, 60); setTimeout(go, 700); }
+        last = focus;
+    });
+    window.parent.postMessage({ type: 'quasar-demo-preview-ready' }, location.origin);
+}
+
 async function load() {
     ensureShell();
+    if (PREVIEW) return previewMode();
     if (EXPORT) {
         try {
             const raw = await (await fetch(EXPORT.data || '/site.json', { cache: 'no-cache' })).json();
             if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
             TT.fr.credit = 'Site Web conçu par Solutions Quasar'; TT.en.credit = 'Website by Solutions Quasar';
+            await loadSections(raw);
+            await loadVertical(raw);
             return render(raw, 0);
         } catch (e) { console.error('Site load failed:', e); return notFound(); }
     }
     let id = params.get('id');
     const slug = (location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
+    let raw = null;
     try {
         if (!id && slug) {
             const snap = await getDocs(query(collection(db, 'demos'), where('slug', '==', slug.toLowerCase()), limit(1)));
-            if (!snap.empty) id = snap.docs[0].id;
+            if (!snap.empty) {
+                id = snap.docs[0].id;
+                raw = { ...snap.docs[0].data(), id };
+            }
+        } else if (id) {
+            const snap = await getDoc(doc(db, 'demos', id));
+            if (snap.exists()) raw = { ...snap.data(), id: snap.id };
         }
-        if (!id) return notFound();
-        const snap = await getDoc(doc(db, 'demos', id));
-        if (!snap.exists()) return notFound();
-        const raw = { ...snap.data(), id: snap.id };
+    } catch (e) {
+        console.warn('Direct Firestore demo lookup failed (possible adblocker or network block):', e);
+    }
+
+    // Fallback via our backend API if client-side Firestore was blocked by an adblocker (AdGuard, 1Blocker) or network
+    if (!raw && (slug || id)) {
+        try {
+            const res = await fetch(`/api/demos/public/${encodeURIComponent(slug || id)}`);
+            if (res.ok) {
+                const json = await res.json();
+                if (json && json.demo) raw = json.demo;
+            }
+        } catch (apiErr) {
+            console.warn('API demo fallback failed:', apiErr);
+        }
+    }
+
+    if (!raw) return notFound();
+
+    try {
         // Preview of a selection not saved yet (ERP editor › "Voir sur le site"): ?designs=<JSON in base64url>
         // Widget settings not saved yet (ERP › Marque › Widget › "Voir sur le site"): ?widget=<JSON in base64url>
         if (params.get('logo')) { try { raw.logo = JSON.parse(decodeURIComponent(escape(atob(params.get('logo').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('rev')) { try { raw.revLook = JSON.parse(decodeURIComponent(escape(atob(params.get('rev').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('about')) { try { raw.aboutLook = JSON.parse(decodeURIComponent(escape(atob(params.get('about').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('svc')) { try { raw.svcLook = JSON.parse(decodeURIComponent(escape(atob(params.get('svc').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('hero')) { try { raw.heroLook = JSON.parse(decodeURIComponent(escape(atob(params.get('hero').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('mbar')) { try { raw.mbar = JSON.parse(decodeURIComponent(escape(atob(params.get('mbar').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        if (params.get('nav')) { try { raw.nav = JSON.parse(decodeURIComponent(escape(atob(params.get('nav').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('widget')) { try { raw.widget = JSON.parse(decodeURIComponent(escape(atob(params.get('widget').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('designs')) { try { raw.designs = JSON.parse(decodeURIComponent(escape(atob(params.get('designs').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
+        if (raw.pricing && raw.pricing.enabled !== false) await loadOfferPrice();
+        await loadSections(raw);
+        await loadVertical(raw);
         render(raw);
     } catch (e) {
         console.error('Demo load failed:', e);
@@ -573,7 +1192,7 @@ function switchDesign(i) {
     if (!RAW) return;
     const u = new URL(location.href);
     if (i) u.searchParams.set('design', String(i + 1)); else u.searchParams.delete('design');
-    history.replaceState(null, '', u.toString());
+    if (PREVIEW) PREVIEW_DESIGN = i; else history.replaceState(null, '', u.toString());
     const y = scrollY;
     const app = document.getElementById('app');
     app.style.transition = 'opacity .18s ease'; app.style.opacity = '0';
@@ -586,19 +1205,26 @@ function switchDesign(i) {
 }
 
 function setLanguage(raw) {
-    LANG = URL_LANG || demoLang(raw);
-    T = TT[LANG];
-    document.documentElement.lang = LANG;
+    ES = raw.lang2 === 'es';
+    LANG = PREVIEW_LANG || URL_LANG || demoLang(raw);
+    T = TT[ui()];
+    document.documentElement.lang = ui();
 }
 
-function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
+function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targetPageId = null) {
     RAW = raw;
     setLanguage(raw);
     COPY = raw.copy || {};
     const designs = designsOf(raw);
     const di = Math.max(0, Math.min(designs.length - 1, designIndex));
     D = designs[di];
-    document.body.classList.toggle('hero-full', D.module ? D.style === 'immersive' : D.style === 'immersive' && !!safeUrl(raw.heroImage));
+
+    const pages = getPages(raw);
+    const activePage = resolveActivePage(raw, targetPageId);
+    ACTIVE_PAGE_ID = activePage ? activePage.id : null;
+    const isInnerPage = activePage && !activePage.isHome;
+
+    document.body.classList.toggle('hero-full', !isInnerPage && D.style === 'immersive');
     HERO?.destroy?.(); HERO = null;
     const d = { ...raw, services: (raw.services || []).filter(s => s && (s.title || s.title_fr)), reviews: (raw.reviews || []).filter(r => r && r.quote && r.author), gallery: (raw.gallery || []).filter(safeUrl) };
     d._reviews = d.reviews.length > 0;
@@ -606,46 +1232,85 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1) {
     d._about = !!pick(d, 'aboutText');
     const name = d.clinicName || 'Demo';
     dedupeImages(d);
+    if (raw.vertical !== 'funeral') VERT = null;
+    VERT?.setup({
+        lang: LANG, es: ES, preview: PREVIEW, exportMode: !!EXPORT, raw, d, activePage, esc, pick, icon, safeUrl, telOf, prettyPhone,
+        pageHref: (p) => pageHref(d, p), go: (pid, obit) => goPage(d, pid, obit), sendLead: (f) => sendLead(d, f), rewire: (el) => wirePageLinks(el, d)
+    });
     d._gallery = d.gallery.length >= 3;
 
+    // Elements of the hero removed / resized (a catalogue hero applies its own when it is drawn)
+    CATALOG?.applyParts?.(D.hero || '', D.params || {});
     applyBrand(D);
     applyLogo(raw);
-    document.title = `${name}${pick(d, 'heroHeadline') ? ` — ${pick(d, 'heroHeadline')}` : ''}`;
-    document.querySelector('meta[name=description]').content = pick(d, 'heroSubhead');
-    if (safeUrl(d.logoUrl)) document.getElementById('demo-favicon').href = d.logoUrl;
+    applyNav(raw);
+    applyMbar(raw);
+    applyHeroLook(raw);
+    applySvcLook(raw);
+    applyAboutLook(raw);
+    applyRevLook(raw);
+    const vb = Math.max(25, Math.min(160, Number(raw.heroVideoBrightness) || 100));
+    const vo = Math.max(15, Math.min(100, Number(raw.heroVideoOpacity) || 100));
+    document.documentElement.style.setProperty('--hero-vid-filter', `brightness(${vb}%)`);
+    document.documentElement.style.setProperty('--hero-vid-opacity', String(vo / 100));
+
+    if (isInnerPage) {
+        const pTitle = (LANG === 'fr' ? activePage.title_fr : activePage.title) || activePage.slug;
+        document.title = `${name} — ${pTitle}`;
+        if (activePage.heroSubhead || activePage.heroSubhead_fr) {
+            document.querySelector('meta[name=description]').content = pick(activePage, 'heroSubhead');
+        }
+    } else {
+        document.title = `${name}${pick(d, 'heroHeadline') ? ` — ${pick(d, 'heroHeadline')}` : ''}`;
+        document.querySelector('meta[name=description]').content = pick(d, 'heroSubhead');
+    }
+    const fav = safeUrl(d.faviconUrl) ? d.faviconUrl : safeUrl(d.logoUrl) ? d.logoUrl : '';
+    if (fav) document.getElementById('demo-favicon').href = fav;
+    // Free CSS written by the demo assistant for what no setting covers
+    let customCss = document.getElementById('demo-custom-css');
+    if (!customCss) { customCss = document.createElement('style'); customCss.id = 'demo-custom-css'; document.head.appendChild(customCss); }
+    customCss.textContent = typeof d.customCss === 'string' ? d.customCss.replace(/<\/?style/gi, '') : '';
 
     // Quasar call-to-action for the prospect (switcher button + invitation), mounted once
-    if (!CTA && !EXPORT) CTA = mountQuasarCta({ demo: raw, getLang: () => LANG, page: 'site' });
+    if (!CTA && !EXPORT && (!PREVIEW || PREVIEW_FULL)) CTA = mountQuasarCta({ demo: raw, getLang: () => (ES ? 'en' : LANG), page: 'site' });
+
+    let mainContent = '';
+    if (isInnerPage) {
+        mainContent = renderInnerPage(activePage, d, name);
+    } else {
+        const homeSecs = Array.isArray(activePage?.sections) && activePage.sections.length ? activePage.sections : null;
+        if (VERT) mainContent = orderedSections(homeSecs || ['hero', 'services', 'about', 'gallery', 'reviews', 'contact'], d, name, true);
+        let homeParts = VERT ? mainContent : hero(d, name) + proof(d) + slot('hero');
+        if (VERT) { /* drawn above */ } else if (!homeSecs || homeSecs.includes('services')) homeParts += services(d) + slot('services');
+        if (!VERT && (!homeSecs || homeSecs.includes('about'))) homeParts += about(d, name, !!proof(d)) + slot('about');
+        if (!VERT && (!homeSecs || homeSecs.includes('gallery'))) homeParts += gallery(d) + slot('gallery');
+        if (!VERT && (!homeSecs || homeSecs.includes('reviews'))) homeParts += reviews(d) + slot('reviews');
+        if (!VERT && (!homeSecs || homeSecs.includes('contact'))) homeParts += contact(d);
+        mainContent = homeParts;
+    }
+
     document.getElementById('app').innerHTML =
-        header(d, name) + '<main>' + hero(d, name) + proof(d) + services(d) + about(d, name, !!proof(d)) + gallery(d) + reviews(d) + contact(d) + '</main>' + footer(d, name) + (EXPORT ? '' : switcher(designs, di, d));
-    if (!AGENT && !EXPORT) {
-        VOICE = mountVoice({ demo: raw, lang: LANG, fab: false, audience: 'customer' });
-        AGENT = mountAgent({ demo: raw, lang: LANG, launcher: true, audience: 'customer', onCall: () => VOICE.open() });
+        header(d, name, activePage) + '<main>' + mainContent + '</main>' + footer(d, name, activePage) + (EXPORT || (PREVIEW && !PREVIEW_FULL) ? '' : switcher(designs, di, d));
+    SECTIONS?.mountSections(raw.customSections, LANG);
+    VERT?.afterRender(document.getElementById('app'));
+    // Service page: its service is already chosen in the form
+    const sel = activePage?.type === 'service' && document.querySelector('#lead-form select[name=service]');
+    if (sel) { const s = d.services.find(x => activePage.service === x.title || activePage.service === x.title_fr); if (s) sel.value = s.title || pick(s, 'title'); }
+    if (!AGENT && !EXPORT && (!PREVIEW || PREVIEW_FULL)) {
+        VOICE = mountVoice({ demo: raw, lang: ui(), fab: false, audience: 'customer' });
+        AGENT = mountAgent({ demo: raw, lang: ui(), launcher: true, audience: 'customer', onCall: () => VOICE.open() });
     }
     document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA?.open(); VISIT?.beacon('cta'); }));
+    document.querySelectorAll('[data-qcta-offer]').forEach(b => b.addEventListener('click', () => { CTA?.openOffer(); VISIT?.beacon('offer'); }));
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
-    if (!VISIT && !EXPORT) import('/demo/track.js?v=1').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
+    if (!VISIT && !EXPORT && !PREVIEW) import('/demo/track.js?v=2').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     // The chat widget follows the design shown: light or dark, the site's font and corners (ERP › Marque › Widget)
     AGENT?.theme?.({ dark: D.style === 'immersive', font: 'var(--font-body)', radius: D.cardRadius });
     wire(d);
+    onScroll();
     // Classic hero: its photo keeps the chosen focal point in view when cropped (phones)
     const f = D.params?.focus;
-    if (!D.module && f) document.querySelectorAll('.hero .bg img, .hero-photo img').forEach(i => { i.style.objectPosition = `${f.x}% ${f.y}%`; });
-    if (D.module) mountHero(raw, D); else hideLoader();
-}
-
-/** Draws a catalogue hero (kinetic, liquid…) in the page, with the design's settings, under the site's own header. */
-async function mountHero(raw, design) {
-    const el = document.querySelector('.xhero');
-    try {
-        const [{ heroData }, mod] = await Promise.all([import('/demo/heroes/common.js'), import(`/demo/heroes/${design.hero}.js`)]);
-        if (RAW !== raw || D !== design) return;              // another design was picked meanwhile
-        HERO = await mod.mount(el, heroData(raw, LANG), { params: design.params, embedded: true });
-    } catch (e) {
-        console.error('Hero failed:', e);
-        // Never a blank page: the classic hero instead
-        el.outerHTML = (D = { ...design, module: false, style: 'immersive' }, hero(raw, raw.clinicName || ''));
-    }
+    if (f) document.querySelectorAll('.hero .bg img, .hero .bg video, .hero-photo img, .hero-photo video').forEach(i => { i.style.objectPosition = `${f.x}% ${f.y}%`; });
     hideLoader();
 }
 

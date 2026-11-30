@@ -1,7 +1,20 @@
-import { db } from '../firebase-config.js';
+import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, addDoc, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm } from '../services/uiService.js';
+
+const SELLER_API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
+async function sellerAdminApi(path, body = null) {
+    const token = await (auth.currentUser ? auth.currentUser.getIdToken() : Promise.resolve(localStorage.getItem('authToken')));
+    const res = await fetch(`${SELLER_API_BASE}/api/seller/admin${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    const data = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
+    if (!data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+}
 
 export async function initTeam() {
     console.log('Initializing Sales Team Module...');
@@ -37,16 +50,33 @@ async function renderTeamList() {
         let html = '';
         snap.forEach(doc => {
             const m = doc.data();
+            const isExt = m.role === 'External Seller' || m.role === 'Vendeur externe';
+            const extBadge = isExt
+                ? (m.sellerUid && m.sellerActive !== false
+                    ? `<div style="display:inline-flex;align-items:center;gap:4px;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(74,222,128,.12);color:#4ADE80;border:1px solid rgba(74,222,128,.35);margin-bottom:8px;">● Accès Vendeur Actif</div>`
+                    : `<div style="display:inline-flex;align-items:center;gap:4px;font-size:.7rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(251,146,60,.12);color:#FB923C;border:1px solid rgba(251,146,60,.35);margin-bottom:8px;">○ Accès Vendeur Inactif</div>`)
+                : '';
             html += `
                 <div class="card" style="text-align:center; cursor:pointer;" onclick="openEditMemberModal('${doc.id}')">
                     <div style="width:60px; height:60px; background:var(--bg-dark); border-radius:50%; margin:0 auto 1rem auto; display:flex; align-items:center; justify-content:center; border:2px solid var(--gold); font-size:1.5rem; color:var(--gold);">
-                        ${m.name.charAt(0).toUpperCase()}
+                        ${(m.name || '?').charAt(0).toUpperCase()}
                     </div>
                     <div class="text-h" style="font-size:1.1rem;">${m.name}</div>
-                    <div class="text-sm text-muted mb-3">${m.role || t('team_role_default')}</div>
-                    <div class="text-xs text-muted mb-3">${m.email}</div>
+                    <div class="text-sm text-muted mb-2">${isExt ? 'Vendeur externe' : (m.role || t('team_role_default'))}</div>
+                    ${extBadge}
+                    <div class="text-xs text-muted mb-1">${m.email || ''}</div>
+                    ${m.voicePhone ? `<div class="text-xs text-muted mb-3" style="font-family:monospace;">📱 ${m.voicePhone}</div>` : `<div class="mb-3"></div>`}
                     
                     <div style="display:flex; flex-direction:column; gap:8px;">
+                        ${isExt ? (m.sellerUid && m.sellerActive !== false ? `
+                            <button class="btn btn-sm btn-block" style="border-color:rgba(251,146,60,0.45); color:#FB923C;" onclick="event.stopPropagation(); revokeExternalSellerAccess('${doc.id}', '${(m.name || '').replace(/'/g, "\\'")}')">
+                                Révoquer accès vendeur
+                            </button>
+                        ` : `
+                            <button class="btn btn-sm btn-primary btn-block" onclick="event.stopPropagation(); activateExternalSellerAccess('${doc.id}', '${(m.name || '').replace(/'/g, "\\'")}', '${(m.email || '').replace(/'/g, "\\'")}')">
+                                Activer accès Espace Vendeur
+                            </button>
+                        `) : ''}
                         <button class="btn btn-sm btn-block" style="border-color:rgba(223,165,58,0.45); color:var(--gold); display:inline-flex; align-items:center; justify-content:center; gap:6px;" onclick="event.stopPropagation(); sendMemberResetLink('${(m.email || '').replace(/'/g, "\\'")}')">
                             <span class="material-icons" style="font-size:15px;">lock_reset</span>
                             <span>Réinitialiser MDP</span>
@@ -88,6 +118,7 @@ window.openAddMemberModal = (id = null, m = null) => {
                             <select id="tm-role" class="form-input" style="background:var(--bg-dark); color:white;">
                                 <option value="Sales Representative" ${m?.role === 'Sales Representative' ? 'selected' : ''}>${t('team_role_default')}</option>
                                 <option value="Sales Manager" ${m?.role === 'Sales Manager' ? 'selected' : ''}>${t('team_role_manager')}</option>
+                                <option value="External Seller" ${(m?.role === 'External Seller' || m?.role === 'Vendeur externe') ? 'selected' : ''}>Vendeur externe (Isolé)</option>
                             </select>
                         </div>
                         <div class="form-group">
@@ -174,6 +205,57 @@ window.sendMemberResetLink = async (email) => {
     } catch (err) {
         console.error("[Team Reset Error]:", err);
         window.showToast?.(`Erreur : ${err.message}`, "error");
+    }
+};
+
+window.activateExternalSellerAccess = (memberId, name, email) => {
+    const host = document.getElementById('team-modal-container');
+    host.innerHTML = `
+        <div class="crm-modal-overlay" onclick="document.getElementById('team-modal-container').innerHTML=''">
+            <div class="crm-modal-content" style="max-width:420px;" onclick="event.stopPropagation()">
+                <div class="crm-modal-header">
+                    <div class="text-h">Activer l'Espace Vendeur</div>
+                    <button class="icon-btn" onclick="document.getElementById('team-modal-container').innerHTML=''"><span class="material-icons">close</span></button>
+                </div>
+                <div class="crm-modal-body">
+                    <p class="text-sm text-muted" style="margin-top:0;">
+                        <strong>${name}</strong> (${email}) recevra un accès <strong>strictement isolé</strong> uniquement à ses démos attribuées (aucun accès aux clients, factures, audits IA ou séquences SMS).
+                    </p>
+                    <div class="form-group">
+                        <label class="form-label">Mot de passe initial (min. 6 car., optionnel si compte existant)</label>
+                        <input type="text" id="ext-seller-pwd" class="form-input" placeholder="Laisser vide pour générer / garder l'actuel">
+                    </div>
+                    <button type="button" class="btn btn-primary btn-block mt-3" id="ext-seller-confirm">Activer le compte vendeur</button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.getElementById('ext-seller-confirm').onclick = async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Activation…';
+        try {
+            const password = (document.getElementById('ext-seller-pwd')?.value || '').trim();
+            const res = await sellerAdminApi('/account', { memberId, ...(password ? { password } : {}) });
+            host.innerHTML = '';
+            renderTeamList();
+            window.showToast?.(`✓ Accès Vendeur activé pour ${res.email}. Utilisez "Réinitialiser MDP" si besoin d'envoyer un lien.`, 'success');
+        } catch (err) {
+            window.showToast?.(`Erreur : ${err.message}`, 'error');
+            btn.disabled = false;
+            btn.textContent = 'Activer le compte vendeur';
+        }
+    };
+};
+
+window.revokeExternalSellerAccess = async (memberId, name) => {
+    if (!(await erpConfirm(`Révoquer immédiatement l'accès Espace Vendeur de ${name} ?`))) return;
+    try {
+        await sellerAdminApi('/revoke', { memberId });
+        renderTeamList();
+        window.showToast?.(`Accès vendeur révoqué pour ${name}.`, 'success');
+    } catch (err) {
+        window.showToast?.(`Erreur : ${err.message}`, 'error');
     }
 };
 

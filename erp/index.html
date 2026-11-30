@@ -7,7 +7,7 @@
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Premium Quasar ERP</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="css/style.css?v=84">
+    <link rel="stylesheet" href="css/style.css?v=90">
     <link rel="stylesheet" href="css/sidebar.css?v=2">
     <link rel="stylesheet" href="css/login.css">
 
@@ -35,6 +35,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"
         integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg=="
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <!-- Twilio Voice SDK for WebRTC browser calls (Headset & Mic) -->
+    <script src="https://sdk.twilio.com/js/voice/releases/2.11.1/twilio.min.js"></script>
     <style>
         .custom-checkbox {
             appearance: none;
@@ -269,13 +271,16 @@
                         <a href="#sms" class="qn-item"><span class="qn-l" data-fr="Messages" data-en="Messages">Messages</span></a>
                         <a href="#coldcall" class="qn-item"><span class="qn-l" data-fr="Appels et suivis" data-en="Calls and follow-ups">Appels et suivis</span></a>
                         <a href="#prospection" class="qn-item"><span class="qn-l" data-fr="Réglages IA" data-en="AI settings">Réglages IA</span></a>
+                        <a href="#prospection-stats" class="qn-item"><span class="qn-l" data-fr="Statistiques" data-en="Analytics">Statistiques</span></a>
                     </div>
                 </div>
+                <a href="#campaigns" class="qn-item"><span class="material-icons">campaign</span><span class="qn-l" data-fr="Campagnes clients" data-en="Client campaigns">Campagnes clients</span></a>
                 <a href="#demos" class="qn-item"><span class="material-icons">web</span><span class="qn-l" data-fr="Démos web" data-en="Web demos">Démos web</span></a>
                 <a href="#sales" class="qn-item"><span class="material-icons">request_quote</span><span class="qn-l" data-fr="Soumissions et factures" data-en="Quotes and invoices">Soumissions et factures</span><span class="qn-badge" id="qn-badge-sales" hidden></span></a>
                 <a href="#crm" class="qn-item"><span class="material-icons">people</span><span class="qn-l" data-fr="Clients" data-en="Clients">Clients</span></a>
 
                 <div class="qn-sec" data-fr="Opérations" data-en="Operations">Opérations</div>
+                <a href="#investments" class="qn-item"><span class="material-icons">rocket_launch</span><span class="qn-l" data-fr="Investissement digital" data-en="Digital investment">Investissement digital</span></a>
                 <a href="#ai-agents" class="qn-item"><span class="material-icons">smart_toy</span><span class="qn-l" data-fr="Agents IA" data-en="AI agents">Agents IA</span></a>
                 <a href="#workspace" class="qn-item"><span class="material-icons">edit_note</span><span class="qn-l" data-fr="Notion" data-en="Notion">Notion</span></a>
                 <a href="#cashflow" class="qn-item"><span class="material-icons">account_balance_wallet</span><span class="qn-l" data-fr="Trésorerie" data-en="Cashflow">Trésorerie</span></a>
@@ -283,6 +288,7 @@
                 <div class="qn-sec" data-fr="Réglages" data-en="Settings">Réglages</div>
                 <a href="#team" class="qn-item"><span class="material-icons">groups</span><span class="qn-l" data-fr="Équipe" data-en="Team">Équipe</span></a>
                 <a href="#emails" class="qn-item"><span class="material-icons">mail</span><span class="qn-l" data-fr="Modèles de courriels" data-en="Email templates">Modèles de courriels</span></a>
+                <button type="button" class="qn-item" onclick="openMobileNavCustomizer()"><span class="material-icons">tune</span><span class="qn-l" data-fr="Barre mobile" data-en="Mobile bar">Barre mobile</span></button>
             </nav>
             <div class="drawer-footer qn-foot">
                 <button class="qn-me" id="qn-me" title="Compte">
@@ -310,10 +316,12 @@
             <div id="view-calendar" class="view"></div>
             <div id="view-sales" class="view"></div>
             <div id="view-prospection" class="view"></div>
+            <div id="view-prospection-stats" class="view"></div>
             <div id="view-leads" class="view"></div>
             <div id="view-sms" class="view"></div>
             <div id="view-leadhunter" class="view"></div>
             <div id="view-coldcall" class="view"></div>
+            <div id="view-campaigns" class="view"></div>
             <div id="view-automations" class="view"></div>
             <div id="view-followup" class="view"></div>
             <div id="view-account" class="view"></div>
@@ -322,29 +330,35 @@
             <div id="view-emails" class="view"></div>
             <div id="view-cashflow" class="view"></div>
             <div id="view-demos" class="view"></div>
+            <div id="view-investments" class="view"></div>
+            <div id="view-seller" class="view"></div>
         </main>
 
-        <!-- Bottom Navigation (Mobile First) -->
+        <!-- Bottom Navigation (Mobile First - Customizable) -->
         <nav class="bottom-nav">
-            <a href="#dashboard" class="nav-link active" data-target="view-dashboard">
-                <span class="material-icons">space_dashboard</span>
-                <span data-fr="Accueil" data-en="Home">Accueil</span>
+            <a href="#sms" class="nav-link" data-target="view-sms">
+                <span class="material-icons">forum</span>
+                <span data-fr="Messages" data-en="Messages">Messages</span>
             </a>
-            <a href="#crm" class="nav-link" data-target="view-crm">
-                <span class="material-icons">people</span>
-                <span data-fr="Clients" data-en="Clients">Clients</span>
+            <a href="#demos" class="nav-link" data-target="view-demos">
+                <span class="material-icons">web</span>
+                <span data-fr="Démos" data-en="Web demos">Démos</span>
             </a>
             <button id="menu-btn" class="nav-link mobile-burger-btn" type="button" aria-label="Ouvrir le menu">
                 <span class="material-icons">menu</span>
-                <span>Menu</span>
+                <span data-fr="Menu" data-en="Menu">Menu</span>
             </button>
+            <a href="#sales" class="nav-link" data-target="view-sales">
+                <span class="material-icons">request_quote</span>
+                <span data-fr="Devis" data-en="Quotes">Devis</span>
+            </a>
             <a href="#calendar" class="nav-link" data-target="view-calendar">
                 <span class="material-icons">event</span>
                 <span data-fr="Agenda" data-en="Calendar">Agenda</span>
             </a>
-            <a href="#sales" class="nav-link" data-target="view-sales">
-                <span class="material-icons">request_quote</span>
-                <span data-fr="Ventes" data-en="Sales">Ventes</span>
+            <a href="#workspace" class="nav-link" data-target="view-workspace">
+                <span class="material-icons">edit_note</span>
+                <span data-fr="Notion" data-en="Notion">Notion</span>
             </a>
         </nav>
 
@@ -361,7 +375,7 @@
 
     <!-- Scripts -->
     <!-- Load Firebase via Module to ensure scoped access -->
-    <script type="module" src="js/app.js?v=167"></script>
+    <script type="module" src="js/app.js?v=227"></script>
 
 </body>
 

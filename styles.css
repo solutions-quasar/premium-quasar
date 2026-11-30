@@ -185,6 +185,12 @@ button {
     opacity: 0.8;
 }
 
+.desktop-nav > a,
+.dropdown-container > a,
+.contact-actions > a {
+    white-space: nowrap;
+}
+
 .desktop-nav a:hover {
     color: var(--gold);
     opacity: 1;
@@ -215,6 +221,26 @@ button {
 
 .contact-actions a:hover {
     border-bottom-color: var(--gold);
+}
+
+@media (max-width: 1500px) {
+    .desktop-nav {
+        gap: 1.1rem;
+    }
+
+    .desktop-nav a {
+        font-size: 0.88rem;
+    }
+
+    .contact-actions {
+        gap: 0.9rem;
+    }
+
+    #top-bar .brand-text {
+        font-size: 1.15rem;
+        letter-spacing: 0.1em;
+        margin-left: 0.75rem;
+    }
 }
 
 @media (max-width: 1200px) {

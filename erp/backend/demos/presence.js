@@ -33,6 +33,7 @@ async function places(d, key, { fields = '', timeout = 10000, byName = false } =
     if (!key || !(d.clinicName || d.websiteUrl)) return null;
     const host = hostOf(d.websiteUrl || '');
     const find = async (textQuery) => {
+        require('./cost').addGoogle('placesSearch');
         const r = await axios.post('https://places.googleapis.com/v1/places:searchText', { textQuery, maxResultCount: 3 }, {
             headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': `places.id,places.displayName,places.rating,places.userRatingCount,places.websiteUri,places.formattedAddress${fields}`, Referer: 'https://solutionsquasar.ca/' },
             timeout
@@ -122,6 +123,7 @@ async function googleReviews({ name, city, url } = {}) {
     const p = await places({ clinicName: name, address: city, websiteUrl: url }, key, { timeout: 5000, byName: true });
     if (!p?.id) return null;
     try {
+        require('./cost').addGoogle('placesDetails');
         const r = await axios.get(`https://places.googleapis.com/v1/places/${encodeURIComponent(p.id)}`, {
             headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'rating,userRatingCount,googleMapsUri,reviews', Referer: 'https://solutionsquasar.ca/' },
             timeout: 6000

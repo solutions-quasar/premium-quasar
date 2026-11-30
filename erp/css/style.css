@@ -95,13 +95,28 @@ main,
         padding-bottom: 5rem;
     }
 
+    /* Zero top/left/right margins for Messages (#view-sms) on mobile/tablet */
+    #main-content:has(#view-sms.active) {
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: hidden !important;
+    }
+
+    #view-sms.active {
+        height: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+
     /* Fullscreen mode when SMS conversation thread is open on mobile ONLY */
-    body.sms-thread-open .bottom-nav {
+    body.sms-thread-open .bottom-nav,
+    body:has(.sms-module-container.mobile-thread-open) .bottom-nav {
         display: none !important;
     }
 
     body.sms-thread-open main,
-    body.sms-thread-open #main-content {
+    body.sms-thread-open #main-content,
+    #main-content:has(.sms-module-container.mobile-thread-open) {
         height: 100vh !important;
         height: 100dvh !important;
         padding: 0 !important;
@@ -110,11 +125,29 @@ main,
         overflow: hidden !important;
     }
 
-    body.sms-thread-open #view-sms {
+    body.sms-thread-open #view-sms,
+    #view-sms:has(.sms-module-container.mobile-thread-open) {
         height: 100vh !important;
         height: 100dvh !important;
         padding: 0 !important;
         margin: 0 !important;
+    }
+}
+
+/* Isolated External Seller Mode (hides all internal ERP chrome) */
+body.external-seller-mode .drawer,
+body.external-seller-mode .bottom-nav,
+body.external-seller-mode #drawer-overlay {
+    display: none !important;
+}
+body.external-seller-mode #main-content {
+    margin-left: 0 !important;
+    padding: 1rem !important;
+    height: 100dvh !important;
+}
+@media (max-width: 768px) {
+    body.external-seller-mode #main-content {
+        padding: 8px 5px !important;
     }
 }
 
@@ -819,11 +852,21 @@ body.sidebar-collapsed .drawer-footer .btn {
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     color: var(--text-muted);
     text-decoration: none;
-    font-size: 0.7rem;
-    gap: 4px;
-    width: 20%;
+    font-size: 0.67rem;
+    gap: 3px;
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 4px 2px;
+}
+
+.nav-link span:not(.material-icons) {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .nav-link.active {
@@ -834,17 +877,19 @@ body.sidebar-collapsed .drawer-footer .btn {
 button.nav-link.mobile-burger-btn {
     background: none;
     border: none;
-    padding: 0;
+    padding: 4px 2px;
     cursor: pointer;
     font-family: inherit;
-    font-size: 0.7rem;
+    font-size: 0.67rem;
     color: var(--text-muted);
     transition: color 0.2s ease, transform 0.15s ease;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
-    width: 20%;
+    justify-content: center;
+    gap: 3px;
+    flex: 1 1 0;
+    min-width: 0;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -1953,6 +1998,12 @@ button.nav-link.mobile-burger-btn .material-icons {
     border: 1px solid rgba(59, 130, 246, 0.25);
 }
 
+.lead-status-replied {
+    background: rgba(56, 189, 248, 0.12);
+    color: #38BDF8;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
 .lead-status-interested {
     background: rgba(249, 115, 22, 0.12);
     color: #FB923C;
@@ -2086,7 +2137,7 @@ button.nav-link.mobile-burger-btn .material-icons {
 
 .leads-table-header {
     display: grid;
-    grid-template-columns: minmax(230px, 1.6fr) 105px minmax(175px, 1.4fr) 140px 220px;
+    grid-template-columns: minmax(260px, 2fr) 105px minmax(185px, 1.4fr) minmax(245px, auto);
     gap: 16px;
     align-items: center;
     padding: 6px 16px;
@@ -2107,7 +2158,7 @@ button.nav-link.mobile-burger-btn .material-icons {
 
 .lead-row-clean {
     display: grid;
-    grid-template-columns: minmax(230px, 1.6fr) 105px minmax(175px, 1.4fr) 140px 220px;
+    grid-template-columns: minmax(260px, 2fr) 105px minmax(185px, 1.4fr) minmax(245px, auto);
     gap: 16px;
     align-items: center;
     background: #14171D;
@@ -5442,4 +5493,514 @@ select option {
     outline: none;
     color: #F8FAFC;
     font-size: 0.88rem;
+}
+/* =========================================================================
+   PIPELINE LEADS — MOBILE & TABLET (< 1024px)
+   The desktop lead-detail styles live in the (min-width: 1024px) block above;
+   without these rules the detail panel rendered inline at the bottom of the page.
+   ========================================================================= */
+@media (max-width: 1023px) {
+
+    /* ---------- Lead detail: fullscreen sheet ---------- */
+    body.lead-detail-open {
+        overflow: hidden;
+    }
+
+    body.lead-detail-open .bottom-nav {
+        display: none !important;
+    }
+
+    #lead-detail-overlay .lead-detail-root {
+        position: fixed;
+        inset: 0;
+        z-index: 1500;
+        background: var(--bg-dark);
+        display: flex;
+        flex-direction: column !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        overflow: hidden;
+        animation: leadDetailSheetUp 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    @keyframes leadDetailSheetUp {
+        from { transform: translateY(24px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+    }
+
+    /* Header (name, status, close) on top; website preview hidden on mobile */
+    .lead-detail-right {
+        order: -1;
+        flex: 0 0 auto !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    .lead-detail-right .detail-main {
+        display: none !important;
+    }
+
+    .lead-detail-header {
+        padding: 10px 12px !important;
+        padding-top: max(10px, env(safe-area-inset-top)) !important;
+        background: var(--bg-card);
+        border-bottom: 1px solid var(--border);
+        gap: 8px !important;
+    }
+
+    .lead-detail-header-row {
+        align-items: flex-start !important;
+        gap: 10px !important;
+    }
+
+    .lead-detail-identity {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 8px !important;
+        overflow: visible !important;
+    }
+
+    .lead-detail-identity > .text-h {
+        white-space: normal !important;
+        font-size: 1.05rem !important;
+        line-height: 1.25;
+        padding-top: 6px;
+    }
+
+    .lead-detail-badges {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+        flex-shrink: 1 !important;
+        min-width: 0;
+    }
+
+    .lead-detail-badges::-webkit-scrollbar {
+        display: none;
+    }
+
+    .lead-detail-badges > * {
+        flex-shrink: 0;
+    }
+
+    .lead-detail-site-btn {
+        display: inline-flex !important;
+    }
+
+    .lead-detail-close {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+    }
+
+    .lead-detail-workflow {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    /* Form column takes the full width and scrolls */
+    .lead-detail-sidebar {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        flex: 1 1 auto;
+        height: auto !important;
+        min-height: 0;
+        max-height: none !important;
+        border-right: none !important;
+    }
+
+    .lead-detail-scroll {
+        padding-bottom: calc(86px + env(safe-area-inset-bottom)) !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+    }
+
+    #sidebar-resizer {
+        display: none !important;
+    }
+
+    /* 16px fields: stops iOS from zooming in when a field is tapped */
+    .lead-detail-sidebar input,
+    .lead-detail-sidebar select,
+    .lead-detail-sidebar textarea {
+        font-size: 16px !important;
+    }
+
+    /* Action bar pinned to the bottom of the screen, icon + short label */
+    .lead-detail-actionbar {
+        position: fixed !important;
+        left: 8px !important;
+        right: 8px !important;
+        bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+        padding: 6px !important;
+    }
+
+    #lead-actions-row {
+        grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+        gap: 5px !important;
+    }
+
+    #lead-actions-row .btn {
+        flex-direction: column;
+        height: 52px !important;
+        gap: 2px !important;
+        padding: 0 2px !important;
+        font-size: 0.62rem !important;
+        text-transform: none;
+        min-width: 0;
+    }
+
+    #lead-actions-row .btn > span:last-child {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* ---------- Pipeline page ---------- */
+    .leads-topbar {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 10px !important;
+        margin-bottom: 0.9rem !important;
+    }
+
+    .leads-topbar-left {
+        flex-direction: column;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+
+    .leads-search-wrap {
+        width: 100% !important;
+    }
+
+    .leads-search-wrap input {
+        height: 42px !important;
+        font-size: 16px !important;
+    }
+
+    .leads-topbar-actions {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+    }
+
+    .leads-topbar-actions .btn {
+        height: 40px !important;
+        justify-content: center;
+        text-transform: none;
+        white-space: nowrap;
+        min-width: 0;
+    }
+
+    .leads-topbar-actions .view-toggle {
+        height: 40px;
+        align-items: center;
+    }
+
+    .leads-topbar-actions .view-toggle {
+        flex: 0 0 auto;
+    }
+
+    .leads-btn-autosms {
+        flex: 1 1 0;
+    }
+
+    .leads-btn-new {
+        flex: 1 1 100%;
+    }
+
+    .leads-btn-seq,
+    .leads-btn-hunter {
+        flex: 1 1 calc(50% - 4px);
+    }
+
+    .leads-topbar-actions .leads-btn-seq,
+    .leads-topbar-actions .leads-btn-hunter {
+        font-size: 0.78rem !important;
+        padding: 0 8px !important;
+    }
+
+    .leads-status-pills {
+        margin-bottom: 0.8rem !important;
+        scrollbar-width: none;
+        margin-left: -2px;
+        margin-right: -2px;
+    }
+
+    .leads-status-pills::-webkit-scrollbar {
+        display: none;
+    }
+
+    .leads-status-pills .btn {
+        flex-shrink: 0;
+        white-space: nowrap;
+        text-transform: none;
+        height: 34px;
+    }
+
+    .leads-subfilters-bar {
+        padding: 8px !important;
+        margin-bottom: 0.8rem !important;
+    }
+
+    .leads-subfilters-pills {
+        flex-wrap: nowrap !important;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        width: 100%;
+    }
+
+    .leads-subfilters-pills::-webkit-scrollbar {
+        display: none;
+    }
+
+    .leads-subfilters-pills .subfilter-pill {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    .leads-subfilters-label {
+        display: none;
+    }
+
+    #subfilter-batch-action {
+        width: 100%;
+    }
+
+    #subfilter-batch-action .btn {
+        width: 100%;
+        justify-content: center;
+        text-transform: none;
+        height: 34px;
+    }
+
+    /* List view → stacked cards (no horizontal scroll) */
+    .leads-list-clean {
+        min-width: 0 !important;
+        gap: 8px;
+    }
+
+    .leads-list-clean .leads-table-header {
+        display: none !important;
+    }
+
+    .lead-row-clean {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "info rating"
+            "ai ai"
+            "actions actions";
+        gap: 8px 10px;
+        padding: 12px;
+        align-items: start;
+    }
+
+    .lead-row-clean:hover {
+        transform: none;
+    }
+
+    .lead-row-clean .lead-col-info { grid-area: info; }
+    .lead-row-clean .lead-col-rating { grid-area: rating; padding-top: 2px; }
+    .lead-row-clean .lead-col-ai { grid-area: ai; }
+    .lead-row-clean .lead-col-dm { grid-area: dm; }
+
+    /* Hide "—" placeholders on small screens */
+    .lead-row-clean .lead-col-rating:has(> .text-muted),
+    .lead-row-clean .lead-col-ai > div:has(> span.text-muted:only-child) {
+        display: none;
+    }
+
+    .lead-row-clean .lead-col-info .lead-title {
+        white-space: normal;
+        overflow: visible;
+    }
+
+    .lead-row-clean .lead-col-info > div:first-child {
+        flex-wrap: wrap;
+        align-items: flex-start !important;
+    }
+
+    .lead-row-clean .lead-col-actions {
+        grid-area: actions;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .lead-row-clean .lead-col-actions .lead-action-btn,
+    .lead-card-clean .lead-action-btn {
+        justify-content: center;
+        height: 38px;
+        min-width: 0;
+        text-transform: none;
+    }
+
+    /* Grid view → one card per row */
+    .leads-grid-clean {
+        grid-template-columns: 1fr !important;
+    }
+}
+
+@media (max-width: 420px) {
+    /* Stack the two-column field pairs in the lead detail */
+    .lead-detail-sidebar [style*="grid-template-columns: 1fr 1fr"] {
+        grid-template-columns: 1fr !important;
+    }
+
+    .lead-detail-sidebar [style*="display: flex; gap: 15px"] {
+        flex-direction: column;
+        gap: 8px !important;
+    }
+}
+
+/* =========================================================================
+   LEAD DETAIL — LEFT PANEL CARDS (one card per section, shared look)
+   ========================================================================= */
+
+.lead-detail-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 12px 84px;
+    background: #0E1014;
+}
+
+.lead-card {
+    flex-shrink: 0;
+    background: #171A21;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.02) inset, 0 6px 18px rgba(0, 0, 0, 0.25);
+    min-width: 0;
+}
+
+.lead-card:empty {
+    display: none;
+}
+
+.lead-card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: -2px 0 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    min-height: 28px;
+}
+
+.lead-card-icon {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    color: var(--gold);
+    background: rgba(223, 165, 58, 0.12);
+    border: 1px solid rgba(223, 165, 58, 0.25);
+}
+
+.lead-card-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: #F1F5F9;
+    letter-spacing: 0.2px;
+    line-height: 1.25;
+}
+
+.lead-card-hint {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: #94A3B8;
+    letter-spacing: 0;
+    margin-top: 1px;
+}
+
+.lead-card-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.lead-card-subtitle {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #94A3B8;
+    margin-bottom: 6px;
+}
+
+.lead-card-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.06);
+    margin: 12px 0;
+}
+
+.lead-card-pair {
+    display: flex;
+    gap: 15px;
+}
+
+/* Collapsible card (details/summary) */
+.lead-card-collapsible > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.lead-card-collapsible > summary::-webkit-details-marker {
+    display: none;
+}
+
+.lead-card > .lead-card-head:last-child,
+.lead-card-collapsible:not([open]) > summary {
+    margin-bottom: -2px;
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.lead-card-chevron {
+    display: inline-flex;
+    color: #94A3B8;
+    transition: transform 0.2s;
+}
+
+.lead-card-collapsible[open] .lead-card-chevron {
+    transform: rotate(180deg);
+}
+
+/* Content rendered inside a card no longer draws its own box */
+.lead-card .lead-timeline-container {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+}
+
+.lead-card .lead-timeline-container > .seq-timeline-header {
+    display: none;
+}
+
+@media (max-width: 420px) {
+    .lead-card-pair {
+        flex-direction: column;
+        gap: 8px;
+    }
 }

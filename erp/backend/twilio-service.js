@@ -3,6 +3,8 @@ const OpenAI = require('openai');
 const { db, admin } = require('./firebase-admin');
 const phoneValidatorService = require('./phone-validator-service');
 const telnyxService = require('./telnyx-service');
+const smsPool = require('./sms-pool-service');
+const replyIntent = require('./reply-intent');
 
 const accountSid = process.env.TWILIO_ACCOUNT_SID;
 const apiKeySid = process.env.TWILIO_API_KEY_SID;
@@ -67,6 +69,7 @@ function getPhoneVariations(rawPhone) {
         `(${d3}) ${m3}-${l4}`,
         `(${d3}) ${m3} ${l4}`,
         `${d3}-${m3}-${l4}`,
+        `+1 ${d3}-${m3}-${l4}`, // Google Maps format, the one most leads are stored in
         `+1 ${d3} ${m3} ${l4}`,
         `+1 (${d3}) ${m3}-${l4}`,
         cleaned
@@ -169,19 +172,93 @@ function attachTimezoneOffset(isoOrDateStr, timezone = 'America/Moncton') {
 /**
  * Smart Multi-Carrier SMS Dispatcher:
  * - 🇺🇸 USA Destinations: Routed via Telnyx API v2 (+1 832 743 6292 Houston, TX)
+ * (rest of this description is above sendSms below)
+ */
+const optOutMemCache = new Map(); // key (last 10 digits) -> { blocked: bool, ts: number }
+
+function optOutKey(phone) {
+    const d = String(phone || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+}
+
+async function isPhoneOptedOut(phone) {
+    const key = optOutKey(phone);
+    if (!key) return false;
+    const cached = optOutMemCache.get(key);
+    if (cached && (Date.now() - cached.ts) < 120000) return cached.blocked;
+    try {
+        const formatted = normalizePhone(phone);
+        const [optSnap, convSnap] = await Promise.all([
+            db.collection('sms_opt_outs').doc(key).get(),
+            formatted ? db.collection('conversations').doc(`sms_${formatted.replace('+', '')}`).get() : Promise.resolve({ exists: false })
+        ]);
+        const blocked = Boolean(optSnap.exists || (convSnap.exists && convSnap.data()?.optedOut === true));
+        optOutMemCache.set(key, { blocked, ts: Date.now() });
+        if (blocked && !optSnap.exists && formatted) {
+            db.collection('sms_opt_outs').doc(key).set({ phone: formatted, reason: 'conversation_opted_out', createdAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+        }
+        return blocked;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function registerSmsOptOut(phone, reason = 'stop') {
+    const key = optOutKey(phone);
+    const formatted = normalizePhone(phone);
+    if (!key) return;
+    optOutMemCache.set(key, { blocked: true, ts: Date.now() });
+    try {
+        await db.collection('sms_opt_outs').doc(key).set({
+            phone: formatted || phone,
+            reason,
+            updatedAt: new Date().toISOString()
+        }, { merge: true });
+        if (formatted) {
+            await db.collection('conversations').doc(`sms_${formatted.replace('+', '')}`).set({
+                optedOut: true,
+                aiEnabled: false,
+                leadStatus: 'REJECTED'
+            }, { merge: true }).catch(() => {});
+            const smsSeq = require('./sms-sequence-service');
+            if (typeof smsSeq.cancelSequenceOnReply === 'function') {
+                await smsSeq.cancelSequenceOnReply({ phone: formatted, reason: 'OPTED_OUT' }).catch(() => {});
+            }
+        }
+    } catch (e) {
+        console.warn('[SMS OptOut Shield] Failed to register opt-out:', e.message);
+    }
+}
+
+async function clearSmsOptOut(phone) {
+    const key = optOutKey(phone);
+    if (!key) return;
+    optOutMemCache.set(key, { blocked: false, ts: Date.now() });
+    try { await db.collection('sms_opt_outs').doc(key).delete(); } catch (_) {}
+}
+
+/**
  * - 🇨🇦 Canada Destinations: Routed via Twilio (+1 819 300 2831 QC)
  */
 async function sendSms(arg1, arg2, arg3 = {}) {
     const opts = (typeof arg1 === 'object' && arg1 !== null)
         ? arg1
         : { to: arg1, message: arg2, ...(typeof arg3 === 'object' && arg3 !== null ? arg3 : {}) };
-    const { to, message, allowLandline = false, forceProvider = null, leadContext = {} } = opts;
+    const { to, message, allowLandline = false, allowOptedOut = false, forceProvider = null, from = null, allowTwilioFallback = false, leadContext = {} } = opts;
     const formattedTo = normalizePhone(to);
     if (!formattedTo || formattedTo.length < 10) {
         throw new Error(`Invalid phone number: ${to}`);
     }
     if (!message || !message.trim()) {
         throw new Error("Cannot send empty SMS message.");
+    }
+
+    // Global Anti-21610 Compliance Shield: NEVER send SMS to an unsubscribed / STOP recipient
+    if (!allowOptedOut && await isPhoneOptedOut(formattedTo)) {
+        console.warn(`[SMS Dispatcher] 🛑 Blocked SMS to opted-out recipient ${formattedTo} (anti-21610 shield)`);
+        const err = new Error(`Envoi SMS bloqué : ${formattedTo} est désinscrit (STOP / opt-out).`);
+        err.code = 'OPTED_OUT';
+        throw err;
     }
 
     // Safety Carrier Check: Block landline numbers from consuming SMS or triggering operator delivery failure
@@ -207,17 +284,40 @@ async function sendSms(arg1, arg2, arg3 = {}) {
 
     // 1. ROUTE TO TELNYX (USA)
     if (targetProvider === 'telnyx') {
-        console.log(`[SMS Dispatcher] 🇺🇸 Destination USA détectée (${formattedTo}). Routage automatique vers Telnyx (${telnyxService.TELNYX_PHONE_NUMBER()})...`);
+        let telnyxFrom = from || leadContext?.assignedSmsPhone || leadContext?.assignedTelnyxPhone || null;
+        if (!telnyxFrom) {
+            try {
+                const cfgSnap = await db.collection('settings').doc('sms_sequence_config').get();
+                const cfg = cfgSnap.exists ? cfgSnap.data() : {};
+                // Keep the number this prospect already knows (sticky sender): the one the thread or the lead was texted from
+                const pool = new Set([
+                    ...((Array.isArray(cfg.usTelnyxPhones) && cfg.usTelnyxPhones.length ? cfg.usTelnyxPhones : smsPool.DEFAULT_US_TELNYX_PHONES)
+                        .filter(p => p && p.active !== false).map(p => smsPool.normalizePhone(p.number))),
+                    smsPool.normalizePhone(cfg.usTelnyxPhone || telnyxService.TELNYX_PHONE_NUMBER())
+                ].filter(Boolean));
+                const convSnap = await db.collection('conversations').doc(`sms_${formattedTo.replace('+', '')}`).get();
+                const conv = convSnap.exists ? convSnap.data() : {};
+                let known = smsPool.normalizePhone(conv.fromNumber);
+                if (!pool.has(known) && conv.leadId) {
+                    const leadSnap = await db.collection('leads').doc(conv.leadId).get();
+                    known = smsPool.normalizePhone(leadSnap.exists ? leadSnap.data().assignedSmsPhone : '');
+                }
+                telnyxFrom = pool.has(known) ? known : (cfg.usTelnyxPhone || null);
+            } catch (_) { }
+        }
+        telnyxFrom = telnyxFrom || telnyxService.TELNYX_PHONE_NUMBER();
+        console.log(`[SMS Dispatcher] 🇺🇸 Destination USA détectée (${formattedTo}). Routage strict vers Telnyx (${telnyxFrom})...`);
         try {
             const telnyxRes = await telnyxService.sendTelnyxSms({
                 to: formattedTo,
                 message: message.trim(),
+                from: telnyxFrom,
                 allowLandline: true // already validated above
             });
             return telnyxRes;
         } catch (telnyxErr) {
             console.error(`[SMS Dispatcher] Telnyx send failed: ${telnyxErr.message}`);
-            if (twilioClient) {
+            if (allowTwilioFallback && twilioClient) {
                 console.warn(`[SMS Dispatcher] ⚠️ Retrying USA send via Twilio fallback...`);
             } else {
                 throw telnyxErr;
@@ -236,13 +336,23 @@ async function sendSms(arg1, arg2, arg3 = {}) {
         });
     }
 
-    console.log(`[SMS Dispatcher] 🇨🇦 Destination Canada détectée (${formattedTo}). Routage automatique vers Twilio (${fromPhoneNumber})...`);
+    const twilioFrom = from || leadContext?.assignedSmsPhone || fromPhoneNumber;
+    console.log(`[SMS Dispatcher] 🇨🇦 Destination Canada détectée (${formattedTo}). Routage automatique vers Twilio (${twilioFrom})...`);
 
-    const result = await twilioClient.messages.create({
-        from: fromPhoneNumber,
-        to: formattedTo,
-        body: message.trim()
-    });
+    let result;
+    try {
+        result = await twilioClient.messages.create({
+            from: twilioFrom,
+            to: formattedTo,
+            body: message.trim()
+        });
+    } catch (twErr) {
+        if (Number(twErr?.code) === 21610 || /21610|unsubscribed/i.test(String(twErr?.message || ''))) {
+            console.warn(`[SMS Dispatcher] 🛑 Twilio Error 21610 for ${formattedTo} — blacklisting globally & cancelling sequences.`);
+            await registerSmsOptOut(formattedTo, 'twilio_21610');
+        }
+        throw twErr;
+    }
 
     console.log(`[SMS Dispatcher] 🎯 Twilio Sent successfully! SID: ${result.sid}`);
 
@@ -399,7 +509,8 @@ const DEFAULT_DOCUMENTATION = `# SOLUTIONS QUASAR INC. - OFFICIAL KNOWLEDGE BASE
 - Official Name: Solutions Quasar Inc.
 - Location: Deschambault, QC, Canada (Serving Canada & USA)
 - Email: info@solutionsquasar.ca
-- Phone / SMS: +1 (819) 300-2831
+- Phone / SMS (USA - Telnyx): +1 (832) 743-6292
+- Phone / SMS (Canada - Twilio): +1 (819) 300-2831
 - Core Services:
   1. High-Performance Websites & Mobile Apps: Modern design, ultra-fast loading, top-tier SEO, direct Google Maps & online booking sync.
   2. 24/7 AI Conversational Agents: Chatbots for SMS, Instagram, Web & Phone to capture and qualify leads 24/7.
@@ -415,7 +526,8 @@ const DEFAULT_DOCUMENTATION = `# SOLUTIONS QUASAR INC. - OFFICIAL KNOWLEDGE BASE
 - Nom officiel : Solutions Quasar Inc.
 - Localisation : Deschambault, QC, Canada
 - Courriel : info@solutionsquasar.ca
-- Téléphone SMS : +1 (819) 300-2831
+- Téléphone / SMS (USA - Telnyx) : +1 (832) 743-6292
+- Téléphone / SMS (Canada - Twilio) : +1 (819) 300-2831
 - Spécialité : Création de sites web haute performance, intégration d'agents IA intelligents 24/7, développement d'ERP sur-mesure et automatisation de processus d'affaires.
 - Services & Offres Clés :
   1. Sites Web & Applications Mobiles : Design moderne, vitesse optimale, référencement SEO de pointe, synchronisation Google Maps.
@@ -433,10 +545,12 @@ Ton rôle est de rédiger un UNIQUE premier SMS de prospection à froid/tiède, 
 
 RÈGLES STRICTES :
 1. MAXIMUM 160 CARACTÈRES (1 SMS standard). Sois direct, naturel et percutant.
-2. Identifie clairement l'expéditeur ("Solutions Quasar" ou "Ben de Solutions Quasar" / "Ben from Solutions Quasar").
+2. Identifie clairement l'expéditeur ("Solutions Quasar" ou "Ben de Solutions Quasar" / "Ben from Solutions Quasar" ou simplement "Ben" selon l'angle).
 3. Ton extrêmement humain, courtois et crédible (aucun mot creux de marketeur, aucun emoji abusif).
 4. Termine par un appel à l'action léger et sans engagement (ex: "Avez-vous 5 min cette semaine pour en discuter ?" / "Would you be open for a quick 5-min chat this week?").
-5. Inclus obligatoirement la mention de désabonnement en fin de message : [Rép. STOP pour cesser] (FR) ou [Reply STOP to opt out] (EN).
+5. MENTION DE DÉSABONNEMENT :
+   - Pour les offres commerciales directes (audit, promotion) : Inclus [Rép. STOP pour cesser] (FR) ou [Reply STOP to opt out] (EN).
+   - Pour l'angle 'client_inquiry' / découverte (demande d'activité et nouveaux clients sans vente) : NE METS AUCUNE MENTION STOP. Le message doit paraître 100% personnel, humain et direct.
 6. Respecte strictement la langue demandée (100% français ou 100% anglais).
 7. SALUTATION : N'utilise JAMAIS le nom de l'entreprise comme prénom d'ouverture. Si un prénom humain est fourni, utilise-le. Sinon, salue directement sans prénom.
 8. Renvoie STRICTEMENT le texte brut du SMS, rien d'autre.`;
@@ -538,7 +652,24 @@ async function generateAiOutreachSms({ name, company, language = 'fr', angle = '
     const isFr = language !== 'en';
 
     const baseSystemPrompt = config.outboundPrompt || DEFAULT_OUTBOUND_PROMPT;
-    const systemPrompt = `${baseSystemPrompt}
+    let angleSpecificRules = "";
+    if (angle === 'client_inquiry' || angle === 'discovery') {
+        angleSpecificRules = `
+
+APPROCHE DÉCOUVERTE SANS VENTE (PRIORITÉ ABSOLUE) :
+- Tu ne vends STRICTEMENT RIEN par SMS (aucun audit, aucun logiciel, aucun pitch commercial).
+- Tu demandes simplement et naturellement :
+  1. S'ils sont toujours en activité.
+  2. S'ils prennent / acceptent de nouveaux clients actuellement.
+  3. Quel est le meilleur moment pour un court appel téléphonique car tu souhaites en savoir plus sur leur entreprise.
+- RÈGLE STRICTE : NE METS AUCUNE MENTION [STOP], [Reply STOP] ou [Rép. STOP]. Le message doit être 100% personnel et direct.
+- Signe simplement avec "Thanks, Ben" ou "Ben" (en anglais) ou "Merci, Ben" / "Ben" (en français).
+- Exemple idéal EN : "Hi! Are you guys currently active and taking on new clients? Would love to learn more about your business—when's the best time for a quick call? Thanks, Ben"
+- Exemple idéal FR : "Bonjour ! Êtes-vous toujours en activité et prenez-vous de nouveaux clients ? J'aimerais en savoir plus sur votre entreprise—quel serait le meilleur moment pour s'appeler ? Merci, Ben"
+- Longueur totale : strictement moins de 160 caractères (1 seul SMS).`;
+    }
+
+    const systemPrompt = `${baseSystemPrompt}${angleSpecificRules}
 
 DOCUMENTATION & OFFRES QUASAR :
 ${config.knowledgeDocumentation || ''}`;
@@ -546,7 +677,7 @@ ${config.knowledgeDocumentation || ''}`;
     const userPrompt = `Client Name: ${name || 'N/A'}
 Company: ${company || 'N/A'}
 Language: ${isFr ? 'Français' : 'English'}
-Strategy Angle: ${angle} (Options: audit, general, website_upgrade, follow_up)
+Strategy Angle: ${angle} (Options: client_inquiry, audit, general, website_upgrade, follow_up)
 Additional Instructions / Custom Context: ${customPrompt || 'None'}`;
 
     const completion = await openai.chat.completions.create({
@@ -584,9 +715,51 @@ function isAutoResponderText(rawText) {
         /(je n'ai pas assez d'information|pas en mesure de vous aider|ne peux pas r[eé]pondre|message automatis[eé]|r[eé]ponse automatis[eé])/i,
         /(press [1-9]|appuyez sur [1-9]|tape[zr] [1-9])/i,
         /(mailbox is not monitored|bo[iî]te (non surveill[eé]e|automatique))/i,
-        /(this number does not accept|ce num[eé]ro n'accepte pas)/i
+        /(this number does not accept|ce num[eé]ro n'accepte pas)/i,
+        // Marketing / SMS-platform bots answering our text (their reply would trigger ours, forever)
+        /(reply|text|txt) stop to (opt[ -]?out|unsubscribe|cancel|end|stop)/i,
+        /(msg|message)s? (&|and) data rates may apply/i,
+        /(this is an automated|do not reply to this|unmonitored (number|line|inbox))/i,
+        /(r[eé]pondez|textez) stop pour/i
     ];
-    return patterns.some(p => p.test(t));
+    return patterns.some(p => p.test(t)) || isRemoteOptOutNotice(t);
+}
+
+/**
+ * The other side's system says THEY opted us out ("You have been opted out of our SMS messages…").
+ * Treated as an opt-out, but never answered: our confirmation would make their bot reply again (loop).
+ */
+function isRemoteOptOutNotice(rawText) {
+    const t = String(rawText || '');
+    return /(you('ve| have) been (opted out|unsubscribed|removed)|you (will|'ll) (no longer|not) receive|you are (now )?(unsubscribed|opted out)|vous (êtes|etes|avez été|avez ete) (maintenant )?d[ée]sabonn|vous ne recevrez plus)/i.test(t);
+}
+
+/**
+ * Loop guard kept in Firestore (shared by every function instance; the in-memory limiter is not):
+ * - the same message from the prospect twice in 30 min (a bot repeating itself), unless it is very short ("ok", "yes")
+ * - 3 AI replies in 10 min, or 12 in 24 h, on the same conversation
+ */
+async function checkConversationLoop(sessionId, text, messageSid) {
+    const snap = await db.collection('conversations').doc(sessionId).get();
+    if (!snap.exists) return { block: false };
+    const msgs = snap.data().messages || [];
+    const now = Date.now();
+    const age = (m) => now - (Date.parse(m.timestamp) || 0);
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const t = norm(text);
+    // Same text already received in the last 30 min (not this very message)
+    let prevIdx = -1;
+    msgs.forEach((m, i) => { if (m.role === 'user' && age(m) < 30 * 60e3 && (!messageSid || m.messageId !== messageSid) && norm(m.content) === t) prevIdx = i; });
+    if (t.length >= 15 && prevIdx >= 0) {
+        // Answered by the AI in between and sent again: a bot answering our bot → stop the AI.
+        // Not answered yet (double send): just do not answer twice.
+        const aiSince = msgs.slice(prevIdx + 1).some(m => m.role === 'assistant' && m.author === 'ai');
+        return aiSince ? { block: true, reason: 'same message repeated after our reply (automated sender)' } : { block: true, skipOnly: true, reason: 'same message received twice' };
+    }
+    const ai = msgs.filter(m => m.role === 'assistant' && m.author === 'ai');
+    if (ai.filter(m => age(m) < 10 * 60e3).length >= 3) return { block: true, reason: '3 AI replies in 10 min' };
+    if (ai.filter(m => age(m) < 24 * 3600e3).length >= 12) return { block: true, reason: '12 AI replies in 24 h' };
+    return { block: false };
 }
 
 /**
@@ -801,8 +974,9 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
         }
     };
 
-    // 1. Opt-out check (Compliance: CASL & TCPA)
-    if (isOptOutKeyword(text)) {
+    // 1. Opt-out check (Compliance: CASL & TCPA). Also their system telling us it opted us out: same effect, no reply.
+    const remoteOptOut = isRemoteOptOutNotice(text);
+    if (isOptOutKeyword(text) || remoteOptOut) {
         console.log(`[Omnichannel Inbound] Opt-out requested by ${formattedFrom} on ${effectiveChannel}`);
 
         const phoneVars = getPhoneVariations(formattedFrom);
@@ -826,6 +1000,25 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
             .get();
         huntSnapOld.forEach(d => d.ref.update({ smsOptOut: true, doNotContact: true }));
 
+        // Stop the sequence now, mark the lead as rejected and silence the AI on this thread
+        try {
+            const convRef = db.collection('conversations').doc(sessionId);
+            const convSnap = await convRef.get();
+            const convLeadId = convSnap.exists ? convSnap.data().leadId : null;
+            if (convLeadId) {
+                for (const c of ['leads', 'crm_leads']) {
+                    await db.collection(c).doc(convLeadId).update({ smsOptOut: true, doNotContact: true }).catch(() => {});
+                }
+            }
+            await convRef.set({ optedOut: true, aiEnabled: false, leadStatus: 'REJECTED' }, { merge: true });
+            await registerSmsOptOut(formattedFrom, 'inbound_stop');
+            await require('./sms-sequence-service').cancelSequenceOnReply({
+                leadId: convLeadId || undefined, phone: formattedFrom, reason: 'STOPPED_OPT_OUT', status: 'REJECTED'
+            });
+        } catch (e) {
+            console.error('[Omnichannel Inbound] Opt-out cleanup failed:', e.message);
+        }
+
         const isFr = isPhoneFrancophone(formattedFrom);
         const reply = isWhatsApp
             ? (isFr
@@ -835,7 +1028,8 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
                 ? "Solutions Quasar Inc. : Vous avez bien été désabonné(e) de nos messages SMS. / You have been successfully unsubscribed."
                 : "Solutions Quasar Inc.: You have been successfully unsubscribed from SMS messages.");
         await recordInboundOnly();
-        return reply;
+        // Their own opt-out notice: answering it would make their bot answer again
+        return remoteOptOut ? null : reply;
     }
 
     // 1b. Opt-in check (Resubscribe: START / RECOMMENCER / etc.)
@@ -853,6 +1047,8 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
             .where('phone', 'in', phoneVars)
             .get();
         huntSnap.forEach(d => d.ref.update({ smsOptOut: false, doNotContact: false }));
+        await db.collection('conversations').doc(sessionId).set({ optedOut: false, aiEnabled: true, leadStatus: 'REPLIED' }, { merge: true }).catch(() => {});
+        await clearSmsOptOut(formattedFrom);
 
         const isFr = isPhoneFrancophone(formattedFrom);
         const reply = isWhatsApp
@@ -904,6 +1100,18 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
         }
         console.warn(`[Omnichannel Anti-Spam] ${rateCheck.message} for ${formattedFrom}. Throttling response.`);
         await recordInboundOnly();
+        return null;
+    }
+
+    // 1f. Loop guard shared by all instances: a bot repeating itself, or the AI answering too often → AI off, Ben takes over
+    const loop = await checkConversationLoop(sessionId, text, messageSid).catch(() => ({ block: false }));
+    if (loop.block && loop.skipOnly) {
+        console.log(`[Omnichannel Anti-Loop] ${formattedFrom}: ${loop.reason}. Not answered twice.`);
+        return null; // already in the thread
+    }
+    if (loop.block) {
+        console.warn(`[Omnichannel Anti-Loop] ${formattedFrom}: ${loop.reason}. AI switched off on this conversation.`);
+        await recordInboundOnly({ aiEnabled: false, aiPausedReason: `Boucle évitée : ${loop.reason}`, aiPausedAt: new Date().toISOString() });
         return null;
     }
 
@@ -1053,7 +1261,9 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
 
     console.log(`[Twilio Webhook] Inbound SMS from ${formattedFrom} resolved language: "${activeLanguage}" (Lead default: "${preferredLang}")`);
 
-    // Cancel any active automated sequence on reply & notify Admin via SMS
+    // Cancel any active automated sequence on reply & notify Admin via SMS.
+    // A reply is not interest: reply-intent.js decides Répondu (à qualifier) / Intéressé / refus / réponse auto.
+    let replyIntentResult = null;
     try {
         const smsSequenceService = require('./sms-sequence-service');
         const curStatus = (leadData?.status || '').toUpperCase();
@@ -1061,11 +1271,15 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
         const curSmsStatus = leadData?.smsStatus || '';
         const isAlreadyMeetingOrClient = curStatus === 'MEETING_SCHEDULED' || curStatus === 'CLIENT' || curSeqStatus === 'STOPPED_MEETING' || curSmsStatus === 'Appointment Booked';
 
+        if (!isAlreadyMeetingOrClient) {
+            replyIntentResult = await replyIntent.classifyReply({ messages: history, companyName });
+            console.log(`[Twilio Webhook] Reply intent for ${formattedFrom}: ${replyIntentResult.intent} (${replyIntentResult.confidence}) - ${replyIntentResult.reason}`);
+        }
         await smsSequenceService.cancelSequenceOnReply({
             leadId: leadRef?.id,
             phone: formattedFrom,
             reason: isAlreadyMeetingOrClient ? 'STOPPED_MEETING' : 'STOPPED_REPLIED',
-            status: isAlreadyMeetingOrClient ? (curStatus === 'CLIENT' ? 'CLIENT' : 'MEETING_SCHEDULED') : 'INTERESTED'
+            ...(isAlreadyMeetingOrClient ? { status: curStatus === 'CLIENT' ? 'CLIENT' : 'MEETING_SCHEDULED' } : { intent: replyIntentResult })
         });
         await smsSequenceService.notifyAdminOnProspectAction({
             leadId: leadRef?.id,
@@ -1123,10 +1337,11 @@ async function handleIncomingSms({ from, body, messageSid, channel, provider, wh
 
         if (leadRef) {
             try {
+                // Status already set from the reply intent by cancelSequenceOnReply
+                const curSms = leadData?.smsStatus;
                 await leadRef.update({
-                    status: 'INTERESTED',
                     lastSmsInteraction: new Date().toISOString(),
-                    smsStatus: 'Replied'
+                    ...(curSms === 'Appointment Booked' ? {} : { smsStatus: replyIntentResult?.intent === 'AUTO_REPLY' && curSms !== 'Replied' ? 'Auto Reply' : 'Replied' })
                 });
             } catch (_) { }
         }
@@ -1213,6 +1428,26 @@ ${divergenceDirective}`;
         knowledgeDoc = `${DEFAULT_DOCUMENTATION}\n\n${knowledgeDoc}`;
     }
 
+    // Script of the sequence that contacted this prospect, if it has one
+    let sequenceScript = '';
+    try {
+        let seqId = sessionDoc.exists ? (sessionDoc.data().sequenceId || null) : null;
+        if (!seqId) {
+            const variations = getPhoneVariations(formattedFrom);
+            const instSnap = await db.collection('sequence_instances').where('phone', 'in', variations.slice(0, 10)).get();
+            const latest = instSnap.docs.map(d => d.data())
+                .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0];
+            seqId = latest?.sequenceId || null;
+        }
+        if (seqId) {
+            const seqSnap = await db.collection('sms_sequences').doc(seqId).get();
+            sequenceScript = String(seqSnap.exists ? (seqSnap.data().aiScript || '') : '').trim();
+            if (sequenceScript) console.log(`[Twilio Webhook] Using AI script of sequence ${seqId} for ${formattedFrom}`);
+        }
+    } catch (scriptErr) {
+        console.warn("[Twilio Webhook] Sequence script lookup failed:", scriptErr.message);
+    }
+
     const systemPromptWithContext = `${config.systemPrompt}
 
 ${languageDirective}
@@ -1249,9 +1484,27 @@ Tu as 5 outils (tools) à ta disposition :
 RÈGLES IMPORTANTES SMS :
 - Sois très concis (1 SMS court, idéalement moins de 160 caractères, max 200).
 - Humain, direct, chaleureux, professionnel. Pas d'emojis excessifs.
-- RÉPONDS STRICTEMENT DANS LA LANGUE DU PROSPECT (${isEn ? 'ENGLISH' : 'FRANÇAIS'}).`;
+- RÉPONDS STRICTEMENT DANS LA LANGUE DU PROSPECT (${isEn ? 'ENGLISH' : 'FRANÇAIS'}).${sequenceScript ? `
+
+[SCRIPT DE LA SÉQUENCE / CAMPAIGN SCRIPT — PRIORITY]
+This prospect was contacted by an outbound SMS campaign. The script below OVERRIDES the default objective above (including any instruction to propose a call right away). Language, timezone, booking-tool and safety rules above still apply.
+${sequenceScript}` : ''}`;
 
     const tools = [
+        ...(sequenceScript ? [{
+            type: "function",
+            function: {
+                name: "send_demo_to_email",
+                description: "Call this as soon as the prospect gives an email address to receive their demo website. Saves the email, hands the conversation to Ben (the bot stops after this reply) and starts preparing the demo. After it, reply with ONE short line in first person: thanks, I'll send it over shortly. Ask nothing else.",
+                parameters: {
+                    type: "object",
+                    properties: {
+                        email: { type: "string", description: "Email address exactly as the prospect wrote it" }
+                    },
+                    required: ["email"]
+                }
+            }
+        }] : []),
         {
             type: "function",
             function: {
@@ -1363,6 +1616,7 @@ RÈGLES IMPORTANTES SMS :
     let choice = completion.choices[0];
     let toolCalls = choice?.message?.tool_calls;
     let appointmentBooked = false;
+    let demoHandoff = null;
 
     // Handle tool execution loop (up to 2 tool calls sequentially)
     let maxLoops = 2;
@@ -1378,7 +1632,29 @@ RÈGLES IMPORTANTES SMS :
             console.log(`[Twilio SMS AI Tool] Calling ${fnName} with args:`, fnArgs);
 
             let toolOutput = {};
-            if (fnName === 'get_available_slots') {
+            if (fnName === 'send_demo_to_email') {
+                const email = String(fnArgs.email || '').trim().replace(/[.,;!?)]+$/, '');
+                if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
+                    toolOutput = { success: false, error: 'Invalid email. Ask the prospect to double-check it.' };
+                } else {
+                    demoHandoff = { email };
+                    const leadId = leadRef?.id || null;
+                    if (leadRef) {
+                        try { await leadRef.set({ email: leadData?.email || email, demo_request_email: email, demo_requested_at: new Date().toISOString(), status: 'INTERESTED', stage: 'INTERESTED' }, { merge: true }); } catch (_) { }
+                    }
+                    let job = { queued: false };
+                    try { job = await require('./demos/sms-demo-job').requestSmsDemo({ leadId, email, phone: formattedFrom }); }
+                    catch (jErr) { console.warn('[SMS demo] request failed:', jErr.message); }
+                    try {
+                        await smsSequenceService.notifyAdminOnProspectAction({
+                            leadId, phoneNumber: formattedFrom, clientName, companyName,
+                            actionType: 'demo_request',
+                            text: `${companyName || clientName || formattedFrom} veut sa démo. Courriel : ${email}. Bot arrêté, à toi de jouer.${job.queued ? ' Brouillon de démo en préparation (2-4 min).' : (job.demoId ? ' Une démo existe déjà pour ce lead.' : ' Démo à créer à la main.')}`
+                        });
+                    } catch (_) { }
+                    toolOutput = { success: true, note: 'Email saved. Reply with one short line in first person: thanks, I will send it over shortly. Do not ask anything else.' };
+                }
+            } else if (fnName === 'get_available_slots') {
                 const slots = await calendarReminderService.getAvailableSlots(fnArgs.daysAhead || 5, prospectTimezone);
                 toolOutput = {
                     success: true,
@@ -1613,10 +1889,12 @@ RÈGLES IMPORTANTES SMS :
         timezoneSource: tzDetails.source,
         timezoneDivergence: tzDetails.divergence || false,
         language: activeLanguage,
-        aiEnabled: true,
-        stalledState: appointmentBooked ? 'RESOLVED_BOOKED' : 'WAITING_REPLY',
+        // Demo email captured: the bot stops, Ben takes over
+        aiEnabled: !demoHandoff,
+        ...(demoHandoff ? { handoffReason: 'demo_email', demoRequestEmail: demoHandoff.email } : {}),
+        stalledState: appointmentBooked ? 'RESOLVED_BOOKED' : (demoHandoff ? 'HANDOFF_DEMO' : 'WAITING_REPLY'),
         lastAssistantReplyAt: new Date().toISOString(),
-        unread: false,
+        unread: !!demoHandoff,
         updatedAt: new Date().toISOString(),
         messages: history.slice(-50)
     }, { merge: true });
@@ -1653,11 +1931,8 @@ RÈGLES IMPORTANTES SMS :
                 updatedAt: new Date().toISOString()
             };
             if (!isAlreadyMeetingOrClient) {
-                patch.smsStatus = 'Replied';
-                if (!leadData?.status || leadData?.status === 'NEW' || leadData?.status === 'CONTACTED') {
-                    patch.status = 'INTERESTED';
-                    patch.stage = 'INTERESTED';
-                }
+                // Status comes from the reply intent (cancelSequenceOnReply above), never from the reply alone
+                patch.smsStatus = replyIntentResult?.intent === 'AUTO_REPLY' && leadData?.smsStatus !== 'Replied' ? 'Auto Reply' : 'Replied';
             }
             await leadRef.update(patch);
         } catch (_) { }
@@ -1794,6 +2069,9 @@ async function sendWhatsApp({ to, message }) {
 }
 
 module.exports = {
+    _isAutoResponderText: isAutoResponderText,
+    _isRemoteOptOutNotice: isRemoteOptOutNotice,
+    _checkConversationLoop: checkConversationLoop,
     twilioClient,
     fromPhoneNumber,
     normalizePhone,

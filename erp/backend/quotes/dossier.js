@@ -72,7 +72,7 @@ async function writeDossier(q = {}) {
     if (!process.env.OPENAI_API_KEY) throw err('OPENAI_API_KEY manquant sur le serveur.', 500);
     const items = (q.items || []).map((it, index) => {
         const [title, ...rest] = String(it.desc || '').split('\n');
-        return { index, title, details: rest.join('\n').slice(0, 600), monthly: !!it.monthly, optional: !!it.optional };
+        return { index, title, details: rest.join('\n').slice(0, 600), monthly: !!it.monthly, yearly: !!it.yearly, optional: !!it.optional };
     }).filter(i => i.title.trim());
     if (!items.length) throw err('Ajoutez d\'abord les lignes de la soumission.');
     const lang = q.clientLanguage === 'en' ? 'en' : 'fr';

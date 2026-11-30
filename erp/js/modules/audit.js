@@ -110,7 +110,8 @@ RÈGLES STRICTES :
 - Official Name: Solutions Quasar Inc.
 - Location: Deschambault, QC, Canada (Serving Canada & USA)
 - Email: info@solutionsquasar.ca
-- Phone / SMS: +1 (819) 300-2831
+- Phone / SMS (USA - Telnyx): +1 (832) 743-6292
+- Phone / SMS (Canada - Twilio): +1 (819) 300-2831
 - Core Services:
   1. High-Performance Websites & Mobile Apps: Modern design, ultra-fast loading, top-tier SEO, direct Google Maps & online booking sync.
   2. 24/7 AI Conversational Agents: Chatbots for SMS, Instagram, Web & Phone to capture and qualify leads 24/7.
@@ -126,7 +127,8 @@ RÈGLES STRICTES :
 - Nom officiel : Solutions Quasar Inc.
 - Localisation : Deschambault, QC, Canada
 - Courriel : info@solutionsquasar.ca
-- Téléphone SMS : +1 (819) 300-2831
+- Téléphone / SMS (USA - Telnyx) : +1 (832) 743-6292
+- Téléphone / SMS (Canada - Twilio) : +1 (819) 300-2831
 - Spécialité : Création de sites web haute performance, intégration d'agents IA intelligents 24/7, développement d'ERP sur-mesure et automatisation de processus d'affaires.
 - Services & Offres Clés :
   1. Sites Web & Applications Mobiles : Design moderne, vitesse optimale, référencement SEO de pointe, synchronisation Google Maps.

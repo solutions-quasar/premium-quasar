@@ -7,7 +7,8 @@
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 }).format(Number(n) || 0);
+let CUR = 'CAD'; // currency of the open quote
+const money = (n) => new Intl.NumberFormat(isEn() ? 'en-CA' : 'fr-CA', { style: 'currency', currency: CUR, maximumFractionDigits: 0 }).format(Number(n) || 0);
 
 const STYLES = `
 .qa { width:min(440px, 100vw); flex-shrink:0; height:100%; min-height:0; display:flex; flex-direction:column; background:var(--bg-card, #121418); border-left:1px solid var(--border, #2d3139); }
@@ -82,6 +83,7 @@ export function openQuoteAssistant(o) {
         const s = document.createElement('style'); s.id = 'qa-styles'; s.textContent = STYLES; document.head.appendChild(s);
     }
     const st = o.state;
+    CUR = st.currency === 'USD' ? 'USD' : 'CAD';
     st.aiChat = st.aiChat || []; st.ai = st.ai || {};
     let tab = 'chat';
     let busy = false;

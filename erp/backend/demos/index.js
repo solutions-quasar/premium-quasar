@@ -184,13 +184,15 @@ const COPY = {
     properties: { ...Object.fromEntries(COPY_KEYS.flatMap(k => [[k, S], [k + '_fr', S]])), highlights: { type: 'array', items: S }, highlights_fr: { type: 'array', items: S } }
 };
 // Hero designs of the catalogue (/demo/heroes/catalog.js) the AI may offer to the prospect
-const HERO_IDS = ['classic-immersive', 'classic-editorial', 'kinetic', 'liquid', 'dive', 'float', 'spotlight', 'bento', 'marquee', 'carousel'];
+// Only "Classique immersif" is kept (full-width photo, text over its lower part): the other heroes were dropped (2026-11-28)
+const HERO_IDS = ['classic-immersive'];
 const SCHEMA = {
     type: 'object', additionalProperties: false,
-    required: ['clinicName', 'industry', 'lang', 'websiteUrl', 'designs', 'heroes', 'widget', 'logoOnDark', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
+    required: ['clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'designs', 'heroes', 'widget', 'logoOnDark', 'copy', 'email', 'phone', 'address', 'logoUrl', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'heroImage', 'aboutImage', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'notes'],
     properties: {
         clinicName: S, industry: S, websiteUrl: S,
         lang: { type: 'string', enum: ['en', 'fr'] },
+        lang2: { type: 'string', enum: ['fr', 'es'] },
         designs: { type: 'array', items: DESIGN },
         heroes: { type: 'array', items: { type: 'string', enum: HERO_IDS } },
         widget: { type: 'object', additionalProperties: false, required: ['style', 'avatar'], properties: { style: { type: 'string', enum: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'] }, avatar: { type: 'string', enum: ['initial', 'logo'] } } },
@@ -208,6 +210,8 @@ const SCHEMA = {
 
 const INSTRUCTIONS = `You build a website demo for Solutions Quasar Inc. (Quebec web agency) to show a local business what a modern, premium version of ITS website would look like. Fill every field of the JSON for that business.
 
+SECOND LANGUAGE (lang2): the *_fr fields hold the second language of the site. "es" when the business is located in the United States: then EVERY *_fr text field (headline, about, services, section titles, highlights, reviews, calls to action) is written in natural, neutral Latin American Spanish (formal "usted"), never in French, and wherever these rules say Quebec French for *_fr, read Spanish; role_fr of a Google review = "Reseña de Google"; "lang" is then "en". Otherwise (Canada…) "fr": Quebec French. Only industry, notes and why_fr stay in French (for the Quasar team).
+
 Rules:
 - Use the business's REAL facts only (name, services, prices, phone, email, address, hours, story). Never invent facts, prices, phone numbers, addresses or emails: leave "" when unknown.
 - address: the full postal address as written by the business or its Google listing, always with the city, the state or province (2-letter code: CA, FL, QC, ON…) and the postal code, e.g. "13800 Main St, Suite 600, Cerritos, CA 90703". The site shows "City, State" from it: never drop the state.
@@ -220,24 +224,15 @@ Rules:
 - Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). Headline ≤ 9 words, sub-headline 1–2 sentences, CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
 - Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
 - Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
-- designs: EXACTLY 2 design proposals, the one you recommend FIRST. One must use style "editorial" (split hero: text beside a framed photo, refined) and the other "immersive" (full-screen photo hero, bold and cinematic). Recommend "immersive" when the business has strong photos and sells something visual (food, renovation, landscaping, real estate, events…), "editorial" for professional or care services (clinics, lawyers, accountants, consultants…) or when photos are weak/absent.
-  The page itself is always white with near-black text: you choose ONLY two brand colors per design (hex #RRGGBB), taken from the logo/brand:
+- heroImage: the hero is ALWAYS a full-width photo with the headline over its lower part: pick the best large landscape photo (no logo, no text, no screenshot), "" only when there is none.
+- designs: EXACTLY 1 design, style "immersive" (full-width photo hero, the only design used).
+  The page itself is always white with near-black text: you choose ONLY two brand colors (hex #RRGGBB), taken from the logo/brand:
   primaryColor = the ACTION color (every button): the most distinctive brand color, saturated enough and dark enough for white text on it (contrast with white ≥ 4.5:1); deepen it if the raw brand color is too light (no beige, mustard, pastel or grey buttons).
   secondaryColor = a second brand color used only for small accents and to tint the dark closing section; may be light or dark.
-  bgColor = "#FFFFFF". Design 1 stays faithful to the brand; design 2 is a bolder or more refined variation using the SAME brand hues (another shade, or the other brand color leading) — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand.
-  headingFont (modern pairings only): "geist" (clean tech/medical/modern), "intertight" (neutral, professional, all-purpose), "manrope" (friendly, rounded, services), "instrument" (elegant editorial serif: beauty, wellness, restaurants, boutiques, real estate), "newsreader" (classic serif: law, finance, heritage), "bricolage" (bold, characterful: food, trades, events, youth), "outfit" (soft geometric: kids, fitness, cleaning), "spacegrotesk" (technical: IT, engineering, auto). The two designs use DIFFERENT fonts. Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
+  bgColor = "#FFFFFF". Stay faithful to the brand — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand.
+  headingFont (modern pairings only): "geist" (clean tech/medical/modern), "intertight" (neutral, professional, all-purpose), "manrope" (friendly, rounded, services), "instrument" (elegant editorial serif: beauty, wellness, restaurants, boutiques, real estate), "newsreader" (classic serif: law, finance, heritage), "bricolage" (bold, characterful: food, trades, events, youth), "outfit" (soft geometric: kids, fitness, cleaning), "spacegrotesk" (technical: IT, engineering, auto). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
   why / why_fr: one short sentence for the business owner explaining the design choice.
-- heroes: 3 or 4 hero designs (DIFFERENT ids) the prospect will switch between on the demo, the one you recommend FIRST; mix bold and calm. The first one should be a striking catalogue hero (not a classic one) whenever the photos allow it: the demo must impress; include at most one classic design, as a calm option. Catalogue:
-  "kinetic" giant letter-by-letter headline with the hero photo inside the letters (bold brands, gyms, trades, events; needs a strong hero photo and a short headline),
-  "liquid" the hero photo ripples like water under the finger (any business with a beautiful hero photo: spas, restaurants, real estate, outdoor),
-  "dive" scroll story: the photo opens to full screen then the services rise over it (visual businesses with a strong photo: renovation, landscaping, auto, venues),
-  "float" the business's photos float in 3D around the headline (needs 4+ good photos: interiors, food, events, studios),
-  "spotlight" dark screen, a light reveals the photo (dramatic, premium: bars, salons, photographers, luxury),
-  "bento" grid of living tiles: headline, photo, rating, city, services, 24/7 assistant (local services, clinics, professionals, trades; great with a Google rating),
-  "marquee" magazine look: giant sliding words, photo in an arch, round badge (boutiques, beauty, design, wellness, cafés),
-  "carousel" services turning on a 3D cylinder (businesses with 4+ services that each have a photo),
-  "classic-immersive" full-screen photo with the text on it, "classic-editorial" text beside a framed photo (safe, professional).
-  Avoid heroes whose needs are not met (few photos → no float / carousel; no good hero photo → bento, marquee, classic-editorial).
+- heroes: ["classic-immersive"] (the only hero design).
 - widget: the chat / call button of the site. style "auto" (follows the design; good default), "glass" (premium, photo-heavy brands), "pill" (friendly local services), "bubble" (minimal), "avatar" (personal brands: coaches, agents, therapists), "tab" (very discreet: law, finance). avatar: "logo" when the logo is a clean symbol or monogram that reads small, else "initial".
 - logoOnDark: how the logo shows over a dark photo: "chip" when it has its own solid background (JPG/JPEG logos, logos in a box) or many colours (it sits on a white chip), "white" when it is a single-colour mark on a transparent background (PNG/SVG) that reads well all white, "original" when it is already light-coloured or made for dark backgrounds.
 - copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
@@ -247,7 +242,7 @@ Rules:
 
 let webSearchTool = { type: 'web_search' };
 async function respond(openai, params, useSearch) {
-    const call = (p) => openai.responses.create(useSearch ? { ...p, tools: [webSearchTool] } : p);
+    const call = (p) => openai.responses.create(useSearch ? { ...p, tools: [webSearchTool] } : p).then(require('./cost').addResponse);
     try { return await call(params); }
     catch (e) {
         if (useSearch && webSearchTool.type === 'web_search' && /web_search/.test(e.message || '')) { webSearchTool = { type: 'web_search_preview' }; return call(params); }
@@ -286,11 +281,11 @@ function clean(d, site, { photos = [], google = null } = {}) {
     const radius = (n) => Math.max(0, Math.min(40, Math.round(Number(n) || 0)));
     const t = (v, max = 1500) => str(v, max);
     const ds = Array.isArray(d.designs) ? d.designs : [];
-    const d1 = ds[0] || { style: 'editorial' };
-    let d2 = ds[1] || { ...d1 };
-    if (d2.style === d1.style) d2 = { ...d2, style: d1.style === 'immersive' ? 'editorial' : 'immersive' };
+    // One design only: always the immersive one (full-width photo hero)
+    const d1 = { ...(ds[0] || {}), style: 'immersive' };
+    const d2 = d1;
     return {
-        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), lang: d.lang === 'fr' ? 'fr' : 'en', websiteUrl: site?.url || t(d.websiteUrl, 300),
+        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), lang: d.lang === 'fr' && d.lang2 !== 'es' ? 'fr' : 'en', lang2: d.lang2 === 'es' ? 'es' : 'fr', websiteUrl: site?.url || t(d.websiteUrl, 300),
         ...designFields(d1, color, radius, t),
         altDesign: designFields(d2, color, radius, t),
         copy: Object.fromEntries([...COPY_KEYS.flatMap(k => [[k, t(d.copy?.[k], 300)], [k + '_fr', t(d.copy?.[k + '_fr'], 300)]]), ['highlights', (d.copy?.highlights || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)], ['highlights_fr', (d.copy?.highlights_fr || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)]]),
@@ -301,12 +296,13 @@ function clean(d, site, { photos = [], google = null } = {}) {
         heroImage: img(d.heroImage), aboutImage: img(d.aboutImage),
         aboutText: t(d.aboutText, 3000), aboutText_fr: t(d.aboutText_fr, 3000),
         services: (d.services || []).slice(0, 8).map(s => ({ title: t(s.title, 100), title_fr: t(s.title_fr, 100), price: t(s.price, 40), description: t(s.description, 800), description_fr: t(s.description_fr, 800), image: img(s.image) })).filter(s => s.title),
-        reviews: (d.reviews || []).slice(0, 6).map(r => googleFix({ quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) }, google)).filter(r => r.quote && r.author),
+        reviews: (d.reviews || []).slice(0, 6).map(r => googleFix({ lang2: d.lang2, quote: t(r.quote, 600), quote_fr: t(r.quote_fr, 600), author: t(r.author, 80), role: t(r.role, 80), role_fr: t(r.role_fr, 80), rating: Math.max(1, Math.min(5, Math.round(Number(r.rating) || 5))) }, google)).filter(r => r.quote && r.author),
         google: google && google.count ? { rating: Math.round(google.rating * 10) / 10, count: google.count, url: google.url || '' } : null,
         // The hero designs offered to the prospect, the chat widget and the logo display (all editable in the ERP)
-        designs: [...new Set((d.heroes || []).filter(h => HERO_IDS.includes(h)))].slice(0, 4).map(hero => ({ hero, params: {} })),
+        designs: [{ hero: 'classic-immersive', params: {} }],
         widget: { style: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'].includes(d.widget?.style) ? d.widget.style : 'auto', position: 'right', color: '', avatar: d.widget?.avatar === 'logo' && img(d.logoUrl) ? 'logo' : 'initial', photo: '', teaser: true, teaserDelay: 5, panel: 'auto' },
-        logo: { ...{ chip: { bg: 'auto', color: 'original' }, white: { bg: 'none', color: 'auto' }, original: { bg: 'none', color: 'original' } }[d.logoOnDark] || { bg: 'auto', color: 'original' }, shape: 'rounded', pad: 6, h: 40, hm: 34, darkUrl: '', show: 'logo' },
+        // Logo on a transparent background by default (64 px computer, 48 px phone); a single-colour mark turns white on dark photos
+        logo: { bg: 'none', color: d.logoOnDark === 'original' ? 'original' : 'auto', shape: 'rounded', pad: 6, h: 64, hm: 48, darkUrl: '', show: 'logo' },
         gallery: [...new Set((d.gallery || []).map(img).filter(Boolean))].slice(0, 8),
         notes: t(d.notes, 600)
     };
@@ -314,12 +310,12 @@ function clean(d, site, { photos = [], google = null } = {}) {
 
 // A review copied from Google keeps Google's rating and its exact original text (the AI only writes the translation)
 const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-function googleFix(r, google) {
+function googleFix({ lang2, ...r }, google) {
     const g = (google?.reviews || []).find(x => sameName(x.author, r.author));
     if (!g) return r;
     const out = { ...r, rating: Math.max(1, Math.min(5, g.rating || r.rating)) };
     const own = g.text.length > 600 ? `${g.text.slice(0, 597).replace(/\s+\S*$/, '')}…` : g.text;
-    if (g.lang === 'fr') out.quote_fr = own; else if (g.lang === 'en') out.quote = own;
+    if (g.lang === (lang2 === 'es' ? 'es' : 'fr')) out.quote_fr = own; else if (g.lang === 'en') out.quote = own;
     return out;
 }
 
@@ -380,7 +376,7 @@ async function generateDemo({ url, name, city, notes, images } = {}) {
     }
 
     // Called straight on the function (not through the 60 s Hosting proxy): web search may take up to ~100 s
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 100000 : 70000, maxRetries: 0 });
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: thin ? 180000 : 90000, maxRetries: 1 });
     const r = await respond(openai, {
         model: MODEL, instructions: INSTRUCTIONS, input: content.length > 1 ? [{ role: 'user', content }] : brief,
         reasoning: { effort: 'low' },
@@ -406,15 +402,48 @@ function mountDemos(app, { verifyToken }) {
     router.use(express.json({ limit: '200kb' }));
     const staff = (req, res, next) => (req.user && req.user.role !== 'client') ? next() : res.status(403).json({ success: false, error: 'Réservé à l\'équipe.' });
 
+    // Demo ↔ lead (prospect) link — see leadlink.js
+    require('./leadlink').mountLeadLink(router, { verifyToken, staff });
+    // Batch of draft demos from a spreadsheet of leads — see batch.js
+    require('./batch').mountBatch(router, { verifyToken, staff });
+
     router.post('/generate', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await generateDemo(req.body || {})) }); }
-        catch (e) { console.error('[Demos]', e.message); res.status(400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+        catch (e) { console.error('[Demos]', e.message); res.status(400).json({ success: false, error: /timed? ?out|aborted|connection error|fetch failed|econnreset/i.test(e.message) ? 'L\'IA a pris trop de temps ou la connexion a été interrompue, réessayez.' : e.message }); }
+    });
+
+    // Pages of the offer, and second language of a demo — see pages.js (called straight on the function, not through the 60 s proxy)
+    const big = express.json({ limit: '2mb' });
+    for (const [path, fn] of [['/pages', 'buildPages'], ['/translate', 'translateDemo']]) router.post(path, verifyToken, staff, big, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./pages')[fn](req.body || {})) }); }
+        catch (e) { console.error('[Demo pages]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
     });
 
     // Demo assistant: edit the demo open in the editor by talking to the AI (with images) — see assistant.js
     router.post('/assistant', verifyToken, staff, async (req, res) => {
-        try { res.json({ success: true, ...(await require('./assistant').demoAssistant(req.body || {})) }); }
+        try {
+            const out = await require('./assistant').demoAssistant(req.body || {});
+            // The conversation is kept on the demo, visible to the whole team (see assistant-log.js)
+            await require('./assistant-log').save(req.body?.demo?.id, req.user, { text: req.body?.message, images: (req.body?.images || []).length }, out).catch(e => console.warn('[Demo assistant log]', e.message));
+            res.json({ success: true, ...out });
+        }
         catch (e) { console.error('[Demo assistant]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
+    });
+    router.get('/:id/assistant/log', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, messages: await require('./assistant-log').list(req.params.id) }); }
+        catch (e) { res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
+    // Photo for the demo open in the editor (not written on the demo: the editor puts it in the form) — images.js
+    router.post('/images/draft', verifyToken, staff, express.json({ limit: '2mb' }), async (req, res) => {
+        try { res.json({ success: true, ...(await require('./images').draftImage(req.body?.demo, req.body || {})) }); }
+        catch (e) { console.error('[Demo images draft]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'image a pris trop de temps, réessayez.' : /safety|moderation|rejected/i.test(e.message) ? 'Image refusée par le filtre de sécurité, réessayez.' : e.message }); }
+    });
+
+    // AI audit of the demo open in the editor: what to fix before sending it to the prospect — audit.js
+    router.post('/audit', verifyToken, staff, express.json({ limit: '2mb' }), async (req, res) => {
+        try { res.json({ success: true, ...(await require('./audit').auditDemo(req.body?.demo)) }); }
+        catch (e) { console.error('[Demo audit]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'IA a pris trop de temps, réessayez.' : e.message }); }
     });
 
     // Demo ERP: AI config + fictional data (part = core, then activity)
@@ -427,6 +456,12 @@ function mountDemos(app, { verifyToken }) {
     router.post('/:id/images', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./images').generateImage(req.params.id, req.body || {})) }); }
         catch (e) { console.error('[Demo images]', e.message); res.status(e.status || 400).json({ success: false, error: /timed? ?out|aborted/i.test(e.message) ? 'L\'image a pris trop de temps, réessayez.' : /safety|moderation|rejected/i.test(e.message) ? 'Image refusée par le filtre de sécurité, réessayez.' : e.message }); }
+    });
+
+    // Hero video (staff): compresses an uploaded raw video in Storage (or URL) to a 5 s silent 720p MP4 + WebP poster
+    router.post('/hero-video', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./hero-video').compressHeroVideo(req.body || {})) }); }
+        catch (e) { console.error('[Demo hero video]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
     });
 
     // Live AI agent of a demo (public: website chat + "Test the agent"), rate limited in agent.js
@@ -479,7 +514,7 @@ function mountDemos(app, { verifyToken }) {
     router.post('/:id/track', express.text({ type: 'text/plain', limit: '4kb' }), async (req, res) => {
         try {
             const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-            res.json({ success: true, ...(await require('./tracking').track(req.params.id, body, { ua: String(req.headers['user-agent'] || '') })) });
+            res.json({ success: true, ...(await require('./tracking').track(req.params.id, body, { ua: String(req.headers['user-agent'] || ''), headers: req.headers })) });
         } catch (e) { res.status(e.status || 400).json({ success: false, error: e.status ? e.message : 'bad_request' }); }
     });
     router.post('/:id/video/view', async (req, res) => {
@@ -491,6 +526,44 @@ function mountDemos(app, { verifyToken }) {
     router.post('/:id/discovery', async (req, res) => {
         try { res.json({ success: true, ...(await require('./discovery').requestDiscovery(req.params.id, req.body || {}, { ip: String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() })) }); }
         catch (e) { if (e.status !== 400) console.error('[Demo discovery]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
+    // Public endpoint for demo sites (fallback when firestore.googleapis.com is blocked by client adblockers / content filters)
+    router.get('/public/:slugOrId', async (req, res) => {
+        try {
+            const target = String(req.params.slugOrId || '').trim().toLowerCase();
+            if (!target) return res.status(400).json({ success: false, error: 'target_required' });
+
+            // 1. Check direct doc ID
+            let snap = await db.collection('demos').doc(req.params.slugOrId).get();
+            if (snap.exists) {
+                return res.json({ success: true, demo: { ...snap.data(), id: snap.id } });
+            }
+
+            // 2. Query by slug
+            const querySnap = await db.collection('demos').where('slug', '==', target).limit(1).get();
+            if (!querySnap.empty) {
+                const doc = querySnap.docs[0];
+                return res.json({ success: true, demo: { ...doc.data(), id: doc.id } });
+            }
+
+            // 3. Fallback: match slug with or without hyphens (e.g. mpower-fitness <-> m-power-fitness)
+            const cleanTarget = target.replace(/[^a-z0-9]/g, '');
+            if (cleanTarget.length >= 3) {
+                const allRecent = await db.collection('demos').limit(100).get();
+                for (const doc of allRecent.docs) {
+                    const s = String(doc.data().slug || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    if (s && s === cleanTarget) {
+                        return res.json({ success: true, demo: { ...doc.data(), id: doc.id } });
+                    }
+                }
+            }
+
+            return res.status(404).json({ success: false, error: 'not_found' });
+        } catch (e) {
+            console.error('[Demo public lookup error]', e.message);
+            res.status(500).json({ success: false, error: 'server_error' });
+        }
     });
 
     // Confirmation email of the demo site's request form (public, one email per fresh request) — see mockup-email.js
@@ -533,4 +606,4 @@ function mountDemos(app, { verifyToken }) {
     console.log('[Demos] Routes mounted on /api/demos');
 }
 
-module.exports = { mountDemos, generateDemo, refImages, googleFix, respond, FONT_KEYS, COPY_KEYS, _crawl: crawl, _extract: extract, _slugify: slugify, _clean: clean };
+module.exports = { mountDemos, generateDemo, refImages, googleFix, respond, FONT_KEYS, COPY_KEYS, _crawl: crawl, _extract: extract, _fetchPage: fetchPage, _uniqueSlug: uniqueSlug, _slugify: slugify, _clean: clean };

@@ -14,6 +14,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
 import { mountDossier, DOSSIER_STYLES } from './quote_dossier.js?v=4';
+import './quote_opens.js?v=1';
 
 const isEn = () => localStorage.getItem('erp_lang') === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
@@ -53,7 +54,7 @@ function rememberOpen(q) {
 }
 function forgetOpen() { try { sessionStorage.removeItem(OPEN_KEY); } catch (_) { } }
 // Fields written by the server or the client page: never overwritten by the editor's auto-save
-const SERVER_FIELDS = ['publicToken', 'sentAt', 'validUntil', 'views', 'acceptance', 'acceptedAt', 'declined', 'depositPaidAt', 'depositAmount', 'depositSessionId', 'followup', 'followupsSent', 'lastEmailedAt', 'sentBy', 'convertedTo'];
+const SERVER_FIELDS = ['publicToken', 'sentAt', 'validUntil', 'views', 'acceptance', 'acceptedAt', 'declined', 'depositPaidAt', 'depositAmount', 'depositSessionId', 'followup', 'followupsSent', 'lastEmailedAt', 'sentBy', 'lastSend', 'convertedTo', 'projectPlan', 'planPending'];
 
 const STYLES = `
 .qe { position:fixed; inset:0; z-index:10000; background:var(--bg-dark, #0d0f12); color:var(--text-main, #fff); display:flex; flex-direction:column; }
@@ -261,19 +262,23 @@ export function openQuoteEditor(item, ctx) {
     const lineTitle = (it) => String(it.desc || '').split('\n')[0];
     const lineDetails = (it) => String(it.desc || '').split('\n').slice(1).join('\n');
     const setDesc = (it, title, details) => { it.desc = [title, details].filter(s => s !== undefined && s !== '').join('\n'); };
-    // One-time project lines and monthly services are totalled apart (deposit = one-time only), like the client page
+    // One-time project lines, monthly and yearly services are totalled apart (deposit = one-time only), like the client page
     function totals() {
         const sum = (list) => r2(list.reduce((n, i) => n + num(i.qty) * num(i.price), 0));
         const tax = (amount) => (q.taxes || []).map(t => ({ ...t, amount: r2(amount * num(t.rate) / 100) }));
-        const subtotal = sum(q.items.filter(i => !i.optional && !i.monthly));
+        const subtotal = sum(q.items.filter(i => !i.optional && !i.monthly && !i.yearly));
         const taxes = tax(subtotal);
         const total = r2(subtotal + taxes.reduce((n, t) => n + t.amount, 0));
         const mSub = sum(q.items.filter(i => !i.optional && i.monthly));
         const mTaxes = tax(mSub);
+        const ySub = sum(q.items.filter(i => !i.optional && i.yearly));
+        const yTaxes = tax(ySub);
         return {
             subtotal, taxes, total, deposit: r2(total * num(q.depositPercent) / 100),
             monthly: { subtotal: mSub, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) },
-            optional: sum(q.items.filter(i => i.optional && !i.monthly)), optionalMonthly: sum(q.items.filter(i => i.optional && i.monthly))
+            yearly: { subtotal: ySub, total: r2(ySub + yTaxes.reduce((n, t) => n + t.amount, 0)) },
+            optionalYearly: sum(q.items.filter(i => i.optional && i.yearly)),
+            optional: sum(q.items.filter(i => i.optional && !i.monthly && !i.yearly)), optionalMonthly: sum(q.items.filter(i => i.optional && i.monthly))
         };
     }
     const stage = () => q.declined ? 'declined' : q.depositPaidAt ? 'paid' : q.acceptance ? 'accepted' : q.views?.count ? 'opened' : q.sentAt ? 'sent' : 'draft';
@@ -285,11 +290,11 @@ export function openQuoteEditor(item, ctx) {
             clientName: q.clientName || '', clientCompany: q.clientCompany || '', clientEmail: (q.clientEmail || '').trim(), clientPhone: q.clientPhone || '',
             clientAddress: q.clientAddress || '', clientCity: q.clientCity || '', clientLanguage: q.clientLanguage === 'en' ? 'en' : 'fr',
             number: q.number, currency: curOf(q), status: q.status || 'Draft', notes: q.notes || '', intro: q.intro || '', scope: q.scope, timeline: q.timeline || '',
-            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) })),
+            items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : i.yearly ? { yearly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) })),
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
-            followupsEnabled: q.followupsEnabled !== false, ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
+            followupsEnabled: q.followupsEnabled !== false, ...(q.leadId ? { leadId: q.leadId } : {}), ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
             updatedAt: new Date().toISOString()
         };
         return out;
@@ -356,11 +361,14 @@ export function openQuoteEditor(item, ctx) {
     }
     function mainAction() {
         const s = stage();
-        if (s === 'accepted' || s === 'paid') return q.convertedTo
+        // « Accepted » / « Paid » set by hand in the settings counts too
+        const plan = q.id && !q.declined && (s === 'accepted' || s === 'paid' || ['Accepted', 'Paid'].includes(q.status))
+            ? `<button class="qe-btn ${s === 'accepted' || s === 'paid' ? 'main' : ''}" data-act="plan" title="${L('Tout ce que le client a accepté, planifié dans un prompt pour Claude Code ou Antigravity', 'Everything the client accepted, planned in a prompt for Claude Code or Antigravity')}"><span class="material-icons">terminal</span><span class="lbl">${L('Prompt de projet', 'Project prompt')}</span></button>` : '';
+        if (s === 'accepted' || s === 'paid') return plan + (q.convertedTo
             ? `<button class="qe-btn" data-act="openInvoice"><span class="material-icons">receipt</span><span class="lbl">${L('Voir la facture', 'View invoice')}</span></button>`
-            : `<button class="qe-btn ok" data-act="convert"><span class="material-icons">receipt_long</span><span class="lbl">${L('Convertir en facture', 'Convert to invoice')}</span></button>`;
-        if (s === 'draft') return `<button class="qe-btn main" data-act="send"><span class="material-icons">send</span><span class="lbl">${L('Envoyer au client', 'Send to client')}</span></button>`;
-        return `<button class="qe-btn main" data-act="send"><span class="material-icons">forward_to_inbox</span><span class="lbl">${L('Renvoyer', 'Send again')}</span></button>`;
+            : `<button class="qe-btn ok" data-act="convert"><span class="material-icons">receipt_long</span><span class="lbl">${L('Convertir en facture', 'Convert to invoice')}</span></button>`);
+        if (s === 'draft') return plan + `<button class="qe-btn main" data-act="send"><span class="material-icons">send</span><span class="lbl">${L('Envoyer au client', 'Send to client')}</span></button>`;
+        return plan + `<button class="qe-btn main" data-act="send"><span class="material-icons">forward_to_inbox</span><span class="lbl">${L('Renvoyer', 'Send again')}</span></button>`;
     }
     function paintTop() {
         const top = root.querySelector('.qe-top');
@@ -372,6 +380,7 @@ export function openQuoteEditor(item, ctx) {
                 <div class="qe-toptot" id="qe-toptot" title="${L('Total du projet, taxes incluses (options non cochées exclues)', 'Project total, taxes included (unselected options excluded)')}">${topTotalHtml()}</div>
                 <span class="qe-save" data-act="retry"></span>
                 <button class="qe-btn ai ${aiOpen ? 'on' : ''}" data-act="ai" title="${L('Assistant IA', 'AI assistant')}"><span class="material-icons">auto_awesome</span><span class="lbl">${L('Assistant IA', 'AI assistant')}</span></button>
+                <button class="qe-btn icon" data-act="chat" title="${L('Discuter avec le client', 'Chat with the client')}"><span class="material-icons">forum</span></button>
                 <button class="qe-btn icon" data-act="clientView" title="${L('Voir comme le client', 'View as the client')}"><span class="material-icons">visibility</span></button>
                 <button class="qe-btn icon" data-act="settings" title="${L('Paramètres', 'Settings')}"><span class="material-icons">tune</span></button>
                 <button class="qe-btn icon" data-act="more" title="${L('Plus d\'actions', 'More actions')}"><span class="material-icons">more_horiz</span></button>
@@ -401,6 +410,7 @@ export function openQuoteEditor(item, ctx) {
         return `<div class="qe-card qe-client">
             <span class="material-icons" style="color:var(--gold, #dfa53a); font-size:2rem;">storefront</span>
             <div class="who"><b>${esc(q.clientCompany || q.clientName)}</b>${lines.map(l => `<div>${esc(l)}</div>`).join('')}
+                ${q.lastSend?.at ? `<div style="color:#3ecf8e;">✓ ${L('Dernier envoi', 'Last sent')} : ${esc(sendWhen(q.lastSend.at))} → ${esc(q.lastSend.to)}${q.lastSend.cc?.length ? ` · CC ${esc(q.lastSend.cc.join(', '))}` : ''}</div>` : ''}
                 ${!q.clientEmail ? `<div style="color:#f5a524;">⚠ ${L('Pas de courriel : nécessaire pour envoyer la soumission', 'No email: needed to send the quote')}</div>` : ''}</div>
             <button class="qe-btn" data-act="editClient"><span class="material-icons">edit</span><span class="lbl">${L('Modifier', 'Edit')}</span></button>
         </div>`;
@@ -415,6 +425,7 @@ export function openQuoteEditor(item, ctx) {
                     ${(q.dossier?.phases || []).length ? `<select data-f="phase" title="${L('Étape de la stratégie', 'Strategy step')}">${q.dossier.phases.map((ph, k) => `<option value="${k}" ${Number(it.phase) === k ? 'selected' : ''}>${k + 1}. ${esc(ph.title || L('Étape', 'Step'))}</option>`).join('')}</select>` : ''}</div>
                 <div style="display:flex; align-items:center; gap:8px; margin-top:4px; padding-left:8px;">
                     <button class="qe-chip ${it.monthly ? 'on' : ''}" data-act="monthly" title="${L('Service mensuel : le prix est par mois, affiché à part du projet', 'Monthly service: the price is per month, shown apart from the project')}">${it.monthly ? L('✓ Mensuel', '✓ Monthly') : L('+ Mensuel', '+ Monthly')}</button>
+                    <button class="qe-chip ${it.yearly ? 'on' : ''}" data-act="yearly" title="${L('Service annuel : le prix est par an (domaine, boîte courriel), affiché à part du projet', 'Yearly service: the price is per year (domain, mailbox), shown apart from the project')}">${it.yearly ? L('✓ Annuel', '✓ Yearly') : L('+ Annuel', '+ Yearly')}</button>
                     <button class="qe-chip ${it.optional ? 'on' : ''}" data-act="opt" title="${L('Option : hors du total, le client peut l\'ajouter sur sa page', 'Optional: not in the total, the client can add it on their page')}">${it.optional ? L('✓ Option', '✓ Optional') : L('+ Option', '+ Optional')}</button>
                     <div class="qe-tools">
                         <button data-act="up" title="${L('Monter', 'Move up')}" ${i === 0 ? 'disabled' : ''}><span class="material-icons">arrow_upward</span></button>
@@ -425,9 +436,9 @@ export function openQuoteEditor(item, ctx) {
                 </div>
             </div>
             <div class="nums">
-                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>${curOf(q)}${it.monthly ? L(' / mois', ' / mo') : ''}</span></div>
+                <div class="qe-qp"><input class="qe-in qe-field" data-f="qty" type="number" step="any" min="0" value="${num(it.qty)}" title="${L('Quantité', 'Quantity')}"><span>×</span><input class="qe-in qe-field p" data-f="price" type="number" step="0.01" value="${num(it.price)}" title="${L('Prix unitaire avant taxes', 'Unit price before tax')}"><span>${curOf(q)}${it.monthly ? L(' / mois', ' / mo') : it.yearly ? L(' / an', ' / yr') : ''}</span></div>
                 <div class="qe-lp" title="${L('Forfait : valeur à la carte d\u2019une unité. Le client voit ce prix barré et son économie.', 'Pack: à la carte value of one unit. The client sees it struck through with the savings.')}"><span>${L('Valeur à la carte', 'À la carte value')}</span><input class="qe-in" data-f="listPrice" type="number" step="0.01" min="0" value="${it.listPrice || ''}" placeholder="—"></div>
-                <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total><span>${money(total)}</span>${it.monthly ? `<small style="color:var(--text-muted, #94a3b8); font-weight:600;">${L(' / mois', ' / month')}</small>` : ''}</div>
+                <div class="qe-lt ${it.optional ? 'opt' : ''}" data-total><span>${money(total)}</span>${it.monthly || it.yearly ? `<small style="color:var(--text-muted, #94a3b8); font-weight:600;">${it.monthly ? L(' / mois', ' / month') : L(' / an', ' / year')}</small>` : ''}</div>
             </div>
         </div>`;
     }
@@ -451,14 +462,15 @@ export function openQuoteEditor(item, ctx) {
         const t = totals();
         const prov = q.taxProvince === EXEMPT ? L('Aucune taxe', 'No tax') : q.taxProvince || L('Choisir la province', 'Pick the province');
         return `<div class="qe-tot">
-            <div class="qe-tl"><span>${t.monthly.subtotal ? L('Projet (paiement unique)', 'Project (one-time)') : L('Sous-total', 'Subtotal')}</span><b>${money(t.subtotal)}</b></div>
+            <div class="qe-tl"><span>${t.monthly.subtotal || t.yearly.subtotal ? L('Projet (paiement unique)', 'Project (one-time)') : L('Sous-total', 'Subtotal')}</span><b>${money(t.subtotal)}</b></div>
             ${t.taxes.map(x => `<div class="qe-tl dim"><span>${esc(x.name)} (${String(num(x.rate)).replace('.', isEn() ? '.' : ',')} %)</span><span>${money(x.amount)}</span></div>`).join('')}
             <div class="qe-tl dim"><span>${L('Devise', 'Currency')} : <b style="color:var(--gold, #dfa53a);">${curOf(q)}</b> · ${L('Taxes', 'Taxes')} : ${esc(prov)}</span><button class="qe-link" data-act="settings">${L('modifier', 'change')}</button></div>
             <div class="qe-tl big"><span>${L('Total', 'Total')}</span><b>${money(t.total)}</b></div>
-            ${t.deposit > 0 ? `<div class="qe-dep"><span>${L(`Acompte ${num(q.depositPercent)} % à l'acceptation`, `${num(q.depositPercent)}% deposit on acceptance`)}</span><b>${money(t.deposit)}</b></div>` : ''}
+            ${t.subtotal > 0 ? `<div class="qe-dep" style="align-items:center;"><span style="display:flex; align-items:center; gap:6px;">${L('Acompte', 'Deposit')}<input class="qe-in qe-field" id="qe-dep-pct" type="number" min="0" max="100" step="5" value="${num(q.depositPercent)}" title="${L('Pourcentage du projet payé à l’acceptation (0 = aucun acompte)', 'Share of the project paid on acceptance (0 = no deposit)')}" style="width:62px; padding:3px 6px; text-align:right;">%${L(' à l’acceptation', ' on acceptance')}</span><b data-dep>${t.deposit > 0 ? money(t.deposit) : L('Aucun', 'None')}</b></div>` : ''}
             ${t.monthly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services mensuels', 'Monthly services')}${num(q.commitmentMonths) ? `<br><small style="color:var(--text-muted, #94a3b8);">${L(`engagement ${num(q.commitmentMonths)} mois`, `${num(q.commitmentMonths)}-month commitment`)}</small>` : ''}</span><span style="text-align:right;"><b>${money(t.monthly.subtotal)}${L(' / mois', ' / month')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.monthly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
+            ${t.yearly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services annuels', 'Yearly services')}</span><span style="text-align:right;"><b>${money(t.yearly.subtotal)}${L(' / an', ' / year')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.yearly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
             ${fxHtml(t)}
-            ${t.optional + t.optionalMonthly > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>${[t.optional ? `+ ${money(t.optional)}` : '', t.optionalMonthly ? `+ ${money(t.optionalMonthly)}${L(' / mois', ' / mo')}` : ''].filter(Boolean).join(' · ')}</span></div>` : ''}
+            ${t.optional + t.optionalMonthly + t.optionalYearly > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>${[t.optional ? `+ ${money(t.optional)}` : '', t.optionalMonthly ? `+ ${money(t.optionalMonthly)}${L(' / mois', ' / mo')}` : '', t.optionalYearly ? `+ ${money(t.optionalYearly)}${L(' / an', ' / yr')}` : ''].filter(Boolean).join(' · ')}</span></div>` : ''}
         </div>`;
     }
     function paintDoc() {
@@ -502,7 +514,7 @@ export function openQuoteEditor(item, ctx) {
     function topTotalHtml() {
         const t = totals();
         // USD already reads "US$" / "$ US"; CAD gets its code so it is never mistaken for USD
-        return `<b>${money(t.total)}${curOf(q) === 'CAD' ? ' <span style="font-size:.7rem; font-weight:700;">CAD</span>' : ''}</b>${t.monthly.subtotal ? `<small>+ ${money(t.monthly.total)}${L(' / mois', ' / mo')}</small>` : `<small>${L('Total', 'Total')}${(q.taxes || []).length ? L(', taxes incl.', ', tax incl.') : ''}</small>`}${curOf(q) === 'USD' && FX ? `<small title="${L('Taux Banque du Canada', 'Bank of Canada rate')} ${FX.date}">≈ ${cad(t.total * FX.rate)} CAD</small>` : ''}`;
+        return `<b>${money(t.total)}${curOf(q) === 'CAD' ? ' <span style="font-size:.7rem; font-weight:700;">CAD</span>' : ''}</b>${t.monthly.subtotal || t.yearly.subtotal ? `<small>${[t.monthly.subtotal ? `+ ${money(t.monthly.total)}${L(' / mois', ' / mo')}` : '', t.yearly.subtotal ? `+ ${money(t.yearly.total)}${L(' / an', ' / yr')}` : ''].filter(Boolean).join(' ')}</small>` : `<small>${L('Total', 'Total')}${(q.taxes || []).length ? L(', taxes incl.', ', tax incl.') : ''}</small>`}${curOf(q) === 'USD' && FX ? `<small title="${L('Taux Banque du Canada', 'Bank of Canada rate')} ${FX.date}">≈ ${cad(t.total * FX.rate)} CAD</small>` : ''}`;
     }
     // CAD equivalent of a USD quote (for Benjamin only)
     function fxHtml(t) {
@@ -513,6 +525,7 @@ export function openQuoteEditor(item, ctx) {
             <div class="qe-tl" style="margin:0 0 4px;"><span><span class="material-icons" style="font-size:.95rem; vertical-align:-3px; color:var(--text-muted, #94a3b8);">lock</span> ${L('Pour vous : équivalent en CAD', 'For you: CAD equivalent')}</span><b>${cad(t.total * FX.rate)}</b></div>
             ${t.deposit > 0 ? `<div class="qe-tl dim" style="margin:0;"><span>${L('Acompte', 'Deposit')}</span><span>${cad(t.deposit * FX.rate)}</span></div>` : ''}
             ${t.monthly.subtotal ? `<div class="qe-tl dim" style="margin:0;"><span>${L('Mensuel', 'Monthly')}</span><span>${cad(t.monthly.total * FX.rate)}${L(' / mois', ' / mo')}</span></div>` : ''}
+            ${t.yearly.subtotal ? `<div class="qe-tl dim" style="margin:0;"><span>${L('Annuel', 'Yearly')}</span><span>${cad(t.yearly.total * FX.rate)}${L(' / an', ' / yr')}</span></div>` : ''}
             <div style="color:var(--text-muted, #94a3b8); font-size:.72rem; margin-top:4px;">${L(`Taux Banque du Canada du ${FX.date} : 1 USD = ${rate} CAD. Non affiché au client.`, `Bank of Canada rate of ${FX.date}: 1 USD = ${rate} CAD. Not shown to the client.`)}</div>
         </div>`;
     }
@@ -538,7 +551,7 @@ export function openQuoteEditor(item, ctx) {
             // The assistant may drop benefit / phase: keep the ones of the same line (same title) if it does
             const old = q.items.find(o => lineTitle(o) === String(i.desc || '').split('\n')[0]) || {};
             const benefit = i.benefit || old.benefit, phase = Number.isInteger(i.phase) ? i.phase : old.phase;
-            return { desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : {}), ...(benefit ? { benefit } : {}), ...(Number.isInteger(phase) ? { phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) };
+            return { desc: i.desc, qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : i.yearly ? { yearly: true } : {}), ...(benefit ? { benefit } : {}), ...(Number.isInteger(phase) ? { phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) };
         });
         if ('commitmentMonths' in p) q.commitmentMonths = p.commitmentMonths;
         if ('intro' in p) q.intro = p.intro;
@@ -674,24 +687,89 @@ export function openQuoteEditor(item, ctx) {
                 }));
             });
     }
+    /** Confirmation before sending, with the CC field. Resolves the list of copies, or null when cancelled. */
+    function askSend(t, again) {
+        const KEY = 'qe_send_cc';
+        let saved = null;
+        try { saved = localStorage.getItem(KEY); } catch (_) { }
+        const val = saved ?? (auth.currentUser?.email || '');
+        return new Promise(resolve => {
+            let result = null;
+            const close = dialog(`
+                <h3>${again ? L('Renvoyer la soumission', 'Send the quote again') : L('Envoyer la soumission', 'Send the quote')}</h3>
+                <div style="font-size:.9rem; line-height:1.6;">
+                    <div>${L('À', 'To')} : <b>${esc(q.clientEmail)}</b></div>
+                    <label style="display:block; margin:12px 0;"><span class="qe-lbl">${L('CC (adresses séparées par des virgules, visibles par le client)', 'CC (addresses separated by commas, visible to the client)')}</span>
+                        <input class="qe-in" name="cc" value="${esc(val)}" placeholder="nom@exemple.com" autocomplete="off"></label>
+                    <div data-err style="color:#ef4444; font-size:.82rem; display:none; margin-bottom:8px;"></div>
+                    <div>${L(`Le client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne${t.deposit > 0 ? ` et payer l'acompte de ${money(t.deposit)}` : ''}.`, `The client gets an email with a link to view it, pick options, accept it online${t.deposit > 0 ? ` and pay the ${money(t.deposit)} deposit` : ''}.`)}</div>
+                    <div>${L('Total', 'Total')} : <b>${money(t.total)}</b>${t.monthly.subtotal ? ` + ${money(t.monthly.total)}${L(' / mois', ' / month')}` : ''}${t.yearly.subtotal ? ` + ${money(t.yearly.total)}${L(' / an', ' / year')}` : ''}</div>
+                    <div style="margin-top:8px; color:var(--text-muted, #94a3b8);">${L(`Devise : ${curOf(q)}. Vérifiez : client aux États-Unis = USD, au Canada = CAD.`, `Currency: ${curOf(q)}. Check: client in the US = USD, in Canada = CAD.`)}</div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:18px;"><button class="qe-btn" data-x>${L('Annuler', 'Cancel')}</button><button class="qe-btn main" data-ok><span class="material-icons">send</span>${L('Envoyer', 'Send')}</button></div>`,
+            (ov, done) => {
+                ov.querySelector('[data-ok]').addEventListener('click', () => {
+                    const raw = ov.querySelector('[name=cc]').value;
+                    const list = raw.split(/[,;\s]+/).filter(Boolean);
+                    const bad = list.find(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) || (list.length > 5 && L('cinq adresses au maximum', 'five addresses at most'));
+                    if (bad) { const er = ov.querySelector('[data-err]'); er.textContent = `${L('CC invalide', 'Invalid CC')} : ${bad}`; er.style.display = ''; return ov.querySelector('[name=cc]').focus(); }
+                    try { localStorage.setItem(KEY, list.join(', ')); } catch (_) { }
+                    result = list; done();
+                });
+                new MutationObserver((_, o) => { if (!ov.isConnected) { o.disconnect(); resolve(result); } }).observe(document.body, { childList: true });
+            });
+        });
+    }
+    const sendWhen = (iso) => new Date(iso).toLocaleString(isEn() ? 'en-CA' : 'fr-CA', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    /** Confirmation after sending. Follows the delivery for about a minute while it stays open. */
+    function sentDialog(s) {
+        dialog(`
+            <h3 style="color:#3ecf8e; display:flex; align-items:center; gap:8px;"><span class="material-icons">check_circle</span>${L('Soumission envoyée', 'Quote sent')}</h3>
+            <div style="font-size:.92rem; line-height:1.7;">
+                <div>${L('À', 'To')} : <b>${esc(s.to)}</b></div>
+                <div>CC : <b>${s.cc?.length ? esc(s.cc.join(', ')) : L('aucune', 'none')}</b></div>
+                <div>${L('Le', 'On')} ${esc(sendWhen(s.at))}</div>
+                <div data-state style="margin-top:10px; color:var(--text-muted, #94a3b8);">${L('Acceptée par le service de courriel. Vérification de la livraison…', 'Accepted by the mail service. Checking delivery…')}</div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:18px;"><button class="qe-btn main" data-x>OK</button></div>`,
+        async (ov) => {
+            const set = (text, color) => { const el = ov.querySelector('[data-state]'); el.textContent = text; el.style.color = color || ''; };
+            for (let n = 0; n < 12; n++) {
+                await new Promise(r => setTimeout(r, 5000));
+                if (!ov.isConnected) return;
+                const d = await fetch(`${API_BASE}/api/quotes/${q.id}/send-status`, { headers: { Authorization: `Bearer ${await token()}` } }).then(r => r.json()).catch(() => ({}));
+                if (['delivered', 'opened', 'clicked'].includes(d.event)) return set(L('✓ Courriel livré.', '✓ Email delivered.'), '#3ecf8e');
+                if (['bounced', 'complained', 'failed', 'suppressed', 'canceled'].includes(d.event)) return set(L('⚠ Courriel rejeté : vérifiez l\'adresse du client et celles en CC.', '⚠ Email rejected: check the client and CC addresses.'), '#ef4444');
+            }
+            if (ov.isConnected) set(L('Acceptée par le service de courriel. Livraison non confirmée pour l\'instant.', 'Accepted by the mail service. Delivery not confirmed yet.'), '#f5a524');
+        });
+    }
+    function failedDialog(message) {
+        dialog(`
+            <h3 style="color:#ef4444; display:flex; align-items:center; gap:8px;"><span class="material-icons">error</span>${L('Soumission non envoyée', 'Quote not sent')}</h3>
+            <div style="font-size:.92rem; line-height:1.6;">${esc(message)}</div>
+            <div style="display:flex; justify-content:flex-end; margin-top:18px;"><button class="qe-btn main" data-x>OK</button></div>`, () => { });
+    }
     async function send() {
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.clientEmail || '')) { editingClient = true; paintDoc(); window.showToast?.(L('Ajoutez le courriel du client.', 'Add the client email.'), 'error'); root.querySelector('[data-c=clientEmail]')?.focus(); return; }
         if (!q.items.length) return window.showToast?.(L('Ajoutez au moins une ligne.', 'Add at least one line.'), 'error');
         if (!q.taxProvince) { window.showToast?.(L('Choisissez la province pour les taxes.', 'Pick the province for taxes.'), 'error'); return settings(() => send()); }
         const t = totals();
         const again = !!q.sentAt;
-        if (!await erpConfirm(L(`${again ? 'Renvoyer' : 'Envoyer'} la soumission à ${q.clientEmail} ?\n\nLe client reçoit un courriel avec un lien pour la consulter, choisir les options, l'accepter en ligne${t.deposit > 0 ? ` et payer l'acompte de ${money(t.deposit)}` : ''}.\nTotal : ${money(t.total)}.\n\nDevise : ${curOf(q)}. Vérifiez : client aux États-Unis = USD, au Canada = CAD.`, `${again ? 'Send again' : 'Send'} the quote to ${q.clientEmail}?\n\nThe client gets an email with a link to view it, pick options, accept it online${t.deposit > 0 ? ` and pay the ${money(t.deposit)} deposit` : ''}.\nTotal: ${money(t.total)}.\n\nCurrency: ${curOf(q)}. Check: client in the US = USD, in Canada = CAD.`))) return;
+        const cc = await askSend(t, again);
+        if (!cc) return;
         const btn = root.querySelector('[data-act=send]');
         if (btn) { btn.disabled = true; btn.innerHTML = `<span class="material-icons rotating">refresh</span><span class="lbl">${L('Envoi…', 'Sending…')}</span>`; }
         try {
             saveState = 'pending'; await flush();
-            if (!q.id) throw new Error(L('Enregistrement impossible.', 'Could not save.'));
-            const res = await fetch(`${API_BASE}/api/quotes/${q.id}/send`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}` } });
+            if (!q.id || saveState === 'error') throw new Error(L('La soumission n\'a pas pu être enregistrée : rien n\'a été envoyé.', 'The quote could not be saved: nothing was sent.'));
+            const res = await fetch(`${API_BASE}/api/quotes/${q.id}/send`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ cc }) });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
-            Object.assign(q, { status: 'Sent', sentAt: data.sentAt, validUntil: data.validUntil, publicToken: data.url.split('q=')[1], declined: null });
-            window.showToast?.(L('Soumission envoyée au client.', 'Quote sent to the client.'), 'success');
-        } catch (e) { window.showToast?.(e.message, 'error'); }
+            Object.assign(q, { status: 'Sent', sentAt: data.sentAt, validUntil: data.validUntil, lastSend: data.lastSend, declined: null });
+            paintTop(); paintDoc();
+            return sentDialog(data.lastSend);
+        } catch (e) { failedDialog(e.message); }
         paintTop();
     }
     async function convert() {
@@ -755,19 +833,82 @@ export function openQuoteEditor(item, ctx) {
                 if (!res.ok || j.success === false) throw new Error(j.error || `HTTP ${res.status}`);
                 q.publicToken = j.token;
             }
-            const url = `${location.origin}/quote.html?q=${q.publicToken}&preview=1`;
+            const url = `${location.origin}/q/${q.number || q.publicToken}?preview=1`;
             if (w) w.location.href = url; else window.open(url, '_blank');
         } catch (e) {
             w?.close();
             window.showToast?.(e.message, 'error');
         }
     }
+    /** Project prompt of the accepted quote: written by the server, copied or downloaded here. */
+    function projectPlan() {
+        dialog(`<h3 style="display:flex; align-items:center; gap:8px;"><span class="material-icons" style="color:var(--gold, #dfa53a);">terminal</span>${L('Prompt de projet', 'Project prompt')}</h3><div data-body></div>`, (ov) => {
+            ov.querySelector('.qe-dlg').style.width = 'min(920px, 100%)';
+            const body = ov.querySelector('[data-body]');
+            let tool = 'claude', d = null;
+            const call = async (method) => {
+                const res = await fetch(`${API_BASE}/api/quotes/${q.id}/plan`, { method, headers: { Authorization: `Bearer ${await token()}` } });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
+                return data;
+            };
+            const note = (text, color = '#f5a524') => `<div style="color:${color}; font-size:.84rem; margin-bottom:8px;">${text}</div>`;
+            const busy = (text) => { body.innerHTML = `<div style="padding:28px 0; text-align:center; color:var(--text-muted, #94a3b8);"><span class="material-icons rotating">refresh</span><br>${text}</div>`; };
+            const write = async () => {
+                busy(L('Planification de tout ce que le client a accepté… (jusqu\'à une minute)', 'Planning everything the client accepted… (up to a minute)'));
+                try { await flush(); if (saveState === 'error') throw new Error(L('La soumission n\'a pas pu être enregistrée.', 'The quote could not be saved.')); d = await call('POST'); } catch (e) { if (!ov.isConnected) return; body.innerHTML = note(esc(e.message), '#ef4444') + `<button class="qe-btn main" data-write>${L('Réessayer', 'Try again')}</button>`; body.querySelector('[data-write]').onclick = write; return; }
+                if (ov.isConnected) paint();
+            };
+            function paint() {
+                if (!d.prompts) {
+                    body.innerHTML = (d.pending ? note(L('Le plan se prépare automatiquement depuis l\'acceptation. Vous pouvez aussi le créer maintenant.', 'The plan is being prepared since the acceptance. You can also create it now.'), 'var(--text-muted, #94a3b8)') : '') +
+                        `<p style="font-size:.9rem; line-height:1.6;">${L('Toutes les lignes acceptées (et les options choisies) sont planifiées par phases, avec un contrôle final, dans un prompt à coller dans Claude Code ou Antigravity.', 'All accepted lines (and the options picked) are planned in phases, with a final check, in a prompt to paste in Claude Code or Antigravity.')}</p><button class="qe-btn main" data-write>${L('Créer le prompt', 'Create the prompt')}</button>`;
+                    body.querySelector('[data-write]').onclick = write;
+                    return;
+                }
+                body.innerHTML = `
+                    ${d.stale ? note(L('⚠ La soumission a changé depuis ce plan : refaites-le.', '⚠ The quote changed since this plan: write it again.')) : ''}
+                    ${d.noOptions ? note(L('Acceptée à la main : les options ne sont pas dans le prompt.', 'Accepted by hand: the options are not in the prompt.')) : ''}
+                    ${d.depositDue ? note(L('L\'acompte n\'est pas encore payé.', 'The deposit is not paid yet.')) : ''}
+                    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+                        <button class="qe-chip ${tool === 'claude' ? 'on' : ''}" data-t="claude">Claude Code</button>
+                        <button class="qe-chip ${tool === 'antigravity' ? 'on' : ''}" data-t="antigravity">Antigravity</button>
+                        <span style="font-size:.8rem; color:var(--text-muted, #94a3b8);">${d.plan.requirements} ${L('exigences', 'requirements')} · ${d.plan.phases} phases · ${d.plan.tasks} ${L('tâches', 'tasks')}${d.plan.questions ? ` · ${d.plan.questions} questions` : ''} · ${esc(sendWhen(d.plan.at))}</span>
+                    </div>
+                    <textarea class="qe-in" data-prompt spellcheck="false" style="width:100%; height:50vh; resize:vertical; font-family:ui-monospace, Consolas, monospace; font-size:.8rem; line-height:1.5;">${esc(d.prompts[tool])}</textarea>
+                    <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:14px;">
+                        <button class="qe-btn" data-write><span class="material-icons">refresh</span>${L('Refaire le plan', 'Write again')}</button>
+                        <button class="qe-btn" data-dl><span class="material-icons">download</span>.md</button>
+                        <button class="qe-btn main" data-cp><span class="material-icons">content_copy</span>${L('Copier le prompt', 'Copy the prompt')}</button>
+                    </div>`;
+                const ta = body.querySelector('[data-prompt]');
+                ta.oninput = () => { d.prompts[tool] = ta.value; };
+                body.querySelectorAll('[data-t]').forEach(b => { b.onclick = () => { tool = b.dataset.t; paint(); }; });
+                body.querySelector('[data-write]').onclick = write;
+                body.querySelector('[data-cp]').onclick = async () => {
+                    try { await navigator.clipboard.writeText(ta.value); window.showToast?.(L('Prompt copié.', 'Prompt copied.'), 'success'); } catch (_) { ta.select(); window.showToast?.(L('Copie bloquée : utilisez Ctrl+C.', 'Copy blocked: use Ctrl+C.'), 'error'); }
+                };
+                body.querySelector('[data-dl]').onclick = () => {
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(new Blob([ta.value], { type: 'text/markdown' }));
+                    a.download = `${d.filename}-${tool}.md`;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+                };
+            }
+            (async () => {
+                busy(L('Chargement…', 'Loading…'));
+                try { d = await call('GET'); if (ov.isConnected) paint(); } catch (e) { if (ov.isConnected) body.innerHTML = note(esc(e.message), '#ef4444'); }
+            })();
+        });
+    }
     function more(anchor) {
-        const link = q.publicToken && q.sentAt ? `${location.origin}/quote.html?q=${q.publicToken}` : null;
+        const link = (q.publicToken || q.number) && q.sentAt ? `${location.origin}/q/${q.number || q.publicToken}` : null;
         menu(anchor, [
             { k: 'page', icon: 'visibility', label: L('Voir comme le client', 'View as the client'), run: clientView },
             { k: 'pdf', icon: 'picture_as_pdf', label: L('Aperçu PDF', 'PDF preview'), run: previewPdf },
             ...(link ? [
+                { k: 'opens', icon: 'travel_explore', label: L('Qui l\'a ouverte ?', 'Who opened it?'), run: () => window.openQuoteOpens(q.id, { title: `#${q.number || ''} · ${q.clientName || ''}`, onChange: () => { q.views = { count: 0 }; paintTop(); } }) },
                 { k: 'copy', icon: 'link', label: L('Copier le lien client', 'Copy the client link'), run: async () => { await navigator.clipboard.writeText(link).catch(() => { }); window.showToast?.(L('Lien copié.', 'Link copied.'), 'success'); } }
             ] : []),
             '-',
@@ -809,10 +950,12 @@ export function openQuoteEditor(item, ctx) {
         switch (act) {
             case 'close': return close();
             case 'retry': if (saveState === 'error') { saveState = 'pending'; flush(); } return;
+            case 'chat': return import('./prospect_chat.js?v=1').then(m => m.openQuoteChat(q)).catch(e => window.showToast?.(e.message, 'error'));
             case 'ai': aiOpen = !aiOpen; paintTop(); paintDoc(); return paintAi();
             case 'settings': return settings();
             case 'more': return more(b);
             case 'clientView': return clientView();
+            case 'plan': return projectPlan();
             case 'send': return send();
             case 'convert': return convert();
             case 'openInvoice': dispose(); return ctx.onOpenInvoice?.({ id: q.convertedTo });
@@ -825,6 +968,7 @@ export function openQuoteEditor(item, ctx) {
             case 'monthly': {
                 const it = q.items[i];
                 it.monthly = !it.monthly;
+                delete it.yearly;
                 // Old style "Agent IA / mois" x 12: becomes 349 $ / month, the 12 months become the commitment
                 if (it.monthly && num(it.qty) > 1 && /\/\s*(mois|month)/i.test(lineTitle(it))) {
                     if (!num(q.commitmentMonths)) q.commitmentMonths = Math.round(num(it.qty));
@@ -832,6 +976,11 @@ export function openQuoteEditor(item, ctx) {
                     setDesc(it, lineTitle(it).replace(/\s*\/\s*(mois|month)\b/i, '').trim(), lineDetails(it));
                 }
                 if (!it.monthly) delete it.monthly;
+                return relines();
+            }
+            case 'yearly': {
+                const it = q.items[i];
+                if (it.yearly) delete it.yearly; else { it.yearly = true; delete it.monthly; }
                 return relines();
             }
             case 'up': if (i > 0) { [q.items[i - 1], q.items[i]] = [q.items[i], q.items[i - 1]]; relines(); } return;
@@ -862,6 +1011,13 @@ export function openQuoteEditor(item, ctx) {
             return changed();
         }
         if (el.dataset.c) { q[el.dataset.c] = el.value; return changed(); }
+        if (el.id === 'qe-dep-pct') {
+            q.depositPercent = Math.min(100, Math.max(0, num(el.value)));
+            const t = totals(), out = el.closest('.qe-dep')?.querySelector('[data-dep]');
+            if (out) out.textContent = t.deposit > 0 ? money(t.deposit) : L('Aucun', 'None');
+            paintTopTotal();
+            return changed();
+        }
         if (el.id === 'qe-find') {
             const term = el.value.trim().toLowerCase();
             const box = root.querySelector('#qe-found');
@@ -875,6 +1031,8 @@ export function openQuoteEditor(item, ctx) {
         }
     });
     root.addEventListener('focusout', (e) => {
+        if (e.target.id === 'qe-dep-pct') paintTotals(); // CAD deposit in the "for you" box
+
         if (e.target.dataset?.c === 'clientName' || e.target.dataset?.c === 'clientCompany') paintTopTitle();
         if (e.target.id === 'qe-find') setTimeout(() => { const box = root.querySelector('#qe-found'); if (box) box.style.display = 'none'; }, 200);
     });

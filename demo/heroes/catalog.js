@@ -3,8 +3,8 @@
  * them, the Quasar AI changes them, the hero modules read them).
  *
  * A demo stores its designs, in the order the prospect sees them (the first one is the recommended one):
- *   demos/{id}.designs = [{ hero: 'kinetic', params: { titleScale: 120, … } }, …]
- * No designs → the two classic designs (immersive + editorial) as before.
+ *   demos/{id}.designs = [{ hero: 'classic-immersive', params: { overlay: 70, … } }]
+ * One design only: "Classique immersif" (full-width photo, text over its lower part).
  *
  * Setting types: range { min, max, step, unit }, select { options: [[value, fr, en]] }, bool, color ('' = brand),
  * image ('' = the demo's hero photo; else one of the demo's photos), focus ({ x, y } in % of the photo: the point that
@@ -22,82 +22,77 @@ const RATING = b('showRating', 'Afficher la note', 'Show the rating', true);
 const SUB = b('showSub', 'Afficher le sous-titre', 'Show the subheading', true);
 const FOCUS = { key: 'focus', type: 'focus', fr: 'Point fort de la photo (reste visible au recadrage, ex. sur téléphone)', en: 'Photo focal point (stays visible when cropped, e.g. on a phone)', def: { x: 50, y: 50 } };
 
+// Only "Classique immersif" since 2026-11-28 (the other heroes and their modules were removed)
 export const HEROES = [
-    { id: 'classic-immersive', fr: 'Classique immersif', en: 'Classic immersive', dfr: 'Photo plein écran, texte par-dessus : le design actuel.', den: 'Full-screen photo with the text on it: the current design.', dark: true, classic: 'immersive', params: [FOCUS] },
-    { id: 'classic-editorial', fr: 'Classique éditorial', en: 'Classic editorial', dfr: 'Texte à côté d’une photo encadrée : le design actuel.', den: 'Text beside a framed photo: the current design.', dark: false, classic: 'editorial', params: [FOCUS] },
-    {
-        id: 'kinetic', fr: 'Typographie cinétique', en: 'Kinetic type', dark: true,
-        dfr: 'Titre géant lettre par lettre, la photo vit dans les lettres et suit le doigt ou la souris.', den: 'Giant letter-by-letter headline with the photo inside the letters, following the finger or mouse.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SPEED, SUB, RATING,
-            s('font', 'Police du titre', 'Headline font', [['anton', 'Anton (condensée)', 'Anton (condensed)'], ['unbounded', 'Unbounded (large)', 'Unbounded (wide)'], ['syne', 'Syne (artistique)', 'Syne (artsy)'], ['bricolage', 'Bricolage (moderne)', 'Bricolage (modern)'], ['fraunces', 'Fraunces (élégante)', 'Fraunces (elegant)']], 'anton'),
-            r('parallax', 'Mouvement de la photo', 'Photo movement', 0, 200, 10, 100, '%'),
-            s('bg', 'Fond', 'Background', [['dark', 'Noir', 'Black'], ['brand', 'Couleur de la marque', 'Brand colour'], ['light', 'Clair', 'Light']], 'dark'),
-            b('band', 'Bande des services', 'Services band', true)]
-    },
-    {
-        id: 'liquid', fr: 'Photo liquide', en: 'Liquid photo', dark: true,
-        dfr: 'La photo ondule comme de l’eau sous le doigt ou la souris, avec un léger prisme.', den: 'The photo ripples like water under the finger or mouse, with a light prism.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SPEED, SUB, RATING,
-            r('strength', 'Force des ondes', 'Ripple strength', 0, 250, 10, 100, '%'),
-            r('prism', 'Effet prisme', 'Prism effect', 0, 250, 10, 100, '%'),
-            r('shade', 'Assombrissement', 'Darkening', 0, 100, 5, 55, '%'),
-            s('align', 'Alignement du texte', 'Text alignment', [['left', 'Gauche', 'Left'], ['center', 'Centré', 'Centred']], 'left')]
-    },
-    {
-        id: 'dive', fr: 'La plongée', en: 'The dive', dark: false,
-        dfr: 'Au défilement, la photo s’ouvre en plein écran, le titre s’écarte et les services défilent par-dessus.', den: 'On scroll the photo opens to full screen, the headline parts and the services rise over it.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SUB, RATING,
-            r('length', 'Longueur du défilement', 'Scroll length', 2, 6, 0.2, 3.6, ' écrans'),
-            r('services', 'Services montrés', 'Services shown', 0, 6, 1, 4),
-            r('window', 'Fenêtre de départ', 'Starting window', 20, 80, 5, 40, '%'),
-            s('bg', 'Fond', 'Background', [['light', 'Clair', 'Light'], ['dark', 'Sombre', 'Dark'], ['brand', 'Couleur de la marque', 'Brand colour']], 'light')]
-    },
-    {
-        id: 'float', fr: 'Galerie en apesanteur', en: 'Zero-gravity gallery', dark: true,
-        dfr: 'Les photos flottent en 3D autour du titre et pivotent avec le doigt, la souris ou l’inclinaison.', den: 'The photos float in 3D around the headline and swing with the finger, mouse or tilt.',
-        params: [TITLE, ACCENT, SPEED, SUB, RATING,
-            r('cards', 'Nombre de photos', 'Number of photos', 3, 10, 1, 10),
-            r('depth', 'Profondeur 3D', '3D depth', 0, 250, 10, 100, '%'),
-            r('drift', 'Flottement', 'Drift', 0, 250, 10, 100, '%'),
-            s('bg', 'Fond', 'Background', [['brand', 'Couleur de la marque', 'Brand colour'], ['dark', 'Noir', 'Black'], ['light', 'Clair', 'Light']], 'brand')]
-    },
-    {
-        id: 'spotlight', fr: 'Projecteur', en: 'Spotlight', dark: true,
-        dfr: 'Écran sombre : une lumière suit le doigt ou la souris et révèle la photo en couleur.', den: 'Dark screen: a light follows the finger or mouse and reveals the photo in colour.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SPEED, SUB, RATING,
-            r('size', 'Taille de la lumière', 'Light size', 40, 250, 10, 100, '%'),
-            r('dark', 'Noirceur du fond', 'Background darkness', 30, 100, 5, 84, '%'),
-            b('halo', 'Halo coloré', 'Coloured halo', true),
-            b('grain', 'Grain film', 'Film grain', true)]
-    },
-    {
-        id: 'bento', fr: 'Bento vivant', en: 'Living bento', dark: false,
-        dfr: 'Grille de tuiles vivantes : titre, photo, note qui compte, ville, services, assistant 24/7.', den: 'Grid of living tiles: headline, photo, counting rating, city, services, 24/7 assistant.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SPEED, RATING,
-            s('theme', 'Ambiance', 'Mood', [['light', 'Claire', 'Light'], ['dark', 'Sombre', 'Dark']], 'light'),
-            s('head', 'Tuile du titre', 'Headline tile', [['brand', 'Couleur de la marque', 'Brand colour'], ['dark', 'Sombre', 'Dark'], ['photo', 'Sur la photo', 'On the photo']], 'brand'),
-            r('gap', 'Espacement', 'Spacing', 0, 300, 10, 100, '%'),
-            b('tilt', 'Inclinaison au survol', 'Tilt on hover', true)]
-    },
-    {
-        id: 'marquee', fr: 'Éditorial XXL', en: 'Editorial XXL', dark: false,
-        dfr: 'Mots géants qui glissent, photo qui monte dans une arche, badge rond qui tourne.', den: 'Giant sliding words, photo rising in an arch, spinning round badge.',
-        params: [TITLE, PHOTO, FOCUS, ACCENT, SPEED, SUB, RATING,
-            s('bg', 'Fond', 'Background', [['cream', 'Crème', 'Cream'], ['white', 'Blanc', 'White'], ['dark', 'Sombre', 'Dark'], ['brand', 'Couleur de la marque', 'Brand colour']], 'cream'),
-            s('shape', 'Forme de la photo', 'Photo shape', [['arch', 'Arche', 'Arch'], ['circle', 'Cercle', 'Circle'], ['rect', 'Rectangle', 'Rectangle']], 'arch'),
-            r('photoSize', 'Taille de la photo', 'Photo size', 60, 160, 5, 100, '%'),
-            b('outline', 'Mots en contour', 'Outlined words', true)]
-    },
-    {
-        id: 'carousel', fr: 'Carrousel 3D', en: '3D carousel', dark: true,
-        dfr: 'Les services tournent sur un cylindre 3D, à faire tourner au doigt.', den: 'The services turn on a 3D cylinder you spin with a finger.',
-        params: [TITLE, ACCENT, SPEED, SUB, RATING,
-            r('cards', 'Nombre de cartes', 'Number of cards', 4, 10, 1, 8),
-            r('size', 'Taille des cartes', 'Card size', 60, 160, 5, 100, '%'),
-            r('tiltX', 'Inclinaison', 'Tilt', -25, 25, 1, -6, '°'),
-            s('bg', 'Fond', 'Background', [['dark', 'Noir', 'Black'], ['brand', 'Couleur de la marque', 'Brand colour'], ['light', 'Clair', 'Light']], 'dark')]
-    }
+    { id: 'classic-immersive', fr: 'Classique immersif', en: 'Classic immersive', dfr: 'Photo plein écran, texte par-dessus : le design actuel.', den: 'Full-screen photo with the text on it: the current design.', dark: true, classic: 'immersive', params: [FOCUS, r('overlay', 'Assombrissement de la photo', 'Photo darkening', 0, 100, 5, 100, '%'), r('height', 'Hauteur de la section', 'Section height', 40, 130, 5, 100, '%')] }
 ];
+
+/**
+ * The elements of each hero: every one can be removed (show…) and resized (size…, %). They become ordinary settings of
+ * the hero (ERP controls, AI assistant) and are applied as CSS by partsCss(). sel = CSS selector(s) of the element.
+ * Options: noShow (already removable by another setting), noSize, sizeKey (other name), mode 'photo' (zoom inside its
+ * frame, around the focal point), 'card' (scaled in place) or 'width', min / max.
+ */
+const P = (key, fr, en, sel, o = {}) => ({ key, fr, en, sel, ...o });
+const classicParts = (w) => [
+    P('Place', 'Pastille de la ville', 'City badge', `${w} .badge-place`), P('Rating', 'Pastille de la note', 'Rating badge', `${w} .badge-rating`),
+    P('Title', 'Titre', 'Headline', `${w} h1`, { sizeKey: 'titleScale', min: 50, max: 170 }), P('Sub', 'Sous-titre', 'Subheading', `${w} .hero-sub`),
+    P('Cta', 'Bouton principal', 'Main button', `${w} .hero-actions .btn`), P('Link', 'Lien « Voir nos services »', '“See our services” link', `${w} .hero-actions .link-arrow`)
+];
+const PARTS = {
+    'classic-immersive': [
+        ...classicParts('.hero-full-wrap'),
+        P('Photo', 'Photo de fond', 'Background photo', '.hero-full-wrap .bg', { mode: 'photo', img: '.hero-full-wrap .bg img,.hero-full-wrap .bg video' })
+    ]
+};
+const sizeKey = (x) => x.sizeKey || `size${x.key}`;
+for (const H of HEROES) {
+    for (const x of PARTS[H.id] || []) {
+        const photo = x.mode === 'photo';
+        if (!x.noShow) H.params.push({ ...b(`show${x.key}`, `${x.fr} : afficher`, `${x.en}: show`, true), part: true });
+        if (!x.noSize) H.params.push({ ...r(sizeKey(x), `${x.fr} : ${photo ? 'zoom' : 'taille'}`, `${x.en}: ${photo ? 'zoom' : 'size'}`, x.min ?? (photo ? 100 : 40), x.max ?? 250, 5, 100, '%'), part: true });
+    }
+}
+
+/** CSS that removes / resizes the elements of a hero, from its clean settings ('' when nothing is changed). */
+export function partsCss(id, p = {}) {
+    const out = [], f = `${p.focus?.x ?? 50}% ${p.focus?.y ?? 50}%`;
+    for (const x of PARTS[id] || []) {
+        if (!x.noShow && p[`show${x.key}`] === false) { out.push(`${x.sel}{display:none!important}`); continue; }
+        const n = x.noSize ? 100 : Number(p[sizeKey(x)]) || 100;
+        if (n === 100) continue;
+        const k = n / 100;
+        if (x.mode === 'photo') out.push(`${x.img}{scale:${k};transform-origin:${f}}`);
+        else if (x.mode === 'card') out.push(`${x.img}{scale:${k};transform-origin:0 0}`);
+        else if (x.mode === 'width') out.push(`${x.sel}{width:${n}%;margin-inline:auto}`);
+        else out.push(`${x.text || x.sel}{zoom:${k};overflow-wrap:break-word}`);
+    }
+    // Photo removed: the text takes the whole width
+    if (id === 'classic-immersive') {
+        if (p.overlay !== undefined && p.overlay !== 100) out.push(`.hero-full-wrap .bg::after{opacity:${p.overlay / 100}}`);
+        if (p.height !== undefined && p.height !== 100) out.push(`.hero-full-wrap{min-height:calc(min(100svh,940px) * ${p.height / 100})}`);
+    }
+    if (id === 'bento') {
+        // Tiles removed: the others take their place
+        const on = (k) => p[`show${k}Tile`] !== false;
+        const top = [on('Head') && 'h', on('Photo') && 'p'].filter(Boolean), low = [on('Rating') && 'r', on('Place') && 'l', on('Services') && 's', on('Cta') && 'c'].filter(Boolean);
+        if (top.length + low.length < 6) {
+            const line = (a, cols) => `'${a.flatMap(x => Array(cols / a.length).fill(x)).join(' ')}'`;
+            const big = [...(top.length ? [line(top, 12), line(top, 12)] : []), ...(low.length ? [line(low, 12)] : [])];
+            const small = top.map(x => line([x], 2));
+            for (let i = 0; i < low.length; i += 2) small.push(line(low.slice(i, i + 2), 2));
+            if (big.length) out.push(`@media (min-width:761px){.hb .hb-g{grid-template-columns:repeat(12,1fr);grid-template-rows:repeat(${big.length},minmax(140px,1fr));grid-template-areas:${big.join(' ')}}}@media (max-width:760px){.hb .hb-g{grid-template-areas:${small.join(' ')}}}`);
+        }
+    }
+    return out.join('\n');
+}
+
+/** Puts that CSS in the page (one hero at a time: replaces the previous one). Before the hero is drawn: some measure themselves. */
+export function applyParts(id, p) {
+    let s = document.getElementById('hero-parts');
+    if (!s) { s = document.createElement('style'); s.id = 'hero-parts'; document.head.appendChild(s); }
+    s.textContent = partsCss(id, p);
+}
 
 export const heroOf = (id) => HEROES.find(h => h.id === id) || null;
 

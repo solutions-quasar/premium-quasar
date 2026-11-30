@@ -31,13 +31,11 @@ const SKIP_LABELS = new Set([
 
 const MAX_PER_SYNC = 25;
 
-function getRedirectUri(serverUrl) {
-    return `${serverUrl}/api/integrations/gmail/callback`;
-}
-
-function getAuthUrl(serverUrl, returnTo = null) {
-    const client = getOAuthClient(getRedirectUri(serverUrl));
-    const state = Buffer.from(JSON.stringify({ returnTo })).toString('base64url');
+// Google sends the user back to the redirect URI already registered for Google Calendar
+// (/api/integrations/google/callback), which hands the code here when the signed state says kind 'gmail_inbox'.
+// The former /api/integrations/gmail/callback was never registered in the Google console (redirect_uri_mismatch).
+function getAuthUrl(redirectUri, state) {
+    const client = getOAuthClient(redirectUri);
     return client.generateAuthUrl({
         access_type: 'offline',
         prompt: 'consent',
@@ -46,8 +44,8 @@ function getAuthUrl(serverUrl, returnTo = null) {
     });
 }
 
-async function handleCallback(code, serverUrl) {
-    const client = getOAuthClient(getRedirectUri(serverUrl));
+async function handleCallback(code, redirectUri) {
+    const client = getOAuthClient(redirectUri);
     const { tokens } = await client.getToken(code);
     client.setCredentials(tokens);
 
@@ -372,5 +370,6 @@ module.exports = {
     getStatus,
     disconnect,
     syncInbox,
-    sendReply
+    sendReply,
+    getGmailClient
 };

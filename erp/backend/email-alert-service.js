@@ -75,7 +75,7 @@ function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DF
 /**
  * Sends a notification email (team alerts and client notifications share this layout).
  */
-async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://quasar-erp-b26d5.web.app/#sms', ctaText = "Ouvrir l'ERP", image = null }) {
+async function sendAdminAlertEmail({ to, cc = [], subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://solutionsquasar.ca/erp/#sms', ctaText = "Ouvrir l'ERP", image = null }) {
     if (!resend) {
         console.warn("[EmailAlertService] RESEND_API_KEY is missing. Cannot send alert email.");
         return { success: false, error: 'Email service not configured.' };
@@ -88,9 +88,12 @@ async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Qua
         const result = await resend.emails.send({
             from: `Solutions Quasar <${FROM_EMAIL}>`,
             to: [recipient],
+            ...(cc.length ? { cc } : {}),
             subject: subject || `[Quasar Alerte] ${title}`,
             html: htmlBody
         });
+        // Resend returns its refusals (bad address, quota, domain…) instead of throwing them
+        if (result?.error || !result?.data?.id) throw new Error(result?.error?.message || 'Réponse invalide du service d\'envoi.');
         console.log(`[EmailAlertService] Alert email successfully sent to ${recipient} (ID: ${result?.data?.id || 'OK'})`);
         return { success: true, id: result?.data?.id };
     } catch (err) {
@@ -99,8 +102,16 @@ async function sendAdminAlertEmail({ to, subject, title, badgeText = 'Alerte Qua
     }
 }
 
+/** Delivery state of a sent email ('sent', 'delivered', 'bounced', 'delivery_delayed', 'complained', 'opened'…), null when unknown. */
+async function emailStatus(id) {
+    if (!resend || !id) return null;
+    const r = await resend.emails.get(id).catch(() => null);
+    return r?.data?.last_event || null;
+}
+
 module.exports = {
     sendAdminAlertEmail,
+    emailStatus,
     renderAlertHtml,
     FROM_EMAIL
 };

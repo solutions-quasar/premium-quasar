@@ -2,6 +2,7 @@ import { db, auth } from '../firebase-config.js';
 import { collection, query, where, getDocs, getDoc, setDoc, updateDoc, deleteDoc, doc, addDoc, orderBy } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { erpConfirm } from '../services/uiService.js';
+import './quote_opens.js?v=1';
 
 // Global State
 let currentTab = 'quotes'; // 'quotes' | 'invoices'
@@ -158,7 +159,7 @@ export async function initSales() {
 /** After a page refresh, reopen the quote that was open in the editor (sessionStorage, set by quote_editor.js). */
 async function reopenLastQuote() {
     try {
-        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118d');
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261125a');
         const last = lastOpenQuote();
         if (!last?.id || last.view !== '#sales' || document.querySelector('.qe')) return;
         const snap = await getDoc(doc(db, 'quotes', last.id));
@@ -274,7 +275,7 @@ window.applyProvinceTaxes = (locationString, forceProvince = null) => {
 function renderPriceCatalog() {
     const container = document.getElementById('sales-list-container');
     container.innerHTML = '<div id="quote-catalog-card"></div>';
-    import('./quote_catalog_admin.js?v=2').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
+    import('./quote_catalog_admin.js?v=4').then(m => m.mountQuoteCatalog(document.getElementById('quote-catalog-card'))).catch(e => console.error('[quote catalog]', e));
 }
 
 function renderSalesSettings() {
@@ -522,7 +523,9 @@ async function loadSalesList() {
                                 : data.status === 'Rejected' ? ['rejected', QL('Refusée', 'Declined')]
                                 : data.status === 'Paid' ? ['paid', QL('Payée', 'Paid')]
                                 : ['draft', QL('Brouillon', 'Draft')];
-                            return `<span class="badge-status status-${cls}">${label}</span>`;
+                            // Sent quotes: the badge opens "who opened it" (device, time spent, team opens not counted)
+                            const who = data.sentAt ? ` onclick="event.stopPropagation(); openQuoteOpens('${id}', { title: this.dataset.qoTitle, onChange: () => window.switchSalesTab && window.switchSalesTab('quotes') })" data-qo-title="${esc(`#${data.number || ''} · ${data.clientName || ''}`)}" title="${QL('Qui a ouvert la soumission', 'Who opened the quote')}" style="cursor:pointer;"` : '';
+                            return `<span class="badge-status status-${cls}"${who}>${label}${data.sentAt ? ' <span class="material-icons" style="font-size:.85rem;vertical-align:-2px;">visibility</span>' : ''}</span>`;
                         })() : `<span class="badge-status status-${String(data.status || 'Draft').toLowerCase()}">${data.status || 'Draft'}</span>`}
                     </div>
                 </div>
@@ -673,7 +676,7 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
-        import('./quote_editor.js?v=20261118d').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+        import('./quote_editor.js?v=20261125a').then(({ openQuoteEditor }) => openQuoteEditor(item, {
             host,
             onClose: () => { host.innerHTML = ''; loadSalesList(); },
             onOpenInvoice: async (inv) => {
@@ -1093,6 +1096,7 @@ function quoteClientPageSection(item) {
     const track = [];
     if (item.sentAt) track.push(`<div>📨 ${QL('Envoyée le', 'Sent on')} ${fmtDate(item.sentAt)}${item.validUntil ? ` · ${QL('valide jusqu\'au', 'valid until')} ${fmtDate(item.validUntil + 'T12:00:00')}` : ''}</div>`);
     if (item.views?.count) track.push(`<div>👀 ${QL(`Ouverte ${item.views.count} fois`, `Opened ${item.views.count} times`)} · ${QL('dernière fois le', 'last on')} ${fmtDate(item.views.lastAt)}</div>`);
+    if (item.sentAt && item.id) track.push(`<a href="#" onclick="event.preventDefault(); openQuoteOpens('${item.id}', { title: this.dataset.qoTitle })" data-qo-title="${esc(`#${item.number || ''} · ${item.clientName || ''}`)}" style="color:var(--gold);">${QL('Qui l\'a ouverte ?', 'Who opened it?')}</a>`);
     if (item.acceptance) track.push(`<div style="color:var(--success);">✅ ${QL('Acceptée par', 'Accepted by')} ${esc(item.acceptance.name)} ${QL('le', 'on')} ${fmtDate(item.acceptance.at)} · ${fmt(item.acceptance.total)}</div>`);
     if (item.depositPaidAt) track.push(`<div style="color:var(--success);">💳 ${QL('Acompte payé', 'Deposit paid')} : ${fmt(item.depositAmount)}</div>`);
     if (item.declined) track.push(`<div style="color:var(--danger);">❌ ${QL('Refusée', 'Declined')} ${fmtDate(item.declined.at)}${item.declined.reason ? ` : « ${esc(item.declined.reason)} »` : ''}</div>`);
@@ -1101,7 +1105,7 @@ function quoteClientPageSection(item) {
         <div style="height:1px; background:var(--border); margin: 0 -1.5rem;"></div>
         <div>
             <div class="text-xs text-muted uppercase font-bold mb-3">${QL('Page client en ligne', 'Online client page')}</div>
-            ${track.length ? `<div style="font-size:.78rem; line-height:1.6; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px;">${track.join('')}${item.publicToken ? `<a href="/quote.html?q=${item.publicToken}&preview=1" target="_blank" rel="noopener" style="color:var(--gold); display:inline-block; margin-top:4px;">${QL('Voir la page du client', 'View the client page')} ↗</a>` : ''}</div>` : ''}
+            ${track.length ? `<div style="font-size:.78rem; line-height:1.6; background:rgba(255,255,255,.03); border:1px solid var(--border); border-radius:8px; padding:10px; margin-bottom:12px;">${track.join('')}${item.number || item.publicToken ? `<a href="/q/${item.number || item.publicToken}?preview=1" target="_blank" rel="noopener" style="color:var(--gold); display:inline-block; margin-top:4px;">${QL('Voir la page du client', 'View the client page')} ↗</a>` : ''}</div>` : ''}
             <div class="form-group">
                 <label class="form-label text-xs">${QL('Message au client (haut de la page)', 'Message to the client (top of the page)')}</label>
                 <textarea id="sales-intro" class="form-input" rows="4">${esc(item.intro || '')}</textarea>

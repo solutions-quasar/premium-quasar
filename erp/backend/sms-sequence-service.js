@@ -3,6 +3,9 @@ const twilioService = require('./twilio-service');
 const aiActivityService = require('./ai-activity-service');
 const phoneValidatorService = require('./phone-validator-service');
 const emailAlertService = require('./email-alert-service');
+const emailOutreach = require('./email-outreach-service');
+const smsPool = require('./sms-pool-service');
+const replyIntent = require('./reply-intent');
 
 // Default sequence settings
 const DEFAULT_SETTINGS = {
@@ -17,8 +20,18 @@ const DEFAULT_SETTINGS = {
     notifyOnHunterBatch: true,
     notifyOnVapiCall: true,
     batchSize: 25,
-    checkIntervalMinutes: 5
+    checkIntervalMinutes: 5,
+    usSmsProvider: 'telnyx',
+    usTelnyxPhone: process.env.TELNYX_PHONE_NUMBER || '+18327436292',
+    caTwilioPhone: process.env.TWILIO_PHONE_NUMBER || '+18193002831',
+    ...smsPool.DEFAULT_POOL_SETTINGS,
+    ...emailOutreach.DEFAULT_EMAIL_SETTINGS
 };
+
+// A step is an email when channel === 'email'; anything else is an SMS (all steps before email support)
+const isEmailStep = (step) => step?.channel === 'email';
+const hasEmailSteps = (seqOrInst, fromIndex = 0) => (seqOrInst?.steps || []).slice(fromIndex).some(isEmailStep);
+const hasSmsSteps = (seqOrInst, fromIndex = 0) => (seqOrInst?.steps || []).slice(fromIndex).some(st => !isEmailStep(st));
 
 // Default seed sequences by lead category (Concise, Double-SMS & Long-Term Quebec/North America)
 const DEFAULT_SEQUENCES = [
@@ -335,6 +348,12 @@ const DEFAULT_SEQUENCES = [
         ]
     }
 ];
+
+// Default sequences carry the same 2 email steps as the live ones, so "Réinitialiser" never removes them
+DEFAULT_SEQUENCES.forEach(seq => {
+    const mixed = require('./sequence-email-steps').mixSteps(seq);
+    if (mixed) seq.steps = mixed;
+});
 
 /**
  * Comprehensive 50 US States + Canadian Provinces Timezone Dictionary
@@ -824,9 +843,9 @@ function resolveTimezone(input, returnDetails = false) {
 }
 
 const CANADIAN_AREA_CODES = new Set([
-    '204', '226', '236', '249', '250', '289', '306', '343', '365', '367', '403', '416', '418',
-    '431', '437', '438', '450', '506', '514', '519', '548', '579', '581', '587', '604', '613',
-    '639', '647', '672', '705', '709', '778', '780', '782', '807', '819', '825', '867', '873', '902', '905'
+    '204', '226', '236', '249', '250', '289', '306', '343', '365', '367', '368', '403', '416', '418',
+    '428', '431', '437', '438', '450', '506', '514', '519', '548', '579', '581', '584', '587', '604', '613',
+    '639', '647', '672', '683', '705', '709', '742', '753', '778', '780', '782', '807', '819', '825', '867', '873', '879', '902', '905'
 ]);
 
 /**
@@ -846,7 +865,7 @@ function resolveLeadCountry(lead) {
 
     // Check Province / State
     const p = String(lead.province || lead.state || '').toUpperCase().trim();
-    const caProvinces = ['QC', 'QUEBEC', 'ON', 'ONTARIO', 'BC', 'BRITISH COLUMBIA', 'AB', 'ALBERTA', 'MB', 'MANITOBA', 'SK', 'SASKATCHEWAN', 'NB', 'NEW BRUNSWICK', 'NS', 'NOVA SCOTIA', 'PE', 'PRINCE EDWARD ISLAND', 'NL', 'NEWFOUNDLAND', 'YT', 'YUKON', 'NT', 'NORTHWEST TERRITORIES', 'NU', 'NUNAVUT'];
+    const caProvinces = ['QC', 'QUEBEC', 'QUÉBEC', 'PEI', 'ON', 'ONTARIO', 'BC', 'BRITISH COLUMBIA', 'AB', 'ALBERTA', 'MB', 'MANITOBA', 'SK', 'SASKATCHEWAN', 'NB', 'NEW BRUNSWICK', 'NS', 'NOVA SCOTIA', 'PE', 'PRINCE EDWARD ISLAND', 'NL', 'NEWFOUNDLAND', 'YT', 'YUKON', 'NT', 'NORTHWEST TERRITORIES', 'NU', 'NUNAVUT'];
     if (caProvinces.includes(p)) return 'CA';
 
     const cleanPhone = String(lead.phone || lead.phoneNumber || '').replace(/[^\d+]/g, '');
@@ -986,6 +1005,51 @@ async function saveSequenceSettings(settings) {
         notifyOnHunterBatch: settings.notifyOnHunterBatch !== undefined ? Boolean(settings.notifyOnHunterBatch) : current.notifyOnHunterBatch !== false,
         notifyOnVapiCall: settings.notifyOnVapiCall !== undefined ? Boolean(settings.notifyOnVapiCall) : current.notifyOnVapiCall !== false,
         batchSize: parseInt(settings.batchSize, 10) || current.batchSize || 25,
+        usSmsProvider: settings.usSmsProvider === 'twilio' ? 'twilio' : (current.usSmsProvider || DEFAULT_SETTINGS.usSmsProvider),
+        usTelnyxPhone: settings.usTelnyxPhone !== undefined
+            ? (twilioService.normalizePhone(settings.usTelnyxPhone) || DEFAULT_SETTINGS.usTelnyxPhone)
+            : (current.usTelnyxPhone || DEFAULT_SETTINGS.usTelnyxPhone),
+        caTwilioPhone: settings.caTwilioPhone !== undefined
+            ? (twilioService.normalizePhone(settings.caTwilioPhone) || DEFAULT_SETTINGS.caTwilioPhone)
+            : (current.caTwilioPhone || DEFAULT_SETTINGS.caTwilioPhone),
+        usTelnyxPhones: Array.isArray(settings.usTelnyxPhones)
+            ? settings.usTelnyxPhones.slice(0, 49).map(p => ({
+                number: smsPool.normalizePhone(p.number),
+                label: String(p.label || '').trim().slice(0, 60),
+                state: String(p.state || '').trim().toUpperCase().slice(0, 4),
+                active: p.active !== false,
+                warmedUp: Boolean(p.warmedUp),
+                warmupStartDate: String(p.warmupStartDate || new Date().toISOString().slice(0, 10)).slice(0, 10),
+                dailyCap: Math.min(500, Math.max(10, parseInt(p.dailyCap, 10) || 200))
+            })).filter(p => p.number)
+            : (Array.isArray(current.usTelnyxPhones) && current.usTelnyxPhones.length ? current.usTelnyxPhones : DEFAULT_SETTINGS.usTelnyxPhones),
+        caTwilioPhones: Array.isArray(settings.caTwilioPhones)
+            ? settings.caTwilioPhones.slice(0, 20).map(p => ({
+                number: smsPool.normalizePhone(p.number),
+                label: String(p.label || '').trim().slice(0, 60),
+                state: String(p.state || '').trim().toUpperCase().slice(0, 4),
+                active: p.active !== false,
+                warmedUp: Boolean(p.warmedUp),
+                warmupStartDate: String(p.warmupStartDate || new Date().toISOString().slice(0, 10)).slice(0, 10),
+                dailyCap: Math.min(500, Math.max(10, parseInt(p.dailyCap, 10) || 250))
+            })).filter(p => p.number)
+            : (Array.isArray(current.caTwilioPhones) && current.caTwilioPhones.length ? current.caTwilioPhones : DEFAULT_SETTINGS.caTwilioPhones),
+        usGlobalDailyCap: Math.min(10000, Math.max(50, parseInt(settings.usGlobalDailyCap, 10) || current.usGlobalDailyCap || DEFAULT_SETTINGS.usGlobalDailyCap)),
+        tmobileDailyCap: Math.min(5000, Math.max(50, parseInt(settings.tmobileDailyCap, 10) || current.tmobileDailyCap || DEFAULT_SETTINGS.tmobileDailyCap)),
+        caGlobalDailyCap: Math.min(5000, Math.max(50, parseInt(settings.caGlobalDailyCap, 10) || current.caGlobalDailyCap || DEFAULT_SETTINGS.caGlobalDailyCap)),
+        emailFromName: settings.emailFromName !== undefined ? String(settings.emailFromName).trim().slice(0, 80) : (current.emailFromName || DEFAULT_SETTINGS.emailFromName),
+        emailCompany: settings.emailCompany !== undefined ? String(settings.emailCompany).trim().slice(0, 80) : (current.emailCompany || DEFAULT_SETTINGS.emailCompany),
+        emailPostalAddress: settings.emailPostalAddress !== undefined ? String(settings.emailPostalAddress).trim().slice(0, 200) : (current.emailPostalAddress || DEFAULT_SETTINGS.emailPostalAddress),
+        emailDailyCap: Math.min(200, Math.max(1, parseInt(settings.emailDailyCap, 10) || current.emailDailyCap || DEFAULT_SETTINGS.emailDailyCap)),
+        emailPerTick: Math.min(10, Math.max(1, parseInt(settings.emailPerTick, 10) || current.emailPerTick || DEFAULT_SETTINGS.emailPerTick)),
+        emailLiveEnabled: settings.emailLiveEnabled !== undefined ? Boolean(settings.emailLiveEnabled) : current.emailLiveEnabled === true,
+        emailPhone: settings.emailPhone !== undefined ? String(settings.emailPhone).trim().slice(0, 40) : (current.emailPhone ?? DEFAULT_SETTINGS.emailPhone),
+        emailContactEmail: settings.emailContactEmail !== undefined ? String(settings.emailContactEmail).trim().slice(0, 120) : (current.emailContactEmail ?? DEFAULT_SETTINGS.emailContactEmail),
+        emailWebsite: settings.emailWebsite !== undefined ? String(settings.emailWebsite).trim().slice(0, 120) : (current.emailWebsite ?? DEFAULT_SETTINGS.emailWebsite),
+        emailSignatureImageUrl: settings.emailSignatureImageUrl !== undefined
+            ? (/^https:\/\/\S+$/i.test(String(settings.emailSignatureImageUrl).trim()) ? String(settings.emailSignatureImageUrl).trim().slice(0, 500) : '')
+            : (current.emailSignatureImageUrl ?? DEFAULT_SETTINGS.emailSignatureImageUrl),
+        emailTestRecipient: settings.emailTestRecipient !== undefined ? String(settings.emailTestRecipient).trim().slice(0, 120) : (current.emailTestRecipient || ''),
         updatedAt: new Date().toISOString()
     };
     await db.collection('settings').doc('sms_sequence_config').set(toSave, { merge: true });
@@ -1088,7 +1152,8 @@ function isLeadFrancophone(lead = {}) {
  * Retrieves all available Sequences (from Firestore or default seed)
  */
 async function getSequences() {
-    try {
+    // A failed read must not fall back to the defaults: they are open to every country
+    {
         const snap = await db.collection('sms_sequences').get();
         if (!snap.empty) {
             let list = [];
@@ -1097,15 +1162,20 @@ async function getSequences() {
                 const defaultSeq = DEFAULT_SEQUENCES.find(s => s.id === d.id);
                 if (defaultSeq) {
                     let updated = false;
-                    if (!data.steps || data.steps.length < defaultSeq.steps.length) {
+                    // Compare SMS steps only: email steps added in Firestore must not trigger a reset to the defaults
+                    const smsOnly = (arr) => (arr || []).filter(st => !isEmailStep(st));
+                    if (!data.steps || smsOnly(data.steps).length < smsOnly(defaultSeq.steps).length) {
                         data.steps = defaultSeq.steps;
-                        data.targetCountry = defaultSeq.targetCountry;
+                        data.targetCountry = data.targetCountry || defaultSeq.targetCountry;
                         data.name = defaultSeq.name;
                         data.description = defaultSeq.description;
                         updated = true;
                     } else {
-                        data.steps.forEach((st, idx) => {
-                            const defStep = defaultSeq?.steps?.[idx];
+                        const defSms = smsOnly(defaultSeq?.steps);
+                        let smsIdx = -1;
+                        data.steps.forEach((st) => {
+                            if (isEmailStep(st)) return; // email steps are never patched from the SMS defaults
+                            const defStep = defSms[++smsIdx];
                             if (st.template && st.template.includes('Maxime')) {
                                 st.template = st.template.replace(/Maxime/g, 'Ben');
                                 updated = true;
@@ -1151,7 +1221,7 @@ async function getSequences() {
 
             return list;
         }
-    } catch (_) {}
+    }
 
     // Seed default sequences to Firestore if empty
     try {
@@ -1302,6 +1372,14 @@ function interpolateTemplate(template, lead = {}, isFr = true) {
         .replace(/{{demo_clinic}}/g, 'https://cliniquetn.ca')
         .replace(/{{demo_oasis}}/g, 'https://caissiecapeoasis.com');
 
+    // "[stop]" in a template marks where the opt-out notice goes: write the real sentence in the
+    // prospect's language (it used to go out literally as "[stop]"). Already-written notices stay as they are.
+    if (/\[\s*stop\s*\]/i.test(text)) {
+        const hasNotice = /reply\s+stop|r[ée]p(?:\.|ondez|ondre)?\s+stop|stop\s+(?:to|pour)\b/i.test(text.replace(/\[\s*stop\s*\]/gi, ''));
+        const notice = isFr ? 'Rép. STOP pour cesser' : 'Reply STOP to opt out';
+        text = text.replace(/\s*\[\s*stop\s*\]/gi, hasNotice ? '' : ` ${notice}`);
+    }
+
     // Clean up spaces before punctuation, double punctuation or double spaces
     text = text
         .replace(/\s+([,.\?!])/g, '$1')
@@ -1361,6 +1439,34 @@ function resolveLeadPainCategory(lead = {}) {
     return 'modern_no_ai';
 }
 
+const COUNTRY_LABELS = { CA: 'le Canada', US: 'les États-Unis', FR: 'la France', GB: 'le Royaume-Uni' };
+const noSequenceReason = (lead) => `Aucune séquence SMS n'est ouverte pour ${COUNTRY_LABELS[resolveLeadCountry(lead)] || 'le pays de ce prospect (inconnu)'}.`;
+
+/** A sequence reserved to a country never goes to a lead of another (or unknown) country */
+const isOpenToCountry = (seq, country) => !seq.targetCountry || seq.targetCountry === 'ALL' || seq.targetCountry === country;
+
+/**
+ * Sequence of a lead: the requested one when it is open to the lead's country, otherwise one of the same
+ * category for that country, then a universal one. null when none is open to this country.
+ */
+function pickSequence(sequences, lead, sequenceId) {
+    const country = resolveLeadCountry(lead);
+    const leadCat = resolveLeadPainCategory(lead);
+
+    // sequenceId may be a category name, or contradict website presence
+    let id = VALID_SEQUENCE_CATEGORIES.has(sequenceId) ? `seq_${sequenceId}` : sequenceId;
+    if (id === 'seq_modern_no_ai' && leadCat === 'no_website') id = 'seq_no_website';
+    else if (id === 'seq_no_website' && leadCat !== 'no_website') id = `seq_${leadCat}`;
+
+    const requested = id ? sequences.find(s => s.id === id) : null;
+    if (requested && isOpenToCountry(requested, country)) return requested;
+
+    const open = sequences.filter(s => s.active !== false && isOpenToCountry(s, country));
+    const cat = requested?.targetCategory || leadCat;
+    const sameCat = open.filter(s => s.targetCategory === cat);
+    return sameCat.find(s => s.targetCountry === country) || sameCat[0] || open.find(s => s.targetCountry === country) || open[0] || null;
+}
+
 /**
  * Binds and triggers a Sequence for a Lead
  */
@@ -1377,6 +1483,13 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
 
     const lead = leadSnap.data();
 
+    // Sequence for this lead, always one open to its country (before anything is stopped or written)
+    const targetSeq = pickSequence(await getSequences(), lead, sequenceId);
+    if (!targetSeq) {
+        console.log(`[Sequences] Lead ${leadId} (${lead.business_name || lead.name}): no sequence open to ${resolveLeadCountry(lead)}. Skipped.`);
+        return { skipped: true, blockedCountry: true, reason: noSequenceReason(lead) };
+    }
+
     // 0.0 Deduplication Protection: Prevent concurrent active sequences on the same lead or phone
     if (!forceLive) {
         if (lead.sequenceStatus === 'ACTIVE' && lead.sequenceInstanceId) {
@@ -1392,18 +1505,25 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
         }
 
         if (lead.phone) {
+            // Every format of the number ("+1 819-…", "+1819…", "819…"): an exact match let the same phone get two sequences
+            const variants = twilioService.getPhoneVariations(lead.phone).slice(0, 10);
             const activePhoneSnap = await db.collection('sequence_instances')
-                .where('phone', '==', lead.phone)
+                .where('phone', 'in', variants.length ? variants : [lead.phone])
                 .where('status', '==', 'ACTIVE')
-                .limit(1)
                 .get();
-            if (!activePhoneSnap.empty) {
-                const activeId = activePhoneSnap.docs[0].id;
-                console.log(`[Sequences] ⚠️ Phone ${lead.phone} already has active instance ${activeId}. Duplicate enrollment blocked.`);
+            for (const instDoc of activePhoneSnap.docs) {
+                const other = instDoc.data();
+                // A sequence whose lead was deleted is never sent: stop it instead of letting it block this number
+                if (other.leadId && other.leadId !== leadId && !(await leadExists(other.leadId))) {
+                    await stopOrphanInstance(instDoc.ref, other);
+                    continue;
+                }
+                console.log(`[Sequences] ⚠️ Phone ${lead.phone} already has active instance ${instDoc.id}. Duplicate enrollment blocked.`);
                 return {
                     skipped: true,
+                    duplicate: other.leadId !== leadId,
                     reason: 'Une séquence active est déjà en cours pour ce numéro de téléphone.',
-                    instanceId: activeId
+                    instanceId: instDoc.id
                 };
             }
         }
@@ -1455,8 +1575,11 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
         return { skipped: true, reason: 'Lead has opted out.' };
     }
 
-    if (!lead.phone) {
-        return { skipped: true, reason: 'No valid phone number for lead.' };
+    // A sequence with email steps can run for a lead without a mobile: its SMS steps are skipped
+    const emailCheck = hasEmailSteps(targetSeq) ? emailOutreach.emailEligibility(lead, resolveLeadCountry(lead)) : null;
+    const canEmail = Boolean(emailCheck?.ok);
+    if (!lead.phone && !canEmail) {
+        return { skipped: true, reason: emailCheck ? `Pas de téléphone, et courriel impossible : ${emailCheck.label}.` : 'No valid phone number for lead.' };
     }
 
     // 2.1 CASL / LCAP Compliance Protection (Canadian Destinations)
@@ -1475,14 +1598,26 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
 
     // 3. Landline & Carrier Intelligence Protection (Telnyx)
     let phoneValidation = null;
-    try {
-        phoneValidation = await phoneValidatorService.validatePhoneNumber(lead.phone, {
-            ...lead,
-            id: leadId
-        });
-    } catch (_) {}
+    if (lead.phone) {
+        try {
+            phoneValidation = await phoneValidatorService.validatePhoneNumber(lead.phone, {
+                ...lead,
+                id: leadId
+            });
+        } catch (_) {}
+    }
 
-    if (phoneValidation && (!phoneValidation.sms_eligible || phoneValidation.phone_type === 'landline')) {
+    if (phoneValidation && (!phoneValidation.sms_eligible || phoneValidation.phone_type === 'landline') && canEmail) {
+        // Landline but the sequence also emails: keep going, the SMS steps will be skipped
+        await leadRef.update({
+            phone_type: phoneValidation.phone_type,
+            carrier_name: phoneValidation.carrier_name || 'Ligne Fixe',
+            sms_eligible: false,
+            recommended_channel: 'email'
+        });
+        lead.phone_type = phoneValidation.phone_type;
+        lead.sms_eligible = false;
+    } else if (phoneValidation && (!phoneValidation.sms_eligible || phoneValidation.phone_type === 'landline')) {
         const carrier = phoneValidation.carrier_name || 'Ligne Fixe';
         console.log(`[Sequences] 🛑 BLOCKED: Lead ${leadId} (${lead.business_name || lead.name}) is a LANDLINE (${carrier}). Séquence SMS impossible.`);
         
@@ -1508,46 +1643,6 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
             skipped: true,
             reason: `Ligne fixe détectée (${carrier}). Envoi de SMS bloqué pour protéger votre réputation télécom. Privilégiez un appel ou Gmail.`
         };
-    }
-
-    // Load Sequence Config
-    const sequences = await getSequences();
-    const resolvedPainCat = resolveLeadPainCategory(lead);
-
-    // If sequenceId was passed as a category name or if it contradicts website presence, normalize it
-    let normalizedSeqId = sequenceId;
-    if (normalizedSeqId && VALID_SEQUENCE_CATEGORIES.has(normalizedSeqId)) {
-        normalizedSeqId = `seq_${normalizedSeqId}`;
-    }
-    if (normalizedSeqId === `seq_modern_no_ai` && resolvedPainCat === 'no_website') {
-        normalizedSeqId = 'seq_no_website';
-    } else if (normalizedSeqId === `seq_no_website` && resolvedPainCat !== 'no_website') {
-        normalizedSeqId = `seq_${resolvedPainCat}`;
-    }
-
-    let targetSeq = sequences.find(s => s.id === normalizedSeqId);
-
-    // Auto-match by lead pain category and country if sequenceId not explicitly matched
-    if (!targetSeq) {
-        const leadCat = resolvedPainCat;
-        const leadCountry = resolveLeadCountry(lead);
-
-        // 1. Exact match on category AND targetCountry
-        if (leadCountry !== 'ALL') {
-            targetSeq = sequences.find(s => s.active !== false && s.targetCategory === leadCat && s.targetCountry === leadCountry);
-        }
-        // 2. Fallback to category with ALL or undefined targetCountry
-        if (!targetSeq) {
-            targetSeq = sequences.find(s => s.active !== false && s.targetCategory === leadCat && (!s.targetCountry || s.targetCountry === 'ALL'));
-        }
-        // 3. Fallback to any sequence matching the exact pain category
-        if (!targetSeq) {
-            targetSeq = sequences.find(s => s.active !== false && s.targetCategory === leadCat) || sequences.find(s => s.targetCategory === leadCat);
-        }
-        // 4. Final fallback
-        if (!targetSeq) {
-            targetSeq = sequences.find(s => s.active !== false) || sequences[0];
-        }
     }
 
     const settings = await getSequenceSettings();
@@ -1582,14 +1677,21 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
         scheduledSteps.push({
             stepNumber: stepNum,
             delayHours: step.delayHours,
+            channel: isEmailStep(step) ? 'email' : 'sms',
+            ...(isEmailStep(step) ? { subject: step.subject || '', subject_en: step.subject_en || '' } : {}),
             template: step.template,
             template_en: step.template_en || null,
+            // The step's anti-filtering variants (pickStepTemplate reads them from the instance)
+            ...(Array.isArray(step.variants_fr) && step.variants_fr.length ? { variants_fr: step.variants_fr } : {}),
+            ...(Array.isArray(step.variants_en) && step.variants_en.length ? { variants_en: step.variants_en } : {}),
             scheduledFor: legalSendDate,
             status: idx === 0 ? 'PENDING' : 'SCHEDULED',
             sentAt: null
         });
     }
 
+    const leadPhone = lead.phone || lead.phone_number || '';
+    const isUsCampaign = targetSeq.targetCountry === 'US' || resolveLeadCountry(lead) === 'US' || !isCanadianDestination(leadPhone, lead);
     const isFrancophone = isLeadFrancophone(lead);
     const instanceId = `seq_${leadId}_${Date.now()}`;
     const instanceData = {
@@ -1598,7 +1700,11 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
         sequenceId: targetSeq.id,
         sequenceName: targetSeq.name,
         targetCategory: targetSeq.targetCategory,
-        phone: lead.phone,
+        targetCountry: targetSeq.targetCountry || (isUsCampaign ? 'US' : 'CA'),
+        smsProvider: isUsCampaign ? 'telnyx' : 'twilio',
+        phone: leadPhone,
+        email: canEmail ? emailCheck.email : null,
+        hasEmailSteps: hasEmailSteps(targetSeq),
         leadName: lead.name || lead.business_name || '',
         companyName: lead.company || lead.business_name || '',
         timezone,
@@ -1614,6 +1720,13 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
         updatedAt: now.toISOString()
     };
 
+    // Two processes enrolling the same number at once would each start a sequence
+    if (!forceLive) {
+        const phoneKey = String(leadPhone).replace(/\D/g, '').slice(-10) || leadId;
+        if (!await acquireLease(`enroll_${phoneKey}`, newOwnerId(), ENROLL_GUARD_MS)) {
+            return { skipped: true, reason: 'Une inscription est déjà en cours pour ce numéro de téléphone.' };
+        }
+    }
     await db.collection('sequence_instances').doc(instanceId).set(instanceData);
 
     // Update Lead Doc with active sequence link & normalized status
@@ -1672,11 +1785,148 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
     return {
         success: true,
         instanceId,
+        sequenceId: targetSeq.id,
         sequenceName: targetSeq.name,
         dryRun: isDryRun,
         timezone,
         firstStepDue: firstStep ? firstStep.scheduledFor : null
     };
+}
+
+// ---------- Cross-process safety: `api` and `sequenceWorker` both run the sequences ----------
+
+const isWaiting = (step) => Boolean(step) && (step.status === 'SCHEDULED' || step.status === 'PENDING');
+const STUCK_SENDING_MS = 10 * 60 * 1000;
+const RUN_LEASE_MS = 3 * 60 * 1000;
+const RUN_RENEW_MS = 45 * 1000;
+const ENROLL_GUARD_MS = 2 * 60 * 1000;
+const ENROLL_SCAN_PAGE = 200; // approved leads looked at per auto-enroll run (whole list covered every few runs)
+const STEPS_BUDGET_MS = 60 * 1000; // sending time per worker run, so the worker's other jobs still run
+
+async function leadExists(leadId) {
+    const [a, b] = await Promise.all([db.collection('leads').doc(leadId).get(), db.collection('crm_leads').doc(leadId).get()]);
+    return a.exists || b.exists;
+}
+
+/** A sequence whose lead was deleted: stopped (it can never send, and it blocked the number for a new lead). */
+async function stopOrphanInstance(instRef, inst = {}) {
+    const now = new Date().toISOString();
+    const steps = (inst.steps || []).map(st => (st.status === 'SCHEDULED' || st.status === 'PENDING') ? { ...st, status: 'CANCELLED', cancelledAt: now } : st);
+    await instRef.update({ status: 'STOPPED_LEAD_DELETED', stoppedAt: now, updatedAt: now, steps });
+    console.warn(`[Sequences] Instance ${instRef.id}: lead ${inst.leadId} no longer exists. Sequence stopped.`);
+}
+
+/** Takes (or renews) a lease shared by every process. False when another owner holds it. */
+async function acquireLease(name, owner, ms) {
+    const ref = db.collection('system_locks').doc(name);
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const cur = snap.exists ? snap.data() : null;
+        if (cur && cur.owner !== owner && Number(cur.expiresAt || 0) > Date.now()) return false;
+        tx.set(ref, { owner, expiresAt: Date.now() + ms });
+        return true;
+    });
+}
+
+async function releaseLease(name, owner) {
+    const ref = db.collection('system_locks').doc(name);
+    await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (snap.exists && snap.data().owner === owner) tx.delete(ref);
+    }).catch(() => {});
+}
+
+const newOwnerId = () => `${process.env.K_SERVICE || 'local'}_${require('crypto').randomUUID()}`;
+
+/** Reserves a step before sending. Only one process can ever get it. */
+async function claimStep(instRef, stepNumber) {
+    const claimId = newOwnerId();
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(instRef);
+        if (!snap.exists) return null;
+        const cur = snap.data();
+        const steps = cur.steps || [];
+        const step = steps[stepNumber - 1];
+        if (cur.status !== 'ACTIVE' || Number(cur.currentStep || 1) !== stepNumber || !isWaiting(step)) return null;
+        step.status = 'SENDING';
+        step.claimId = claimId;
+        step.claimedAt = new Date().toISOString();
+        tx.update(instRef, { steps });
+        return claimId;
+    });
+}
+
+/** Writes the outcome of a claimed step on fresh data. Never reactivates a sequence stopped meanwhile. */
+async function finalizeStep(instRef, stepNumber, claimId, stepPatch, advance) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(instRef);
+        if (!snap.exists) return { active: false, nextDue: null };
+        const cur = snap.data();
+        const steps = cur.steps || [];
+        const step = steps[stepNumber - 1];
+        if (!step || step.claimId !== claimId) return { active: false, nextDue: null };
+        Object.assign(step, stepPatch);
+        const active = cur.status === 'ACTIVE';
+        const patch = { steps, updatedAt: new Date().toISOString() };
+        let nextDue = null;
+        if (advance && active) {
+            const completed = stepNumber >= cur.totalSteps;
+            const next = completed ? null : steps[stepNumber];
+            if (next) {
+                const nextNum = next.stepNumber || (stepNumber + 1);
+                const deltaHours = calculateStepIntervalHours(nextNum, next.delayHours, step.delayHours);
+                nextDue = getNextLegalSendTime(new Date(new Date(stepPatch.sentAt).getTime() + (deltaHours * 3600000)), cur.timezone);
+                next.scheduledFor = nextDue;
+                next.status = 'SCHEDULED';
+            }
+            patch.currentStep = completed ? stepNumber : stepNumber + 1;
+            patch.status = completed ? 'COMPLETED' : 'ACTIVE';
+        }
+        tx.update(instRef, patch);
+        return { active, nextDue };
+    });
+}
+
+/** Moves a still-waiting step, on fresh data. False when nothing had to change. */
+async function rescheduleStep(instRef, stepNumber, scheduledFor) {
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(instRef);
+        if (!snap.exists) return false;
+        const cur = snap.data();
+        const steps = cur.steps || [];
+        const step = steps[stepNumber - 1];
+        if (cur.status !== 'ACTIVE' || Number(cur.currentStep || 1) !== stepNumber || !isWaiting(step)) return false;
+        const same = new Date(step.scheduledFor).getTime() === new Date(scheduledFor).getTime();
+        if (same) return false;
+        step.scheduledFor = scheduledFor;
+        step.status = 'SCHEDULED';
+        tx.update(instRef, { steps });
+        return true;
+    });
+}
+
+/** A step left in SENDING may or may not have gone out: flag it, never send it again. */
+async function flagStuckStep(instRef, stepNumber) {
+    const flagged = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(instRef);
+        if (!snap.exists) return null;
+        const cur = snap.data();
+        const steps = cur.steps || [];
+        const step = steps[stepNumber - 1];
+        if (!step || step.status !== 'SENDING' || Date.now() - new Date(step.claimedAt || 0).getTime() < STUCK_SENDING_MS) return null;
+        step.status = 'UNCONFIRMED';
+        step.error = 'Envoi interrompu : impossible de savoir si le SMS est parti. Non renvoyé.';
+        tx.update(instRef, { steps, updatedAt: new Date().toISOString() });
+        return cur;
+    });
+    if (!flagged) return;
+    console.error(`[Sequences] Step ${stepNumber} of ${instRef.id} stuck in SENDING: flagged UNCONFIRMED, not resent.`);
+    aiActivityService.log({
+        category: 'sms', type: 'sms_unconfirmed', level: 'warning',
+        title: `SMS Étape ${stepNumber} non confirmé`,
+        detail: `Envoi interrompu vers ${flagged.phone} ("${flagged.companyName || flagged.leadName || ''}"). Le SMS n'est pas renvoyé pour éviter un doublon. À vérifier dans la conversation.`,
+        leadName: flagged.companyName || flagged.leadName, phone: flagged.phone
+    });
 }
 
 /**
@@ -1699,7 +1949,11 @@ async function executeInstanceStep(instanceId, stepNumber) {
         leadRef = db.collection('leads').doc(inst.leadId);
         leadSnap = await leadRef.get();
     }
-    if (!leadSnap.exists) return;
+    if (!leadSnap.exists) {
+        // Lead deleted: stop for good (it used to stay ACTIVE and be skipped silently on every run)
+        await stopOrphanInstance(instRef, inst);
+        return;
+    }
     const lead = leadSnap.data();
 
     // Kill switch: Check if prospect has replied, booked, opted out, or was moved to a terminal CRM status
@@ -1749,6 +2003,37 @@ async function executeInstanceStep(instanceId, stepNumber) {
         return;
     }
 
+    // Country guard: the sequence may have been reserved to another country since the enrollment
+    const seqDoc = await db.collection('sms_sequences').doc(inst.sequenceId || '_').get();
+    const seqCountry = seqDoc.exists ? seqDoc.data().targetCountry : inst.targetCountry;
+    if (!isOpenToCountry({ targetCountry: seqCountry }, resolveLeadCountry(lead))) {
+        console.warn(`[Sequences] Lead ${inst.leadId} (${resolveLeadCountry(lead)}) is outside "${inst.sequenceName}" (${seqCountry}). Sequence stopped.`);
+        const stopIso = new Date().toISOString();
+        await instRef.update({ status: 'STOPPED_COUNTRY', stoppedAt: stopIso, updatedAt: stopIso });
+        if (!lead.sequenceInstanceId || lead.sequenceInstanceId === instanceId) {
+            await leadRef.update({ sequenceStatus: 'STOPPED_COUNTRY', nextStepDue: null, nextStepNumber: null, updatedAt: stopIso });
+        }
+        aiActivityService.log({
+            category: 'sms', type: 'seq_stopped', level: 'warning',
+            title: 'Séquence arrêtée (pays)',
+            detail: `"${lead.business_name || lead.name}" (${lead.phone}) n'est pas dans le pays de la séquence "${inst.sequenceName}" (${seqCountry}). Aucun SMS envoyé.`,
+            leadName: lead.business_name || lead.name, phone: lead.phone
+        });
+        return;
+    }
+
+    // Email step: its own path (Quasar's Gmail)
+    const currentStepDef = (inst.steps || [])[stepNumber - 1];
+    if (isEmailStep(currentStepDef)) {
+        return executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, normLeadStatus });
+    }
+
+    // SMS step the lead cannot receive, in a sequence that still emails later: skip only this step
+    const cannotSms = lead.phone_type === 'landline' || lead.sms_eligible === false || !(lead.phone || lead.phone_number || inst.phone);
+    if (cannotSms && hasEmailSteps(inst, stepNumber)) {
+        return skipStep({ instRef, inst, lead, leadRef, stepNumber, reason: 'sms_unavailable', label: lead.phone ? 'Ligne fixe : SMS impossible' : 'Aucun téléphone' });
+    }
+
     // Landline Protection Check
     if (lead.phone_type === 'landline' || lead.sms_eligible === false) {
         console.log(`[Sequences] Step blocked: Lead ${inst.leadId} is a landline.`);
@@ -1780,58 +2065,66 @@ async function executeInstanceStep(instanceId, stepNumber) {
         await instRef.update({ isFrancophone: isFr }).catch(() => {});
     }
 
-    const chosenTemplate = (isFr || !step.template_en) ? step.template : step.template_en;
+    const picked = smsPool.pickStepTemplate(step, !isFr, `${inst.leadId || instanceId}:${stepNumber}`);
+    const chosenTemplate = picked.template || ((isFr || !step.template_en) ? step.template : step.template_en);
     const messageBody = interpolateTemplate(chosenTemplate, lead, isFr);
+    const segInfo = smsPool.analyzeSmsSegments(messageBody);
 
     const globalSettings = await getSequenceSettings();
     // Effective dryRun: forceLive or bypassPause overrides dryRun; otherwise respect global dryRun setting
     const isDryRunEffective = (inst.forceLive) ? false : (globalSettings.dryRun !== false);
     const isSequenceCompleted = stepNumber >= inst.totalSteps;
-    const preserveAdvancedStatus = ['INTERESTED', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED', 'ARCHIVED'].includes(normLeadStatus);
+    const preserveAdvancedStatus = ['REPLIED', 'INTERESTED', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED', 'ARCHIVED'].includes(normLeadStatus);
     const nextCrmStatus = preserveAdvancedStatus
         ? lead.status
         : (isSequenceCompleted ? 'COLD_NURTURE' : 'CONTACTED');
 
-    console.log(`[Sequences] Executing Step ${stepNumber}/${inst.totalSteps} for ${lead.phone} (Lang: ${isFr ? 'FR' : 'EN'}) | Dry-Run Effective: ${isDryRunEffective} | Next CRM Status: ${nextCrmStatus}`);
+    const targetPhone = lead.phone || lead.phone_number || inst.phone;
+    const { isCanadianDestination } = require('./telnyx-service');
+    const useTelnyx = inst.smsProvider === 'telnyx' || inst.targetCountry === 'US' || resolveLeadCountry(lead) === 'US' || !isCanadianDestination(targetPhone, lead);
+    const simProvider = useTelnyx ? 'telnyx' : 'twilio';
+    const stickyFrom = inst.assignedFromPhone || lead.assignedSmsPhone || null;
+    const leadState = lead.state || lead.province || '';
+    const leadCarrier = lead.carrier_name || '';
+
+    const poolPreview = await smsPool.selectSenderForStep({
+        provider: simProvider, globalSettings, stickyPhone: stickyFrom,
+        leadState, carrierName: leadCarrier, segments: segInfo.segments || 1
+    });
+    const simFrom = poolPreview.from || (useTelnyx ? (globalSettings.usTelnyxPhone || '+18327436292') : (globalSettings.caTwilioPhone || '+18193002831'));
+
+    console.log(`[Sequences] Executing Step ${stepNumber}/${inst.totalSteps} for ${targetPhone} (Lang: ${isFr ? 'FR' : 'EN'} | Provider: ${simProvider} | From: ${simFrom} | Var: ${picked.variantIndex + 1}/${picked.totalVariants || 1} | Seg: ${segInfo.segments} ${segInfo.encoding}) | Dry-Run Effective: ${isDryRunEffective}`);
 
     if (isDryRunEffective) {
         // --- DRY RUN MODE (SIMULATION) ---
+        const claimId = await claimStep(instRef, stepNumber);
+        if (!claimId) return;
         await db.collection('sms_simulation_logs').add({
             instanceId,
             leadId: inst.leadId,
-            to: lead.phone,
+            to: targetPhone,
+            from: simFrom,
+            provider: simProvider,
             stepNumber,
+            variantIndex: picked.variantIndex,
+            segments: segInfo.segments,
+            encoding: segInfo.encoding,
             body: messageBody,
             timezone: inst.timezone,
             simulatedAt: new Date().toISOString()
         });
 
+        if (!inst.assignedFromPhone && simFrom) {
+            await instRef.update({ assignedFromPhone: simFrom }).catch(() => {});
+        }
+
         // Update step status in instance
         const sentTime = new Date();
         const sentIso = sentTime.toISOString();
-        inst.steps[stepIndex].status = 'SIMULATED';
-        inst.steps[stepIndex].sentAt = sentIso;
-        inst.steps[stepIndex].executedBody = messageBody;
-
-        const nextStepIdx = stepNumber; // index of next step in 0-based array
-        let nextDue = null;
-        if (!isSequenceCompleted && nextStepIdx < inst.totalSteps && inst.steps[nextStepIdx]) {
-            const nextStepObj = inst.steps[nextStepIdx];
-            const nextStepNum = nextStepObj.stepNumber || (nextStepIdx + 1);
-            const deltaHours = calculateStepIntervalHours(nextStepNum, nextStepObj.delayHours, step.delayHours);
-
-            const baseNextDate = new Date(sentTime.getTime() + (deltaHours * 3600000));
-            nextDue = getNextLegalSendTime(baseNextDate, inst.timezone);
-            nextStepObj.scheduledFor = nextDue;
-            nextStepObj.status = 'SCHEDULED';
-        }
-
-        await instRef.update({
-            currentStep: !isSequenceCompleted ? stepNumber + 1 : stepNumber,
-            status: isSequenceCompleted ? 'COMPLETED' : 'ACTIVE',
-            steps: inst.steps,
-            updatedAt: sentIso
-        });
+        const { active, nextDue } = await finalizeStep(instRef, stepNumber, claimId, {
+            status: 'SIMULATED', sentAt: sentIso, provider: simProvider, from: simFrom,
+            variantIndex: picked.variantIndex, segments: segInfo.segments, executedBody: messageBody
+        }, true);
 
         const dryLeadPatch = {
             status: nextCrmStatus,
@@ -1848,7 +2141,7 @@ async function executeInstanceStep(instanceId, stepNumber) {
         if (isSequenceCompleted && !preserveAdvancedStatus) {
             dryLeadPatch.stalledStatus = 'COLD_NURTURE_SCHEDULED';
         }
-        await leadRef.update(dryLeadPatch);
+        if (active) await leadRef.update(dryLeadPatch);
 
         aiActivityService.log({
             category: 'sms',
@@ -1868,87 +2161,133 @@ async function executeInstanceStep(instanceId, stepNumber) {
         if (!inst.forceLive && !isWithinLegalWindow(now, inst.timezone)) {
             console.warn(`[Sequences Guardrail] Blocked out-of-hours SMS to ${lead.phone} (TZ: ${inst.timezone}, Time: ${now.toISOString()}). Rescheduling to next legal window.`);
             const nextLegal = getNextLegalSendTime(now, inst.timezone);
-            step.scheduledFor = nextLegal;
-            step.status = 'SCHEDULED';
-            await instRef.update({ steps: inst.steps });
-            await leadRef.update({ nextStepDue: nextLegal }).catch(() => {});
+            if (await rescheduleStep(instRef, stepNumber, nextLegal)) {
+                await leadRef.update({ nextStepDue: nextLegal }).catch(() => {});
+            }
             return;
         }
 
-        try {
-            const sendResult = await twilioService.sendSms({
-                to: lead.phone,
-                message: messageBody,
-                leadContext: lead
-            });
+        // QUOTA & POOL GUARDRAIL (Auto-Ramp, Global Cap & T-Mobile Cap)
+        if (!inst.forceLive && !poolPreview.allowed) {
+            console.warn(`[Sequences Quota Guardrail] ${poolPreview.reason} for ${targetPhone}: ${poolPreview.detail}. Rescheduling to tomorrow.`);
+            const tomorrow = new Date(now.getTime() + 14 * 3600 * 1000);
+            const nextLegal = getNextLegalSendTime(tomorrow, inst.timezone);
+            if (await rescheduleStep(instRef, stepNumber, nextLegal)) {
+                await leadRef.update({ nextStepDue: nextLegal }).catch(() => {});
+            }
+            return;
+        }
 
-            const providerLabel = sendResult.provider === 'telnyx' ? 'Telnyx (USA)' : 'Twilio (Canada)';
+        const claimId = await claimStep(instRef, stepNumber);
+        if (!claimId) {
+            console.log(`[Sequences] Step ${stepNumber} of ${instanceId} already taken or no longer due. Skipping.`);
+            return;
+        }
+
+        const chosenFrom = poolPreview.from || simFrom;
+        let sendResult;
+        try {
+            sendResult = await twilioService.sendSms({
+                to: targetPhone,
+                message: messageBody,
+                leadContext: { ...lead, targetCountry: inst.targetCountry, smsProvider: useTelnyx ? 'telnyx' : 'twilio', assignedSmsPhone: chosenFrom },
+                forceProvider: useTelnyx ? 'telnyx' : null,
+                from: chosenFrom
+            });
+        } catch (sendErr) {
+            console.error(`[Sequences] Step ${stepNumber} send failed:`, sendErr.message);
+            // Detect Telnyx T-Mobile 10DLC daily limit error (40016) and reschedule cleanly
+            if (String(sendErr.message || '').includes('40016')) {
+                await smsPool.markTmobileLimitHit();
+                const tomorrow = new Date(Date.now() + 14 * 3600 * 1000);
+                const nextLegal = getNextLegalSendTime(tomorrow, inst.timezone);
+                await finalizeStep(instRef, stepNumber, claimId, { status: 'PENDING', scheduledFor: nextLegal, error: 'T-Mobile daily cap 40016 — reporté' }, false);
+                return;
+            }
+            await finalizeStep(instRef, stepNumber, claimId, { status: 'FAILED', error: sendErr.message }, false);
+            // The prospect sent STOP to the carrier / Telnyx (the ERP never saw it): stop for good
+            // A code bug (ReferenceError, TypeError…) is never a STOP from the prospect
+            if (!(sendErr instanceof ReferenceError || sendErr instanceof TypeError || sendErr instanceof SyntaxError) && isUnsubscribedError(sendErr.message)) {
+                await markSmsUnsubscribed({ leadId: inst.leadId, phone: targetPhone });
+            }
+            return;
+        }
+
+        // Persist Sticky Sender on instance + lead, and increment Pacific-day quota counters
+        const actualFrom = sendResult.from || chosenFrom;
+        await smsPool.recordSentSms({
+            provider: sendResult.provider || simProvider,
+            fromNumber: actualFrom,
+            segments: segInfo.segments || 1,
+            carrierName: leadCarrier
+        });
+        if (!inst.assignedFromPhone && actualFrom) {
+            await instRef.update({ assignedFromPhone: actualFrom }).catch(() => {});
+        }
+        if (actualFrom && lead.assignedSmsPhone !== actualFrom) {
+            await leadRef.update({ assignedSmsPhone: actualFrom }).catch(() => {});
+        }
+
+        // The SMS is out: record it on the sequence first, so nothing below can cause a resend
+        const sentIso = new Date().toISOString();
+        const sentPatch = {
+            status: 'SENT', sentAt: sentIso, messageSid: sendResult.messageSid || null,
+            provider: sendResult.provider || null, from: actualFrom || null,
+            variantIndex: picked.variantIndex, segments: segInfo.segments, executedBody: messageBody
+        };
+        let final;
+        try {
+            final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true);
+        } catch (_) {
+            final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true);
+        }
+        const { active, nextDue } = final;
+
+        try {
+            const providerLabel = sendResult.provider === 'telnyx' ? `Telnyx USA (${sendResult.from || ''})` : `Twilio Canada (${sendResult.from || ''})`;
 
             aiActivityService.log({
                 category: 'sms',
                 type: 'sms_sent',
                 level: 'success',
                 title: `SMS Étape ${stepNumber}/${inst.totalSteps} ENVOYÉ (${providerLabel})`,
-                detail: `Délivré avec succès vers ${lead.phone} ("${lead.business_name || lead.name}") via ${providerLabel}\n💬 Message : "${messageBody}"`,
+                detail: `Délivré avec succès vers ${targetPhone} ("${lead.business_name || lead.name}") via ${providerLabel}\n💬 Message : "${messageBody}"`,
                 leadName: lead.business_name || lead.name,
-                phone: lead.phone,
-                metadata: { stepNumber, sid: sendResult.messageSid, provider: sendResult.provider, isDryRun: false, smsBody: messageBody, phone: lead.phone, recipientPhone: lead.phone }
+                phone: targetPhone,
+                metadata: { stepNumber, sid: sendResult.messageSid, provider: sendResult.provider, from: sendResult.from, isDryRun: false, smsBody: messageBody, phone: targetPhone, recipientPhone: targetPhone }
             });
 
             // Synchronize with conversation thread
-            const normalizedPhone = twilioService.normalizePhone(lead.phone);
+            const normalizedPhone = twilioService.normalizePhone(targetPhone);
             const sessionId = `sms_${normalizedPhone.replace('+', '')}`;
             const convRef = db.collection('conversations').doc(sessionId);
-            const convSnap = await convRef.get();
-            let history = convSnap.exists ? (convSnap.data().messages || []) : [];
-
-            const sentTime = new Date();
-            const sentIso = sentTime.toISOString();
-
-            history.push({
-                role: 'assistant',
-                author: 'sequence',
-                content: messageBody,
-                timestamp: sentIso,
-                sequenceStep: stepNumber
-            });
-
-            await convRef.set({
-                sessionId,
-                channel: 'sms',
-                phoneNumber: normalizedPhone,
-                clientName: lead.name || lead.business_name || null,
-                companyName: lead.company || lead.business_name || null,
-                leadId: inst.leadId,
-                aiEnabled: true,
-                updatedAt: sentIso,
-                messages: history.slice(-50)
-            }, { merge: true });
-
-            // Update step status in instance
-            inst.steps[stepIndex].status = 'SENT';
-            inst.steps[stepIndex].sentAt = sentIso;
-            inst.steps[stepIndex].messageSid = sendResult.messageSid;
-            inst.steps[stepIndex].executedBody = messageBody;
-
-            const nextStepIdx = stepNumber;
-            let nextDue = null;
-            if (!isSequenceCompleted && nextStepIdx < inst.totalSteps && inst.steps[nextStepIdx]) {
-                const nextStepObj = inst.steps[nextStepIdx];
-                const nextStepNum = nextStepObj.stepNumber || (nextStepIdx + 1);
-                const deltaHours = calculateStepIntervalHours(nextStepNum, nextStepObj.delayHours, step.delayHours);
-
-                const baseNextDate = new Date(sentTime.getTime() + (deltaHours * 3600000));
-                nextDue = getNextLegalSendTime(baseNextDate, inst.timezone);
-                nextStepObj.scheduledFor = nextDue;
-                nextStepObj.status = 'SCHEDULED';
-            }
-
-            await instRef.update({
-                currentStep: !isSequenceCompleted ? stepNumber + 1 : stepNumber,
-                status: isSequenceCompleted ? 'COMPLETED' : 'ACTIVE',
-                steps: inst.steps,
-                updatedAt: sentIso
+            await db.runTransaction(async (tx) => {
+                const convSnap = await tx.get(convRef);
+                const history = convSnap.exists ? (convSnap.data().messages || []) : [];
+                history.push({
+                    role: 'assistant',
+                    author: 'sequence',
+                    content: messageBody,
+                    timestamp: sentIso,
+                    sequenceStep: stepNumber
+                });
+                tx.set(convRef, {
+                    sessionId,
+                    channel: 'sms',
+                    provider: sendResult.provider,
+                    fromNumber: sendResult.from || null,
+                    phoneNumber: normalizedPhone,
+                    clientName: lead.name || lead.business_name || null,
+                    companyName: lead.company || lead.business_name || null,
+                    leadId: inst.leadId,
+                    // The AI agent reads this sequence's script when the prospect replies
+                    sequenceId: inst.sequenceId || null,
+                    sequenceName: inst.sequenceName || null,
+                    // A prospect who replied during the send keeps the mode set by that reply
+                    ...(active ? { aiEnabled: true } : {}),
+                    updatedAt: sentIso,
+                    messages: history.slice(-50)
+                }, { merge: true });
             });
 
             const liveLeadPatch = {
@@ -1966,15 +2305,298 @@ async function executeInstanceStep(instanceId, stepNumber) {
             if (isSequenceCompleted && !preserveAdvancedStatus) {
                 liveLeadPatch.stalledStatus = 'COLD_NURTURE_SCHEDULED';
             }
-            await leadRef.update(liveLeadPatch);
+            if (active) await leadRef.update(liveLeadPatch);
 
-        } catch (sendErr) {
-            console.error(`[Sequences] Step ${stepNumber} Twilio send failed:`, sendErr.message);
-            inst.steps[stepIndex].status = 'FAILED';
-            inst.steps[stepIndex].error = sendErr.message;
-            await instRef.update({ steps: inst.steps });
+        } catch (syncErr) {
+            // Sent and recorded; only the conversation or lead copy is missing
+            console.error(`[Sequences] Step ${stepNumber} sent, sync failed:`, syncErr.message);
         }
     }
+}
+
+// ---------- Email steps (Quasar's Gmail) ----------
+
+const KEEP_STATUS = ['REPLIED', 'INTERESTED', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED', 'ARCHIVED'];
+const EMAIL_MAX_ATTEMPTS = 3;
+
+async function updateLeadIfCurrent(leadRef, lead, instanceId, patch) {
+    if (lead.sequenceInstanceId && lead.sequenceInstanceId !== instanceId) return;
+    await leadRef.update(patch).catch(e => console.warn('[Sequences] lead update:', e.message));
+}
+
+/** Passes over a step the lead cannot receive (no email, landline…) without stopping the sequence. */
+async function skipStep({ instRef, inst, lead, leadRef, stepNumber, reason, label }) {
+    const claimId = await claimStep(instRef, stepNumber);
+    if (!claimId) return;
+    const nowIso = new Date().toISOString();
+    const { active, nextDue } = await finalizeStep(instRef, stepNumber, claimId, { status: 'SKIPPED', skipReason: reason, skipLabel: label, sentAt: nowIso }, true);
+    const completed = stepNumber >= inst.totalSteps;
+    if (active) {
+        await updateLeadIfCurrent(leadRef, lead, inst.instanceId || instRef.id, {
+            sequenceStatus: completed ? 'COMPLETED' : 'ACTIVE',
+            nextStepDue: completed ? null : nextDue,
+            nextStepNumber: completed ? null : stepNumber + 1,
+            updatedAt: nowIso
+        });
+    }
+    const channel = isEmailStep(inst.steps?.[stepNumber - 1]) ? 'Courriel' : 'SMS';
+    aiActivityService.log({
+        category: 'sms', type: 'step_skipped', level: 'info',
+        title: `${channel} Étape ${stepNumber}/${inst.totalSteps} sauté`,
+        detail: `"${lead.business_name || lead.name}" : ${label}. La séquence continue.`,
+        leadName: lead.business_name || lead.name, phone: lead.phone
+    });
+}
+
+async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, normLeadStatus }) {
+    const instanceId = inst.instanceId || instRef.id;
+    const step = (inst.steps || [])[stepNumber - 1];
+    if (!step) return;
+
+    const elig = emailOutreach.emailEligibility({ id: inst.leadId, ...lead }, resolveLeadCountry(lead));
+    if (!elig.ok) return skipStep({ instRef, inst, lead, leadRef, stepNumber, reason: elig.reason, label: elig.label });
+
+    const isFr = (lead.preferredLanguage !== undefined)
+        ? isLeadFrancophone(lead)
+        : ((inst.isFrancophone !== undefined) ? inst.isFrancophone : isLeadFrancophone(lead));
+    const settings = await getSequenceSettings();
+    const isDry = inst.forceLive ? false : (settings.dryRun !== false);
+    const msg = emailOutreach.renderEmail({ step, lead, isFr, settings, interpolate: interpolateTemplate, leadId: inst.leadId, firstSubject: inst.emailFirstSubject || null });
+    const completed = stepNumber >= inst.totalSteps;
+    const keep = KEEP_STATUS.includes(normLeadStatus);
+    const nextCrmStatus = keep ? lead.status : (completed ? 'COLD_NURTURE' : 'CONTACTED');
+    const who = `"${lead.business_name || lead.name}" <${elig.email}>`;
+
+    const leadPatch = (sentIso, nextDue, extra) => ({
+        status: nextCrmStatus,
+        sequenceStatus: completed ? 'COMPLETED' : 'ACTIVE',
+        emailSequenceStep: stepNumber,
+        lastContactDate: sentIso,
+        nextStepDue: completed ? null : nextDue,
+        nextStepNumber: completed ? null : stepNumber + 1,
+        ...(completed && !keep ? { stalledStatus: 'COLD_NURTURE_SCHEDULED' } : {}),
+        updatedAt: sentIso, updated_at: sentIso,
+        ...extra
+    });
+
+    if (isDry) {
+        const claimId = await claimStep(instRef, stepNumber);
+        if (!claimId) return;
+        const sentIso = new Date().toISOString();
+        await db.collection('sms_simulation_logs').add({
+            instanceId, leadId: inst.leadId, channel: 'email', to: elig.email, from: 'gmail:quasar', provider: 'gmail',
+            stepNumber, subject: msg.subject, body: msg.body, timezone: inst.timezone, simulatedAt: sentIso
+        });
+        const { active, nextDue } = await finalizeStep(instRef, stepNumber, claimId, {
+            status: 'SIMULATED', sentAt: sentIso, provider: 'gmail', to: elig.email, subject: msg.subject, executedBody: msg.body
+        }, true);
+        if (!inst.emailFirstSubject) await instRef.update({ emailFirstSubject: msg.subject }).catch(() => { });
+        if (active) await updateLeadIfCurrent(leadRef, lead, instanceId, leadPatch(sentIso, nextDue, { emailStatus: 'Simulated', lastSimulatedEmail: sentIso }));
+        aiActivityService.log({
+            category: 'sms', type: 'email_simulated', level: 'warning',
+            title: `Courriel Étape ${stepNumber}/${inst.totalSteps} SIMULÉ (Dry-Run) → Statut : ${nextCrmStatus}`,
+            detail: `Destinataire : ${who}\nObjet : ${msg.subject}\n\n${msg.body}`,
+            leadName: lead.business_name || lead.name, phone: lead.phone,
+            metadata: { stepNumber, channel: 'email', dryRun: true, isDryRun: true, email: elig.email, subject: msg.subject, emailBody: msg.body }
+        });
+        return;
+    }
+
+    // --- Real send ---
+    const now = new Date();
+    const later = async (when, why) => {
+        if (await rescheduleStep(instRef, stepNumber, when)) await updateLeadIfCurrent(leadRef, lead, instanceId, { nextStepDue: when });
+        if (why) console.warn(`[Sequences Email] Step ${stepNumber} of ${instanceId} postponed to ${when}: ${why}`);
+    };
+    if (!inst.forceLive && !isWithinLegalWindow(now, inst.timezone)) return later(getNextLegalSendTime(now, inst.timezone));
+    // Master switch of prospecting emails (separate from SMS): off = the step waits, nothing is sent or used up.
+    // A manual live test on one lead (forceLive) still sends.
+    if (!inst.forceLive && settings.emailLiveEnabled !== true) {
+        return later(getNextLegalSendTime(new Date(now.getTime() + 6 * 3600e3), inst.timezone), 'emails switched off (Réglages → Courriels réels)');
+    }
+    if (msg.missingPostalAddress) {
+        aiActivityService.log({
+            category: 'sms', type: 'email_blocked_config', level: 'warning',
+            title: 'Courriel non envoyé : adresse postale manquante',
+            detail: `Ajoutez l'adresse postale de Quasar dans Séquences → Réglages → Courriels (obligatoire LCAP / CAN-SPAM). Étape ${stepNumber} de ${who} reportée de 6 h.`,
+            leadName: lead.business_name || lead.name, phone: lead.phone
+        });
+        return later(getNextLegalSendTime(new Date(now.getTime() + 6 * 3600e3), inst.timezone), 'postal address missing');
+    }
+    if (!inst.forceLive && await emailOutreach.sentToday() >= (settings.emailDailyCap || 40)) {
+        return later(getNextLegalSendTime(new Date(now.getTime() + 12 * 3600e3), inst.timezone), 'daily cap reached');
+    }
+
+    const claimId = await claimStep(instRef, stepNumber);
+    if (!claimId) return;
+
+    const prevIds = inst.emailMessageIds || [];
+    let sent;
+    try {
+        sent = await emailOutreach.sendFromQuasarGmail({
+            to: elig.email, subject: msg.subject, body: msg.body, html: msg.html, unsubscribe: msg.unsubscribe, fromName: settings.emailFromName,
+            threadId: inst.emailThreadId || null,
+            inReplyTo: prevIds.length ? prevIds[prevIds.length - 1] : null,
+            references: prevIds.length ? prevIds.join(' ') : null,
+            tag: String(inst.leadId).slice(0, 20)
+        });
+    } catch (err) {
+        const attempts = Number(step.attempts || 0) + 1;
+        const giveUp = attempts >= EMAIL_MAX_ATTEMPTS;
+        const retryAt = getNextLegalSendTime(new Date(Date.now() + 3600e3), inst.timezone);
+        console.error(`[Sequences Email] Step ${stepNumber} of ${instanceId} send failed (${attempts}/${EMAIL_MAX_ATTEMPTS}):`, err.message);
+        await finalizeStep(instRef, stepNumber, claimId, giveUp
+            ? { status: 'FAILED', error: err.message, attempts }
+            : { status: 'SCHEDULED', scheduledFor: retryAt, error: err.message, attempts, claimId: null }, false);
+        aiActivityService.log({
+            category: 'sms', type: 'email_failed', level: 'error',
+            title: `Courriel Étape ${stepNumber} : échec d'envoi${giveUp ? ' (abandon)' : ' (nouvel essai dans 1 h)'}`,
+            detail: `${who} : ${err.message}`, leadName: lead.business_name || lead.name, phone: lead.phone
+        });
+        return;
+    }
+
+    // Out: record it first so nothing below can cause a resend
+    const sentIso = new Date().toISOString();
+    const sentPatch = { status: 'SENT', sentAt: sentIso, provider: 'gmail', from: sent.from, to: elig.email, subject: msg.subject, executedBody: msg.body, gmailId: sent.gmailId, messageIdHeader: sent.messageIdHeader, error: null };
+    let final;
+    try { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true); }
+    catch (_) { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true); }
+    await emailOutreach.countSent().catch(() => { });
+
+    try {
+        await instRef.update({
+            emailThreadId: sent.threadId || inst.emailThreadId || null,
+            emailFirstSubject: inst.emailFirstSubject || msg.subject,
+            emailFrom: sent.from,
+            email: elig.email,
+            emailMessageIds: admin.firestore.FieldValue.arrayUnion(sent.messageIdHeader)
+        });
+
+        // Same thread in the omnichannel inbox: the prospect's reply lands next to our email
+        if (sent.threadId) {
+            const convRef = db.collection('conversations').doc(`email_${sent.threadId}`);
+            await db.runTransaction(async (tx) => {
+                const snap = await tx.get(convRef);
+                const history = snap.exists ? (snap.data().messages || []) : [];
+                history.push({ role: 'assistant', author: 'sequence', channel: 'email', subject: msg.subject, content: `${msg.subject}\n\n${msg.text}`, timestamp: sentIso, messageId: sent.messageIdHeader, sequenceStep: stepNumber });
+                tx.set(convRef, {
+                    sessionId: `email_${sent.threadId}`, channel: 'email', senderId: elig.email, senderEmail: elig.email,
+                    clientName: lead.name || lead.business_name || elig.email, companyName: lead.company || lead.business_name || null,
+                    leadId: inst.leadId, subject: snap.exists ? (snap.data().subject || msg.subject) : msg.subject, gmailThreadId: sent.threadId,
+                    lastMessageIdHeader: sent.messageIdHeader, lastReferences: [...prevIds, sent.messageIdHeader].join(' '),
+                    sequenceId: inst.sequenceId || null, sequenceName: inst.sequenceName || null,
+                    aiEnabled: false, updatedAt: sentIso, messages: history.slice(-50)
+                }, { merge: true });
+            });
+        }
+
+        if (final.active) await updateLeadIfCurrent(leadRef, lead, instanceId, leadPatch(sentIso, final.nextDue, { emailStatus: 'Sent', lastEmailSent: sentIso }));
+        aiActivityService.log({
+            category: 'sms', type: 'email_sent', level: 'success',
+            title: `Courriel Étape ${stepNumber}/${inst.totalSteps} ENVOYÉ (Gmail ${sent.from})`,
+            detail: `Vers ${who}\nObjet : ${msg.subject}\n\n${msg.text}`,
+            leadName: lead.business_name || lead.name, phone: lead.phone,
+            metadata: { stepNumber, channel: 'email', isDryRun: false, email: elig.email, subject: msg.subject, gmailId: sent.gmailId }
+        });
+    } catch (syncErr) {
+        console.error(`[Sequences Email] Step ${stepNumber} sent, sync failed:`, syncErr.message);
+    }
+}
+
+/**
+ * Worker: reads the Gmail threads of the sequences that emailed. A reply stops the sequence and alerts the team
+ * (an "unsubscribe / not interested" reply also opts the lead out of emails); a bounce marks the address
+ * undeliverable so later email steps are skipped.
+ */
+async function checkEmailSequenceReplies({ limit = 15 } = {}) {
+    const ctx = await require('./gmail-inbox-service').getGmailClient().catch(() => null);
+    if (!ctx) return { skipped: true, reason: 'Gmail non connecté' };
+    const { gmail, cfg } = ctx;
+    const me = String(cfg.email || '').toLowerCase();
+
+    const snap = await db.collection('sequence_instances').where('status', '==', 'ACTIVE').get();
+    const docs = snap.docs.filter(d => d.data().emailThreadId)
+        .sort((a, b) => String(a.data().emailCheckedAt || '').localeCompare(String(b.data().emailCheckedAt || ''))).slice(0, limit);
+    let replied = 0, bounced = 0;
+    const hdr = (m, name) => (m.payload?.headers || []).find(h => h.name.toLowerCase() === name.toLowerCase())?.value || '';
+
+    for (const d of docs) {
+        const inst = d.data();
+        const checkedAt = new Date().toISOString();
+        try {
+            const { data: th } = await gmail.users.threads.get({ userId: 'me', id: inst.emailThreadId, format: 'metadata', metadataHeaders: ['From', 'Subject'] });
+            const seen = inst.emailInboundIds || [];
+            const fresh = (th.messages || []).filter(m => !seen.includes(m.id) && !String(hdr(m, 'From')).toLowerCase().includes(me));
+            if (!fresh.length) { await d.ref.update({ emailCheckedAt: checkedAt }); continue; }
+            await d.ref.update({ emailCheckedAt: checkedAt, emailInboundIds: [...seen, ...fresh.map(m => m.id)].slice(-30) });
+
+            let leadRef = db.collection('leads').doc(inst.leadId);
+            let leadSnap = await leadRef.get();
+            if (!leadSnap.exists) { leadRef = db.collection('crm_leads').doc(inst.leadId); leadSnap = await leadRef.get(); }
+            const lead = leadSnap.exists ? leadSnap.data() : {};
+
+            const bounce = fresh.find(m => emailOutreach.isBounceFrom(hdr(m, 'From'), hdr(m, 'Subject')));
+            const replies = fresh.filter(m => m !== bounce);
+            if (bounce && !replies.length) {
+                if (leadSnap.exists) await leadRef.update({ emailBounced: true, emailBouncedAt: checkedAt, emailStatus: 'Bounced' });
+                bounced++;
+                aiActivityService.log({
+                    category: 'sms', type: 'email_bounced', level: 'warning', title: 'Courriel non livrable (rebond)',
+                    detail: `${inst.email || ''} ("${inst.companyName || inst.leadName || ''}") : adresse marquée non livrable, les étapes courriel suivantes seront sautées.`,
+                    leadName: inst.companyName || inst.leadName, phone: inst.phone
+                });
+                continue;
+            }
+            const last = replies[replies.length - 1];
+            const snippet = String(last.snippet || '').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').slice(0, 400);
+            const negative = emailOutreach.isNegativeReply(snippet);
+            if (negative && leadSnap.exists) await leadRef.update({ emailOptOut: true, emailOptOutAt: checkedAt });
+            // A reply is not interest: the classifier decides between Répondu (à qualifier), Intéressé and refus
+            const intent = negative ? null : await replyIntent.classifyReply({
+                messages: [{ role: 'user', content: `[Email] ${snippet}` }],
+                companyName: inst.companyName || inst.leadName || ''
+            });
+            await cancelSequenceOnReply({ leadId: inst.leadId, reason: 'STOPPED_REPLIED', ...(negative ? { status: 'REJECTED' } : { intent }) });
+            if (leadSnap.exists) await leadRef.update({ emailStatus: 'Replied', lastEmailReplyAt: checkedAt });
+            replied++;
+            aiActivityService.log({
+                category: 'sms', type: 'email_replied', level: 'success',
+                title: `Réponse par courriel${negative ? ' (refus / désabonnement)' : ''} : séquence arrêtée`,
+                detail: `${inst.email || ''} ("${inst.companyName || inst.leadName || ''}") : "${snippet}"`,
+                leadName: inst.companyName || inst.leadName, phone: inst.phone
+            });
+            if (!negative) {
+                await notifyAdminOnProspectAction({ leadId: inst.leadId, phoneNumber: inst.phone || lead.phone || inst.email, clientName: inst.leadName, companyName: inst.companyName, actionType: 'reply', text: `[Courriel] ${snippet}` }).catch(e => console.warn('[Sequences Email] notify:', e.message));
+            }
+        } catch (e) {
+            await d.ref.update({ emailCheckedAt: checkedAt }).catch(() => { });
+            if (/invalid_grant|unauthorized/i.test(e.message)) break;
+        }
+    }
+    return { checked: docs.length, replied, bounced };
+}
+
+/** Lead clicked the unsubscribe link (or Gmail's one-click button). */
+async function unsubscribeLeadEmail(leadId, token) {
+    if (!leadId || !emailOutreach.verifyUnsubscribeToken(leadId, token)) return { ok: false };
+    const nowIso = new Date().toISOString();
+    let found = false;
+    for (const col of ['leads', 'crm_leads']) {
+        const ref = db.collection(col).doc(leadId);
+        const snap = await ref.get().catch(() => null);
+        if (snap?.exists) {
+            found = true;
+            await ref.update({ emailOptOut: true, emailOptOutAt: nowIso, emailStatus: 'Unsubscribed' });
+            const l = snap.data();
+            aiActivityService.log({
+                category: 'sms', type: 'email_unsubscribed', level: 'warning', title: 'Désabonnement courriel',
+                detail: `"${l.business_name || l.name || leadId}" ne recevra plus de courriels de prospection.`,
+                leadName: l.business_name || l.name, phone: l.phone
+            });
+        }
+    }
+    return { ok: true, found };
 }
 
 let isProcessingDueSequenceSteps = false;
@@ -1989,30 +2611,50 @@ async function enrollApprovedUnsequencedLeads(maxToEnroll = 15) {
             return { enrolledCount: 0, paused: true };
         }
 
-        const snap = await db.collection('leads')
+        // Walk through ALL approved leads, a page per run (cursor), instead of always the same first 100:
+        // those were mostly leads already in a sequence, so the others were never reached
+        const cursorRef = db.collection('system_state').doc('enroll_cursor');
+        const cursor = (await cursorRef.get()).data()?.lastId || null;
+        let pageQuery = db.collection('leads')
             .where('status', '==', 'APPROVED')
-            .limit(100)
-            .get();
+            .orderBy(admin.firestore.FieldPath.documentId())
+            .limit(ENROLL_SCAN_PAGE);
+        if (cursor) pageQuery = pageQuery.startAfter(cursor);
+        const snap = await pageQuery.get();
+        // Where the next run starts: after the last lead looked at, or from the top when the list is done
+        let resumeAt = snap.size < ENROLL_SCAN_PAGE ? null : snap.docs[snap.size - 1].id;
 
-        if (snap.empty) return { enrolledCount: 0 };
+        if (snap.empty) {
+            await cursorRef.set({ lastId: null, at: new Date().toISOString() }, { merge: true });
+            return { enrolledCount: 0 };
+        }
 
+        const sequences = await getSequences();
         let enrolledCount = 0;
-        for (const docSnap of snap.docs) {
-            if (enrolledCount >= maxToEnroll) break;
+        for (const [i, docSnap] of snap.docs.entries()) {
+            // Quota of this run reached: the next run resumes at this lead (startAfter the one before it)
+            if (enrolledCount >= maxToEnroll) { resumeAt = i > 0 ? snap.docs[i - 1].id : cursor; break; }
             const d = docSnap.data();
+            if (d.audit_pending === true) continue; // Lead Hunter audit not done yet (phone type, franchise)
+            const seqForLead = pickSequence(sequences, d);
+            if (!seqForLead) continue; // no sequence open to this country
 
-            // Only auto-enroll verified mobile leads (or repair un-started sequences whose category mismatched)
-            if (d.phone_type !== 'mobile' || d.sms_eligible === false) continue;
+            // Auto-enroll verified mobile leads, or leads we may email when their sequence has email steps
+            const mobileOk = d.phone_type === 'mobile' && d.sms_eligible !== false && Boolean(d.phone || d.phone_number);
+            const emailOk = hasEmailSteps(seqForLead) && emailOutreach.emailEligibility(d, resolveLeadCountry(d)).ok;
+            if (!mobileOk && !emailOk) continue;
             if (d.isFranchise || d.category === 'franchise' || d.leadCategory === 'franchise') continue;
             if (d.smsOptOut || d.doNotContact || d.casl?.status === 'INELIGIBLE') continue;
-            if (!d.phone && !d.phone_number) continue;
 
             const correctCat = resolveLeadPainCategory(d);
             const hasUnstartedMismatchedSeq = (
                 d.sequenceStatus === 'ACTIVE' &&
                 Number(d.smsSequenceStep || 0) === 0 &&
                 d.sequenceCategory &&
-                d.sequenceCategory !== correctCat
+                d.sequenceCategory !== correctCat &&
+                // only when a better sequence exists: a fallback sequence of another category (e.g. "Generic all
+                // leads") would otherwise be replaced by itself on every run, forever
+                d.activeSequenceId !== seqForLead.id
             );
 
             if ((d.sequenceStatus || d.sequenceInstanceId) && !hasUnstartedMismatchedSeq) continue;
@@ -2031,11 +2673,15 @@ async function enrollApprovedUnsequencedLeads(maxToEnroll = 15) {
                 const res = await triggerSequenceForLead(docSnap.id, correctCat);
                 if (res && res.success) {
                     enrolledCount++;
+                } else if (res?.duplicate) {
+                    // Same number already in a sequence (duplicate lead): mark it, so it is not retried every run
+                    await docSnap.ref.update({ sequenceStatus: 'DUPLICATE_PHONE', duplicateOfInstance: res.instanceId || null, updatedAt: new Date().toISOString() }).catch(() => {});
                 }
             } catch (e) {
                 console.warn(`[Sequences Auto-Enroll] Could not enroll lead ${docSnap.id}:`, e.message);
             }
         }
+        await cursorRef.set({ lastId: resumeAt, at: new Date().toISOString() }, { merge: true });
         return { enrolledCount };
     } catch (err) {
         console.warn("[Sequences Auto-Enroll] Error:", err.message);
@@ -2051,21 +2697,42 @@ async function processDueSequenceSteps() {
         return { skipped: true, reason: 'Already processing' };
     }
     isProcessingDueSequenceSteps = true;
+    const runStartedAt = Date.now();
     let processedCount = 0;
     let rescheduledCount = 0;
+    let emailsThisRun = 0;
+    const runOwner = newOwnerId();
+    let leaseAt = 0;
 
     try {
+        if (!await acquireLease('sequence_due_steps', runOwner, RUN_LEASE_MS)) {
+            return { skipped: true, reason: 'Already processing in another process' };
+        }
+        leaseAt = Date.now();
         const settings = await getSequenceSettings();
         const isGlobalPaused = settings.autoSendEnabled === false;
 
-        const now = new Date();
         const snap = await db.collection('sequence_instances')
             .where('status', '==', 'ACTIVE')
             .get();
 
-        if (snap.empty) return { processedCount: 0, rescheduledCount: 0 };
+        if (snap.empty) return { processedCount: 0, rescheduledCount: 0, paused: isGlobalPaused };
 
         for (const doc of snap.docs) {
+            const now = new Date();
+            // Time budget: when many steps are due at once (opening of the window), the rest go out next run
+            // instead of the worker hitting its timeout (which also skipped its other jobs)
+            if (now.getTime() - runStartedAt > STEPS_BUDGET_MS) {
+                console.log(`[Sequences Engine] Time budget reached after ${processedCount} step(s); the rest go out next run.`);
+                break;
+            }
+            if (now.getTime() - leaseAt > RUN_RENEW_MS) {
+                if (!await acquireLease('sequence_due_steps', runOwner, RUN_LEASE_MS)) {
+                    console.warn('[Sequences Engine] Run lease lost, stopping this pass.');
+                    break;
+                }
+                leaseAt = now.getTime();
+            }
             const inst = doc.data();
 
             // If global pause is ON, ONLY process instances flagged with bypassPause (individual live tests on a specific lead)
@@ -2076,7 +2743,16 @@ async function processDueSequenceSteps() {
             const currStepIdx = (inst.currentStep || 1) - 1;
             const currStep = inst.steps[currStepIdx];
 
-            if (currStep && (currStep.status === 'SCHEDULED' || currStep.status === 'PENDING')) {
+            if (currStep && currStep.status === 'SENDING') {
+                await flagStuckStep(doc.ref, currStepIdx + 1);
+                continue;
+            }
+
+            if (isWaiting(currStep)) {
+                // Not due yet: nothing to check. Running the interval guardrail on every waiting step rewrote
+                // hundreds of future steps each run (one Firestore transaction each), so a run never reached
+                // the end of the list and due steps further down were never sent.
+                if (new Date(currStep.scheduledFor) > now) continue;
                 // Safeguard: Ensure minimum required delay since previous step sentAt has elapsed
                 if (currStepIdx > 0) {
                     const prevStep = inst.steps[currStepIdx - 1];
@@ -2088,9 +2764,8 @@ async function processDueSequenceSteps() {
 
                         if (now.getTime() < minAllowedMs) {
                             const newSched = getNextLegalSendTime(new Date(minAllowedMs), inst.timezone);
+                            if (!await rescheduleStep(doc.ref, currStepIdx + 1, newSched)) continue;
                             console.log(`[Sequences Guardrail] Delaying Step ${currStepNum} for ${inst.phone} (${inst.companyName || ''}): Minimum interval of ${requiredDeltaHours}h after Step ${currStepIdx} not yet elapsed. Rescheduled to ${newSched}`);
-                            currStep.scheduledFor = newSched;
-                            await doc.ref.update({ steps: inst.steps });
                             if (inst.leadId) {
                                 await db.collection('leads').doc(inst.leadId).update({ nextStepDue: newSched }).catch(() => {});
                                 await db.collection('crm_leads').doc(inst.leadId).update({ nextStepDue: newSched }).catch(() => {});
@@ -2105,13 +2780,17 @@ async function processDueSequenceSteps() {
                 if (scheduledTime <= now) {
                     // Check if right now is legal send window in recipient timezone
                     if (isWithinLegalWindow(now, inst.timezone)) {
+                        // Emails go out a few per run, like a person writing them (the rest wait for the next run)
+                        if (isEmailStep(currStep)) {
+                            if (emailsThisRun >= (settings.emailPerTick || 3)) continue;
+                            emailsThisRun++;
+                        }
                         await executeInstanceStep(doc.id, inst.currentStep);
                         processedCount++;
                     } else {
                         // Reschedule to next legal window
                         const nextLegal = getNextLegalSendTime(now, inst.timezone);
-                        currStep.scheduledFor = nextLegal;
-                        await doc.ref.update({ steps: inst.steps });
+                        if (!await rescheduleStep(doc.ref, currStepIdx + 1, nextLegal)) continue;
                         if (inst.leadId) {
                             await db.collection('leads').doc(inst.leadId).update({
                                 nextStepDue: nextLegal
@@ -2125,11 +2804,12 @@ async function processDueSequenceSteps() {
                 }
             }
         }
-        return { processedCount, rescheduledCount };
+        return { processedCount, rescheduledCount, paused: isGlobalPaused };
     } catch (err) {
         console.error("[Sequences Engine] Error processing scheduled steps:", err.message);
         return { processedCount, rescheduledCount, error: err.message };
     } finally {
+        if (leaseAt) await releaseLease('sequence_due_steps', runOwner);
         isProcessingDueSequenceSteps = false;
     }
 }
@@ -2167,14 +2847,20 @@ async function notifyAdminOnProspectAction({ leadId, phoneNumber, clientName, co
         }
 
         const displayName = clientName || companyName || phoneNumber;
+        // The ERP lives under /erp/; the phone opens that prospect's thread directly
+        const digits = String(phoneNumber || '').replace(/\D/g, '');
+        const threadUrl = `https://solutionsquasar.ca/erp/#sms${digits ? `?phone=${digits}` : ''}`;
+        const calendarUrl = 'https://solutionsquasar.ca/erp/#calendar';
         const snippet = text ? text.replace(/\n/g, ' ').slice(0, 75) : '';
 
         // 1. Dispatch SMS alert if enabled
         if (settings.adminAlertsEnabled && settings.adminAlertPhone) {
             try {
                 const alertMessage = actionType === 'booking'
-                    ? `📅 QUASAR RDV RÉSERVÉ ! ${displayName} a confirmé un appel découverte. Ouvrez l'ERP : https://quasar-erp-b26d5.web.app/#calendar`
-                    : `🚨 QUASAR ALERT : ${displayName} vient de répondre par SMS ! Message : "${snippet}". L'IA est en pause (Reprise Humaine). Répondre : https://quasar-erp-b26d5.web.app/#sms`;
+                    ? `📅 QUASAR RDV RÉSERVÉ ! ${displayName} a confirmé un appel découverte. Ouvrez l'ERP : ${calendarUrl}`
+                    : (actionType === 'demo_request' || actionType === 'demo_ready')
+                    ? `🎁 QUASAR DÉMO : ${text.slice(0, 300)} ${actionType === 'demo_request' ? `Fil SMS : ${threadUrl}` : ''}`.trim()
+                    : `🚨 QUASAR ALERT : ${displayName} vient de répondre par SMS ! Message : "${snippet}". L'IA est en pause (Reprise Humaine). Répondre : ${threadUrl}`;
 
                 console.log(`[Admin Alert] Dispatching notification SMS to admin phone: ${settings.adminAlertPhone}`);
                 await twilioService.sendSms({
@@ -2190,13 +2876,18 @@ async function notifyAdminOnProspectAction({ leadId, phoneNumber, clientName, co
         if (settings.adminEmailAlertsEnabled !== false && settings.adminAlertEmail) {
             try {
                 const isBooking = actionType === 'booking';
-                const subject = isBooking
+                const isDemo = actionType === 'demo_request' || actionType === 'demo_ready';
+                const subject = isDemo
+                    ? `🎁 ${actionType === 'demo_request' ? 'Démo demandée par SMS' : 'Brouillon de démo'} : ${displayName}`
+                    : isBooking
                     ? `📅 Nouveau Rendez-vous Réservé : ${displayName}`
                     : `🚨 Réponse SMS Reçue : ${displayName}`;
-                const title = isBooking
+                const title = isDemo
+                    ? (actionType === 'demo_request' ? `${displayName} veut recevoir sa démo` : `Démo de ${displayName}`)
+                    : isBooking
                     ? `Nouveau Rendez-vous Confirmé avec ${displayName}`
                     : `Réponse entrante par SMS de ${displayName}`;
-                const badgeText = isBooking ? 'Rendez-vous Confirmé' : 'Reprise Humaine Requise';
+                const badgeText = isDemo ? 'Démo à envoyer' : isBooking ? 'Rendez-vous Confirmé' : 'Reprise Humaine Requise';
                 const badgeColor = isBooking ? '#10B981' : '#EF4444';
 
                 await emailAlertService.sendAdminAlertEmail({
@@ -2212,7 +2903,7 @@ async function notifyAdminOnProspectAction({ leadId, phoneNumber, clientName, co
                         { label: 'Date & Heure', value: new Date().toLocaleString('fr-CA', { timeZone: 'America/Moncton' }) }
                     ],
                     snippet: text || (isBooking ? 'Appel découverte réservé via le bot commercial.' : ''),
-                    ctaUrl: isBooking ? 'https://quasar-erp-b26d5.web.app/#calendar' : 'https://quasar-erp-b26d5.web.app/#sms',
+                    ctaUrl: isBooking ? calendarUrl : threadUrl,
                     ctaText: isBooking ? 'Voir dans le Calendrier' : 'Répondre au SMS dans l\'ERP'
                 });
             } catch (emailErr) {
@@ -2227,13 +2918,46 @@ async function notifyAdminOnProspectAction({ leadId, phoneNumber, clientName, co
 /**
  * Halts active sequence and updates CRM Lead status when a lead replies or books an appointment
  */
+/** Telnyx / Twilio refusal because the recipient opted out (STOP) at the carrier or provider level. */
+function isUnsubscribedError(message = '') {
+    // "opted out" needs a space or dash: "isPhoneOptedOut is not defined" once matched and unsubscribed 131 leads
+    return /unsubscribed recipient|\bopted[ -]out\b|\b21610\b|\b40300\b/i.test(String(message));
+}
+
+/**
+ * The recipient is unsubscribed at Telnyx/Twilio: mark the lead opted out (like a STOP reply)
+ * and stop every sequence of this lead / phone, so no further step is attempted.
+ */
+async function markSmsUnsubscribed({ leadId, phone }) {
+    try {
+        const now = new Date().toISOString();
+        const patch = { smsOptOut: true, doNotContact: true, smsOptOutAt: now, smsOptOutSource: 'provider_unsubscribed' };
+        if (leadId) {
+            for (const c of ['leads', 'crm_leads']) {
+                await db.collection(c).doc(leadId).update(patch).catch(() => {});
+            }
+        }
+        if (phone) {
+            const digits = twilioService.normalizePhone(phone).replace('+', '');
+            await db.collection('conversations').doc(`sms_${digits}`)
+                .set({ optedOut: true, aiEnabled: false, leadStatus: 'REJECTED' }, { merge: true }).catch(() => {});
+        }
+        await cancelSequenceOnReply({ leadId: leadId || undefined, phone, reason: 'STOPPED_OPT_OUT', status: 'REJECTED' });
+        console.log(`[Sequences] ${phone || leadId} unsubscribed at the provider: lead opted out, sequence stopped.`);
+    } catch (e) {
+        console.error('[Sequences] markSmsUnsubscribed failed:', e.message);
+    }
+}
+
 async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
     try {
         let phone = null;
         let leadId = null;
         let newLeadStatus = null;
+        let intentResult = null; // reply-intent.js result: status is decided per lead from it
 
         if (typeof target === 'object' && target !== null) {
+            intentResult = target.intent || null;
             phone = target.phone || target.phoneNumber;
             leadId = target.leadId || target.id;
             if (target.reason) reason = target.reason;
@@ -2254,7 +2978,8 @@ async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
             reason = 'STOPPED_MEETING';
             newLeadStatus = 'MEETING_SCHEDULED';
         } else if (!newLeadStatus) {
-            newLeadStatus = 'INTERESTED';
+            // A reply alone goes to "Répondu · à qualifier"; only a confirmed interest reaches INTERESTED
+            newLeadStatus = 'REPLIED';
         }
 
         // 1. Locate and halt matching sequence_instances
@@ -2323,13 +3048,21 @@ async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
             }
 
             updatePayload.sequenceStatus = reason;
-            if (newLeadStatus) {
-                updatePayload.status = newLeadStatus;
-                updatePayload.stage = newLeadStatus;
+            let targetStatus = newLeadStatus;
+            if (reason === 'STOPPED_REPLIED' && (intentResult || targetStatus === 'REPLIED' || targetStatus === 'INTERESTED')) {
+                // Never lower a lead: INTERESTED stays INTERESTED on a neutral follow-up reply
+                const res = intentResult || { intent: targetStatus === 'INTERESTED' ? 'INTERESTED' : 'NEUTRAL', confidence: 1 };
+                targetStatus = replyIntent.statusForIntent(res, currentData?.status);
             }
+            if (targetStatus) {
+                updatePayload.status = targetStatus;
+                updatePayload.stage = targetStatus;
+            }
+            if (intentResult) Object.assign(updatePayload, replyIntent.intentFields(intentResult, now));
 
             if (reason === 'STOPPED_REPLIED') {
-                updatePayload.smsStatus = 'Replied';
+                // An auto-reply or a reaction is not a reply: the lead stays in Contactés
+                updatePayload.smsStatus = intentResult?.intent === 'AUTO_REPLY' && currentData?.smsStatus !== 'Replied' ? 'Auto Reply' : 'Replied';
                 updatePayload.lastSmsInteraction = now;
             } else if (reason === 'STOPPED_MEETING') {
                 updatePayload.smsStatus = 'Appointment Booked';
@@ -2550,9 +3283,13 @@ async function getLeadSequenceTimeline(leadId) {
                 delayHours: st.delayHours,
                 purpose: purpose.label,
                 purposeColor: purpose.color,
+                channel: isEmailStep(st) ? 'email' : 'sms',
+                subject: st.subject || null,
+                skipLabel: st.skipLabel || null,
                 scheduledFor: st.scheduledFor,
                 status: st.status || 'SCHEDULED',
                 sentAt: st.sentAt || null,
+                error: (st.status === 'FAILED' || st.status === 'REJECTED') ? (st.error || null) : null,
                 executedBody: isAlreadySent ? (st.executedBody || interpolated) : interpolated,
                 template: interpolated
             };
@@ -2575,17 +3312,9 @@ async function getLeadSequenceTimeline(leadId) {
     }
 
     // No active instance yet: Generate PREVIEW prospective timeline
-    const leadCat = resolveLeadPainCategory(lead);
-    const leadCountry = resolveLeadCountry(lead);
-    let targetSeq;
-    if (leadCountry !== 'ALL') {
-        targetSeq = sequences.find(s => s.targetCategory === leadCat && s.targetCountry === leadCountry);
-    }
+    const targetSeq = pickSequence(sequences, lead);
     if (!targetSeq) {
-        targetSeq = sequences.find(s => s.targetCategory === leadCat && (!s.targetCountry || s.targetCountry === 'ALL'));
-    }
-    if (!targetSeq) {
-        targetSeq = sequences.find(s => s.targetCategory === leadCat) || sequences[0];
+        return { success: true, hasActiveInstance: false, blockedCountry: true, reason: noSequenceReason(lead), status: 'NO_SEQUENCE', steps: [] };
     }
 
     const now = new Date();
@@ -2607,6 +3336,7 @@ async function getLeadSequenceTimeline(leadId) {
             delayHours: step.delayHours,
             purpose: purpose.label,
             purposeColor: purpose.color,
+            channel: isEmailStep(step) ? 'email' : 'sms',
             scheduledFor: legalSendDate,
             status: 'PREVIEW',
             sentAt: null,
@@ -2659,5 +3389,15 @@ module.exports = {
     interpolateTemplate,
     getLeadSequenceTimeline,
     resolveLeadCountry,
-    resolveLeadPainCategory
+    isOpenToCountry,
+    pickSequence,
+    resolveLeadPainCategory,
+    isEmailStep,
+    hasEmailSteps,
+    checkEmailSequenceReplies,
+    unsubscribeLeadEmail,
+    acquireLease,
+    releaseLease,
+    isUnsubscribedError,
+    markSmsUnsubscribed
 };

@@ -68,7 +68,7 @@ function telnyxConfig(d) {
         instructions: p.system,
         greeting: p.greeting,
         voice_settings: { voice: telnyxVoice(p.fr, p.name) },
-        transcription: p.fr ? { model: 'deepgram/nova-3', language: 'fr' } : { model: 'deepgram/flux', language: 'en' },
+        transcription: p.fr ? { model: 'deepgram/nova-3', language: 'fr' } : d.lang2 === 'es' ? { model: 'deepgram/nova-3', language: 'multi' } : { model: 'deepgram/flux', language: 'en' },
         // The agent ends the call itself once the caller says goodbye
         tools: [{ type: 'hangup', hangup: { description: p.fr ? 'Raccroche quand l\'appelant dit au revoir ou n\'a plus besoin de rien, juste après ta phrase d\'au revoir.' : 'Hang up when the caller says goodbye or needs nothing else, right after your goodbye line.' } }],
         telephony_settings: { time_limit_secs: MAX_SECONDS, supports_unauthenticated_web_calls: false, recording_settings: { enabled: false } }
@@ -94,7 +94,7 @@ function telnyxIce(assistantId) {
 const callToken = (id, at) => crypto.createHmac('sha256', String(process.env.TELNYX_API_KEY || 'x')).update(`demo-voice|${id}|${at}`).digest('base64url');
 
 function prompt(d) {
-    const lang = demoLang(d);
+    const lang = d.lang2 === 'es' ? 'en' : demoLang(d);
     const fr = lang === 'fr';
     const name = t(d.erp?.agentName, 30) || 'Alex';
     const biz = t(d.clinicName, 120) || (fr ? 'l\'entreprise' : 'the business');
@@ -106,7 +106,7 @@ function prompt(d) {
     };
     const system = `You are ${name}, the AI phone receptionist of ${biz}. Callers reach you from the business website. Treat every caller as a real customer of ${biz}: never say this is a demo, a test or an AI built by another company, and never mention Solutions Quasar unless the caller asks who built you.
 
-Speak ${fr ? 'Quebec French (natural, warm, vouvoiement)' : 'English'}; if the caller speaks the other language, switch to it.
+Speak ${fr ? 'Quebec French (natural, warm, vouvoiement)' : 'English'}; if the caller speaks ${d.lang2 === 'es' ? 'Spanish' : 'the other language'}, switch to it.
 This is a voice call: short spoken sentences (1–2 per turn), no lists, no markdown, no emojis, say numbers and times naturally.
 Use ONLY these business facts; never invent prices, hours, policies or staff names. If you don't know, offer to have a team member call back.
 Goal: help, then book. You may offer these available times: {{slots}}. To book, get the chosen time, the caller's name and phone number, repeat them back to confirm.
@@ -134,7 +134,7 @@ function assistantConfig(d) {
         voice: fr
             ? { provider: '11labs', voiceId: '1EmYoP3UnnnwhlJKovEy', model: 'eleven_multilingual_v2', stability: 0.5, similarityBoost: 0.75 }
             : { provider: 'vapi', voiceId: isMale(name) ? 'Elliot' : 'Savannah' },
-        transcriber: { provider: 'deepgram', model: 'nova-3', language: fr ? 'fr' : 'en' },
+        transcriber: { provider: 'deepgram', model: 'nova-3', language: fr ? 'fr' : d.lang2 === 'es' ? 'multi' : 'en' },
         metadata: { source: 'quasar-demo', demoId: d.__id }
     };
 }

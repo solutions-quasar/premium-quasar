@@ -17,6 +17,7 @@ const ICONS = {
     smartphone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>`,
     home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>`,
     layers: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>`,
+    user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>`,
     info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`,
     star: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>`,
     award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>`
@@ -74,10 +75,16 @@ const CONFIG = {
     nav: [
         { label: { en: "Home", fr: "Accueil" }, href: "#top", icon: ICONS.home },
         { label: { en: "Services", fr: "Services" }, href: "#services", icon: ICONS.layers },
-        { label: { en: "Our Work", fr: "Nos Réalisations" }, href: "clients.html", icon: ICONS.star },
-        { label: { en: "About", fr: "À Propos" }, href: "about.html", icon: ICONS.info },
+        { label: { en: "Pricing", fr: "Tarifs" }, href: "/pricing", icon: ICONS.star },
+        {
+            label: { en: "About", fr: "À Propos" }, href: "about.html", icon: ICONS.info,
+            children: [
+                { title: { en: "About us", fr: "Qui nous sommes" }, desc: { en: "The team and how we work.", fr: "L'équipe et notre façon de travailler." }, url: "about.html", icon: "info" },
+                { title: { en: "Our Work", fr: "Nos Réalisations" }, desc: { en: "Projects built for our clients.", fr: "Des projets réalisés pour nos clients." }, url: "clients.html", icon: "star" }
+            ]
+        },
         { label: { en: "Contact", fr: "Contact" }, href: "#contact", icon: ICONS.message },
-        { label: { en: "Client Portal", fr: "Portail Client" }, href: "portal.html", icon: ICONS.layers }
+        { label: { en: "Client Portal", fr: "Portail Client" }, href: "portal.html", icon: ICONS.user, topIcon: true } // topIcon: an icon next to the email in the desktop header
     ],
     hero: {
         h1: { en: "Premium websites and apps for high standard businesses.", fr: "Sites web et applications premium pour entreprises exigeantes." },
@@ -124,6 +131,14 @@ const CONFIG = {
                 detail: { en: "SEO, PPC, and localized growth campaigns.", fr: "SEO, PPC et campagnes de croissance localisées." },
                 url: "marketing.html",
                 image: "hero_bg_marketing.png"
+            },
+            {
+                icon: "zap",
+                title: { en: "Website Redesign & SEO", fr: "Refonte web et SEO" },
+                desc: { en: "Already have a website? We turn it into a steady source of new clients.", fr: "Vous avez déjà un site ? Nous en faisons une source régulière de nouveaux clients." },
+                detail: { en: "Bilingual redesign, launch SEO, Google Search ads.", fr: "Refonte bilingue, SEO de lancement, annonces Google Search." },
+                url: "seo-growth.html",
+                image: "feat_marketing_seo.png"
             },
             {
                 icon: "smartphone",
@@ -216,6 +231,15 @@ const CONFIG = {
             email: { en: "Email:", fr: "Courriel:" },
             address: { en: "Address:", fr: "Adresse:" },
             directions: { en: "Get Directions", fr: "Obtenir l'Itinéraire" }
+        }
+    },
+    // seo-growth.html — the offer itself is in offer.js
+    seoGrowth: {
+        hero: {
+            tag: { en: "Website Redesign & SEO Strategy", fr: "Refonte web et stratégie SEO" },
+            h1: { en: "Turn your website into a real client acquisition tool.", fr: "Faites de votre site un véritable outil d'acquisition de clients." },
+            desc: { en: "For businesses that already have a website and want more traffic. A bilingual redesign, launch SEO, dedicated service pages and Google Search ads: choose what you need, add the rest later.", fr: "Pour les entreprises qui ont déjà un site et veulent plus de visiteurs. Refonte bilingue, SEO de lancement, pages de service et annonces Google Search : choisissez ce qu'il vous faut, ajoutez le reste plus tard." },
+            cta: { en: "Discuss My Project", fr: "Discuter de mon projet" }
         }
     },
     websites: {
@@ -794,12 +818,13 @@ function renderSite() {
     // Render Header Links
     const desktopNav = document.querySelector('.desktop-nav');
     if (desktopNav) {
-        const navHTML = CONFIG.nav.map(link => {
+        const navHTML = CONFIG.nav.filter(link => !link.topIcon).map(link => {
             const labelEn = link.label.en || link.label;
 
-            // Special handling for Services Dropdown
-            if (labelEn === 'Services') {
-                const dropdownItems = CONFIG.services.items.map(service => `
+            // Dropdown: the services, or the link's own children
+            const children = labelEn === 'Services' ? CONFIG.services.items : link.children;
+            if (children) {
+                const dropdownItems = children.map(service => `
                     <a href="${getLinkHref(service.url)}" class="dropdown-item">
                         <span class="dropdown-icon">${ICONS[service.icon] || ''}</span>
                         <div class="dropdown-text">
@@ -834,8 +859,8 @@ function renderSite() {
         const labelEn = link.label.en || link.label;
         const isServices = String(link.href).includes('services') || labelEn === 'Services';
 
-        if (isServices) {
-            const dropdownItems = CONFIG.services.items.map(service => `
+        if (isServices || link.children) {
+            const dropdownItems = (isServices ? CONFIG.services.items : link.children).map(service => `
                 <a href="${getLinkHref(service.url)}" class="mobile-dropdown-item" onclick="window.toggleMobileMenu()">
                     <span class="mobile-dropdown-icon">${ICONS[service.icon] || ''}</span>
                     ${t(service.title)}
@@ -933,6 +958,20 @@ function renderSite() {
 
     // Add Language Toggle to Desktop Header
     const contactActions = document.querySelector('.contact-actions');
+    if (contactActions) {
+        CONFIG.nav.filter(link => link.topIcon).forEach(link => {
+            let a = contactActions.querySelector(`a[href="${link.href}"]`);
+            if (!a) {
+                a = document.createElement('a');
+                a.href = link.href;
+                a.className = 'contact-portal';
+                a.innerHTML = link.icon;
+                contactActions.insertBefore(a, contactActions.querySelector('.lang-toggle'));
+            }
+            a.title = t(link.label);
+            a.setAttribute('aria-label', t(link.label));
+        });
+    }
     if (contactActions && !document.querySelector('.lang-toggle')) {
         const langToggle = document.createElement('div');
         langToggle.className = 'lang-toggle';
@@ -1099,7 +1138,7 @@ function renderSite() {
             <div class="footer-col">
                 <h4>${t(CONFIG.nav[1].label)}</h4>
                 <ul>
-                    ${CONFIG.services.items.map(s => `<li><a href="${s.url}">${t(s.title)}</a></li>`).join('')}
+                    ${CONFIG.services.items.map(s => `<li><a href="${s.url}">${t(s.title)}</a></li>`).join('')}<li><a href="/pricing">${t({ en: 'Pricing', fr: 'Tarifs' })}</a></li>
                 </ul>
             </div>
 
@@ -1139,7 +1178,7 @@ function renderSite() {
 
     // Render Mobile Menu Links & Contact Info
     const menuContent = `
-        ${CONFIG.nav.map(link => `<a href="${getLinkHref(link.href)}" class="menu-link">${t(link.label)}</a>`).join('')}
+        ${CONFIG.nav.flatMap(link => link.children ? link.children.map(c => ({ label: c.title, href: c.url })) : [link]).map(link => `<a href="${getLinkHref(link.href)}" class="menu-link">${t(link.label)}</a>`).join('')}
         <div class="golden-separator"></div>
         <div style="text-align: center; margin: 2rem 0;">
             <div class="lang-toggle" style="justify-content: center; margin: 0;">
@@ -1374,7 +1413,8 @@ function setupForm() {
         const formData = new FormData(form);
         const pagePath = window.location.pathname.toLowerCase();
         let pageTopic = 'Strategy Call';
-        if (pagePath.includes('websites')) pageTopic = 'Websites';
+        if (pagePath.includes('seo-growth')) pageTopic = 'Website Redesign & SEO';
+        else if (pagePath.includes('websites')) pageTopic = 'Websites';
         else if (pagePath.includes('mobile')) pageTopic = 'Mobile Apps';
         else if (pagePath.includes('apps')) pageTopic = 'Custom Software';
         else if (pagePath.includes('ai')) pageTopic = 'AI Solutions';

@@ -3,6 +3,7 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, query, where, limit, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t, getCurrentLanguage } from '../services/translationService.js';
+import { renderDashboardProspectionWidget } from './prospection_stats.js?v=3';
 
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
 const L = (fr, en) => (getCurrentLanguage() === 'en' ? en : fr);
@@ -90,6 +91,7 @@ export async function initDashboard() {
             <a class="qd-kpi" href="#sales"><small>${L('Récurrent signé', 'Signed recurring')}</small><b id="k-mrr">…</b><span id="k-mrr-d">${L('par mois, soumissions acceptées', 'per month, accepted quotes')}</span></a>
             <a class="qd-kpi" href="#cashflow"><small>${L('Trésorerie nette', 'Net cashflow')}</small><b id="k-net">…</b><span id="k-net-d"></span></a>
         </div>
+        <div class="qd-card"><h3><span class="material-icons">insights</span>${L('Prospection Quasar — Aperçu KPI', 'Quasar Prospecting — KPI Overview')}</h3><div id="qd-prospection-kpis">${skel(2)}</div></div>
         <div class="qd-grid">
             <div class="qd-card"><h3><span class="material-icons">event</span>${L('Prochains rendez-vous', 'Next meetings')}<a href="#calendar">${L('Calendrier', 'Calendar')} →</a></h3><div id="qd-meet">${skel()}</div></div>
             <div class="qd-card"><h3><span class="material-icons">notifications_active</span>${L('À relancer', 'To follow up')}</h3><div id="qd-todo">${skel()}</div></div>
@@ -137,7 +139,12 @@ function paintSummary() {
 
 async function refreshDashboardData() {
     ACTIONS.clear();
-    await Promise.allSettled([loadMoney(), loadMeetings(), loadSales()]);
+    await Promise.allSettled([
+        loadMoney(),
+        loadMeetings(),
+        loadSales(),
+        renderDashboardProspectionWidget(document.getElementById('qd-prospection-kpis'))
+    ]);
 }
 
 // ---------- Money: revenue this month (vs last), net cashflow, invoices to collect ----------

@@ -1,12 +1,51 @@
 import { db, auth } from '../firebase-config.js';
 import { storage } from '../firebase-config.js';
-import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, addDoc, getDocs, deleteDoc, doc, serverTimestamp, updateDoc, orderBy, query, where, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { ref, uploadBytesResumable, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
 import { t } from '../services/translationService.js';
-import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=8';
-import { designsSection, mountDesigns } from './demo_designs.js?v=5';
+import { openDemoAssistant, isDemoAssistantOpen, closeDemoAssistant } from './demo_assistant.js?v=12';
+import { sectionsBlock, mountSectionsEditor } from './demo_sections.js?v=1';
+import { designsSection, mountDesigns } from './demo_designs.js?v=8';
 import { widgetBlock, mountWidget } from './demo_widget.js?v=2';
-import { logoBlock, mountLogo } from './demo_logo.js?v=1';
+import { logoBlock, mountLogo } from './demo_logo.js?v=5';
+import { navBlock, mountNav } from './demo_nav.js?v=3';
+import { mbarBlock, mountMbar } from './demo_mbar.js?v=2';
+import { heroLookBlock, mountHeroLook } from './demo_hero_look.js?v=4';
+import { aboutLookBlock, mountAboutLook } from './demo_about_look.js?v=1';
+import { revLookBlock, mountRevLook } from './demo_rev_look.js?v=1';
+import { pagesBlock, mountPagesEditor } from './demo_pages.js?v=3';
+import { livePreviewHtml, mountLivePreview } from './demo_live_preview.js?v=2';
+import { catalogPrice, loadOfferPrice } from '/demo/offer-price.js?v=1';
+import { mountHeroTrim } from './demo_hero_trim.js?v=1';
+import { funeralBlock, mountFuneralEditor } from './demo_funeral.js?v=2';
+import { applyFuneralTemplate, isFuneralIndustry } from '/demo/verticals/funeral-preset.js?v=3';
+import { openProspectChat } from './prospect_chat.js?v=1';
+import { openDemoBatch } from './demo_batch.js?v=4';
+import { openEditorPhotos, openDemoAudit } from './demo_tools.js?v=1';
+import { loadLeadInfo, leadChip, openDemoLead, autoLinkDemo } from './demo_lead.js?v=1';
+import { DEMO_STAGES, getDemoStageMeta, computeDemoStage, getDemoViewsTotal, getDemoLastActivityMs, toMs, saveDemoStageOverride, invalidateDemosIndexCache } from '../services/demoStageService.js?v=2';
+
+/** Prospect button of the editor's header. */
+function paintDemoProspect(demo) {
+    const b = document.getElementById('dm-prospect-btn');
+    if (!b || document.getElementById('demo-id')?.value !== demo.id) return;
+    b.querySelector('.dm-tx').textContent = demo.leadId ? (leadInfo[demo.leadId]?.business_name || L('Prospect lié', 'Linked prospect')) : L('Lier un prospect', 'Link a prospect');
+    b.querySelector('.material-icons').textContent = demo.leadId ? 'person' : 'person_add';
+}
+// Prospect (lead) of each demo, and the lead a new demo is being made for (from Cold calling)
+let leadInfo = {};
+let pendingLeadId = null;
+window.openDemoLead = (id) => {
+    const demo = demosList.find(d => d.id === id) || {};
+    openDemoLead(id, { demo, info: leadInfo, onChange: (leadId) => { demo.leadId = leadId; renderDemosGrid(); paintDemoProspect(demo); } });
+};
+/** Chat with the demo's prospect: its linked lead, else the phone of the demo. */
+window.chatFromDemo = (id) => {
+    const demo = demosList.find(d => d.id === id);
+    if (!demo) return;
+    const l = leadInfo[demo.leadId];
+    openProspectChat({ leadId: demo.leadId || null, phone: l ? '' : demo.phone, name: l?.dm_name || '', company: l?.business_name || demo.clinicName || '', links: [{ label: L('Lien de la démo', 'Demo link'), url: `${PUBLIC_SITE}/d/${demo.slug}` }] });
+};
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
 
 let demosList = [];
@@ -18,33 +57,91 @@ const token = async () => (auth.currentUser ? auth.currentUser.getIdToken() : lo
 const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' et ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
 // Always the public site: a local ERP (localhost) has no /d/ rewrite
 const PUBLIC_SITE = 'https://solutionsquasar.ca';
-const demoUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}` : `${PUBLIC_SITE}/demo?id=${d.id}`);
-const erpUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}/erp` : `${PUBLIC_SITE}/demo/erp.html?id=${d.id}`);
+const IS_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const shareDemoUrl = (d) => (d.slug ? `${PUBLIC_SITE}/d/${d.slug}` : `${PUBLIC_SITE}/demo?id=${d.id}`);
+const demoUrl = (d) => (IS_LOCAL && d.id ? `/demo/index.html?id=${encodeURIComponent(d.id)}` : shareDemoUrl(d));
+const erpUrl = (d) => (IS_LOCAL && d.id ? `/demo/erp.html?id=${encodeURIComponent(d.id)}` : (d.slug ? `${PUBLIC_SITE}/d/${d.slug}/erp` : `${PUBLIC_SITE}/demo/erp.html?id=${d.id}`));
 
 // AI adapts the demo ERP to the business: base (vocabulary, pipeline, contacts), then activity (calendar, messages)
+function renderErpLoaderTab(tab, demo) {
+    if (!tab || tab.closed) return null;
+    const name = escA(demo.clinicName || L('Votre entreprise', 'Your business'));
+    const accent = /^#[0-9a-f]{6}$/i.test(demo.primaryColor || '') ? demo.primaryColor : '#DFA53A';
+    const logo = /^https?:\/\//i.test(demo.logoUrl || '') ? `<img src="${escA(demo.logoUrl)}" alt="" style="max-height:42px;max-width:160px;object-fit:contain;margin-bottom:14px;background:#fff;padding:6px 10px;border-radius:10px;">` : '';
+    try {
+        tab.document.open();
+        tab.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${L('Préparation de l’ERP', 'Preparing ERP')} · ${name}</title>
+<style>
+  *{box-sizing:border-box}html,body{margin:0;height:100%;background:#0b0d12;color:#f4f4f6;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px}
+  .card{width:min(460px,100%);background:#12151d;border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:30px 28px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+  .ring{width:46px;height:46px;margin:0 auto 18px;border-radius:50%;border:3px solid rgba(255,255,255,.1);border-top-color:${accent};animation:spin .85s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .step{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${accent};background:rgba(223,165,58,.12);padding:4px 10px;border-radius:999px;margin-bottom:10px}
+  h1{margin:0 0 8px;font-size:1.18rem;font-weight:700;line-height:1.3}
+  p{margin:0 0 18px;font-size:.9rem;color:#94a3b8;line-height:1.5}
+  .bar{height:8px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden}
+  .fill{height:100%;width:35%;background:linear-gradient(90deg,${accent},#F0C468);border-radius:999px;transition:width .6s ease}
+  .hint{margin-top:12px;font-size:.78rem;color:#64748b}
+  .err{display:none;margin-top:16px;padding:12px 14px;border-radius:10px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.3);color:#fca5a5;font-size:.86rem}
+  .btn{display:none;margin-top:14px;padding:9px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#fff;font-weight:600;cursor:pointer}
+</style></head><body><div class="card">${logo}<div class="ring" id="pring"></div><div class="step" id="pstep">${L('Étape 1 / 2', 'Step 1 / 2')}</div><h1>${L('Génération de l’ERP de démo', 'Generating demo ERP')} · ${name}</h1><p id="pmsg">${L(`Adaptation du CRM, du pipeline et des fiches clients pour ${name}…`, `Tailoring the CRM, pipeline and client records for ${name}…`)}</p><div class="bar"><div class="fill" id="pfill"></div></div><div class="hint" id="phint">${L('Environ 40 à 50 secondes — cette page s’ouvrira automatiquement.', 'About 40 to 50 seconds — this page will open automatically.')}</div><div class="err" id="perr"></div><button class="btn" id="pclose" onclick="window.close()">${L('Fermer cet onglet', 'Close tab')}</button></div></body></html>`);
+        tab.document.close();
+    } catch (_) { return null; }
+    return {
+        step(pct, label, msg) {
+            if (!tab || tab.closed) return;
+            try {
+                const d = tab.document;
+                const fill = d.getElementById('pfill'), st = d.getElementById('pstep'), ms = d.getElementById('pmsg');
+                if (fill) fill.style.width = `${pct}%`;
+                if (st) st.textContent = label;
+                if (ms) ms.textContent = msg;
+            } catch (_) { }
+        },
+        fail(message) {
+            if (!tab || tab.closed) return;
+            try {
+                const d = tab.document;
+                const ring = d.getElementById('pring'), st = d.getElementById('pstep'), err = d.getElementById('perr'), cls = d.getElementById('pclose'), hint = d.getElementById('phint');
+                if (ring) ring.style.display = 'none';
+                if (hint) hint.style.display = 'none';
+                if (st) st.textContent = L('Erreur', 'Error');
+                if (err) { err.textContent = message; err.style.display = 'block'; }
+                if (cls) cls.style.display = 'inline-block';
+            } catch (_) { }
+        }
+    };
+}
+
 window.generateDemoErp = async (id, btn) => {
     const demo = demosList.find(d => d.id === id);
     if (!demo) return;
     if (demo.erp?.contacts?.length && !(await window.erpConfirm(L('Régénérer l\'ERP de démo ? Les données fictives actuelles seront remplacées.', 'Regenerate the demo ERP? The current sample data will be replaced.')))) return;
     const tab = window.open('about:blank', '_blank');     // opened now so the browser does not block it later
+    const tabUi = renderErpLoaderTab(tab, demo);
+    const name = demo.clinicName || L('l’entreprise', 'this business');
     const original = btn.innerHTML;
     btn.disabled = true;
-    btn.innerHTML = `<span class="material-icons rotating" style="font-size:16px;">sync</span>`;
+    btn.innerHTML = `<span class="material-icons rotating" style="font-size:16px;">sync</span> 1/2`;
+    const apiRoot = /(solutionsquasar\.ca|quasar-erp-b26d5\.web\.app)$/.test(location.hostname) ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE;
     const call = async (part) => {
-        const res = await fetch(`${API_BASE}/api/demos/${id}/erp/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify({ part }) });
+        const res = await fetch(`${apiRoot}/api/demos/${id}/erp/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify({ part }) });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
     };
     try {
         window.showToast?.(L('ERP 1/2 : vocabulaire, pipeline et clients…', 'ERP 1/2: vocabulary, pipeline and clients…'), 'info');
         await call('core');
+        btn.innerHTML = `<span class="material-icons rotating" style="font-size:16px;">sync</span> 2/2`;
+        tabUi?.step(75, L('Étape 2 / 2', 'Step 2 / 2'), L(`Génération du calendrier, des rendez-vous et des conversations pour ${name}…`, `Generating the calendar, appointments and conversations for ${name}…`));
         window.showToast?.(L('ERP 2/2 : calendrier et conversations…', 'ERP 2/2: calendar and conversations…'), 'info');
         await call('activity');
+        tabUi?.step(100, L('Prêt !', 'Ready!'), L('Ouverture de l’ERP de démo…', 'Opening the demo ERP…'));
         window.showToast?.(L('ERP de démo prêt.', 'Demo ERP ready.'), 'success');
-        if (tab) tab.location = erpUrl(demo); else window.open(erpUrl(demo), '_blank');
         await loadDemos();
+        if (tab && !tab.closed) tab.location.replace(erpUrl(demo)); else window.open(erpUrl(demo), '_blank');
     } catch (e) {
-        tab?.close();
+        if (tab && !tab.closed && tabUi) tabUi.fail(e.message); else tab?.close();
         window.showToast?.(e.message, 'error');
         btn.disabled = false; btn.innerHTML = original;
     }
@@ -95,7 +192,7 @@ window.quoteFromDemo = async (id, forceNew = false) => {
     if (!demo) return;
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261118d');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261125a');
     const ctx = { host, onClose: async () => { host.innerHTML = ''; await loadDemoQuotes(); renderDemosGrid(); } };
     const existing = (demoQuotes[id] || [])[0];
     if (existing && !forceNew) return openQuoteEditor(existing, ctx);
@@ -114,6 +211,7 @@ window.quoteFromDemo = async (id, forceNew = false) => {
         ...ctx,
         prefill: {
             clientCompany: demo.clinicName || '', clientName: '', clientEmail: demo.email || '', clientPhone: demo.phone || '',
+            ...(demo.leadId ? { leadId: demo.leadId } : {}),
             clientAddress: demo.address || '', clientCity: String(demo.address || '').split(',').slice(1).join(',').trim(),
             clientLanguage: demo.lang === 'fr' ? 'fr' : 'en',
             ...(rule ? { taxProvince: rule.province, taxes: rule.taxes.map(t => ({ name: t.name, rate: Number(t.rate) || 0, ...(t.number ? { number: t.number } : {}) })) } : {}),
@@ -321,6 +419,42 @@ window.openDemoHistory = async (demoId = '') => {
             <button class="btn btn-secondary btn-sm" data-reload style="display:inline-flex;align-items:center;gap:6px;"><span class="material-icons" style="font-size:16px;">refresh</span>${L('Actualiser', 'Refresh')}</button></div>
         <div data-list></div>`;
     const list = body.querySelector('[data-list]');
+    // Devices of each demo's visitors: "Device A, B…" in order of first visit (same browser = same device,
+    // shared with the quote page). Older visits (before this tracking) only know phone / computer.
+    let letters = {};
+    const devKey = (i) => i.vid || null;
+    const nameDevices = (items) => {
+        letters = {};
+        for (const i of [...items].reverse()) {
+            if (i.type !== 'visit' || !devKey(i)) continue;
+            const m = (letters[i.demoId] ||= {});
+            if (!m[devKey(i)]) m[devKey(i)] = `${L('Appareil', 'Device')} ${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Object.keys(m).length] || Object.keys(m).length + 1}`;
+        }
+    };
+    const devLetter = (i) => devKey(i) ? (letters[i.demoId] || {})[devKey(i)] : '';
+    const visitMeta = (i) => [
+        devLetter(i) ? `<b style="color:var(--gold);font-weight:600">${escA(devLetter(i))}</b>` : '',
+        escA(i.deviceLabel || devName(i.device)),
+        i.geo ? escA(i.geo) : '',
+        escA(via(i)),
+        i.ref ? `${L('venu de', 'from')} ${escA(i.ref)}` : ''
+    ].filter(Boolean).join(' · ');
+    const deviceSummary = (items) => {
+        const g = new Map();
+        for (const i of items) {
+            if (i.type !== 'visit' || !devKey(i)) continue;
+            const x = g.get(devKey(i)) || { name: devLetter(i), label: i.deviceLabel || devName(i.device), device: i.device, geo: i.geo, n: 0, secs: 0, best: 0, last: i.at };
+            x.n++; x.secs += (i.seconds || 0) + (i.watched || 0); x.best = Math.max(x.best, i.pct || 0); if (!x.geo && i.geo) x.geo = i.geo; if (i.at > x.last) x.last = i.at;
+            g.set(devKey(i), x);
+        }
+        if (!g.size) return '';
+        const rows = [...g.values()].sort((a, b) => a.name.localeCompare(b.name)).map(x => `<div style="display:flex;gap:10px;align-items:center;padding:7px 10px;border:1px solid var(--border,#2d3139);border-radius:8px;margin-bottom:6px;font-size:.84rem">
+            <span class="material-icons" style="color:var(--gold);font-size:20px">${devIcon[x.device] || 'devices'}</span>
+            <div style="flex:1;min-width:0"><b>${escA(x.name)}</b> · ${escA(x.label)}${x.geo ? ` · ${escA(x.geo)}` : ''}
+            <div class="text-muted" style="font-size:.76rem">${x.n} ${L('visite(s)', 'visit(s)')}${x.secs ? ` · ${mmss(x.secs)} ${L('au total', 'in total')}` : ''}${x.best ? ` · ${L('vidéo vue à', 'video watched to')} ${x.best} %` : ''} · ${L('dernière', 'last')} ${escA(day(x.last))} ${escA(time(x.last))}</div></div></div>`).join('');
+        return `<div style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin:4px 0 6px;">${L('Appareils du prospect', 'Prospect devices')}</div>${rows}
+            ${g.size > 1 ? `<div style="font-size:.78rem;color:var(--gold);margin-bottom:6px">${L('Plusieurs appareils : la démo a peut-être été montrée ou transférée à quelqu’un d’autre.', 'Several devices: the demo may have been shown or forwarded to someone else.')}</div>` : ''}`;
+    };
     const row = (i) => {
         const who = demoId ? '' : `<b>${escA(i.demo?.name || '')}</b> · `;
         let icon, color, text, extra = '';
@@ -330,12 +464,12 @@ window.openDemoHistory = async (demoId = '') => {
             extra = i.ok ? (i.by ? escA(i.by) : '') : escA(i.error || '');
         } else if (i.kind === 'site') {
             icon = 'language'; color = '#93c5fd';
-            text = `${who}${L('A visité le site démo', 'Visited the demo site')}${i.seconds ? ` · ${mmss(i.seconds)}` : ''}`;
-            extra = `${devName(i.device)} · ${via(i)}`;
+            text = `${who}${L('A visité le site démo', 'Visited the demo site')}${i.seconds ? ` · ${mmss(i.seconds)}` : ''}${i.depth ? ` · ${L('défilé', 'scrolled')} ${i.depth} %` : ''}`;
+            extra = visitMeta(i);
         } else {
             icon = i.ended ? 'task_alt' : i.played ? 'play_circle' : 'visibility'; color = i.ended || i.pct >= 75 ? '#3ecf8e' : '#cbd5e1';
             text = `${who}${!i.played ? L('A ouvert la vidéo sans la lancer', 'Opened the video without playing it') : i.ended ? L('A regardé la vidéo jusqu’au bout', 'Watched the video to the end') : `${L('A regardé', 'Watched')} ${mmss(i.watched)}${i.duration ? ` ${L('sur', 'of')} ${mmss(i.duration)} · ${L('jusqu’à', 'up to')} ${i.pct} %` : ''}`}`;
-            extra = `${devName(i.device)} · ${via(i)}`;
+            extra = visitMeta(i);
         }
         const cta = i.cta ? `<span class="dc-chip gold" style="margin-left:6px;"><span class="material-icons">touch_app</span>${L('Clic « Réserver »', '“Book” clicked')}</span>` : '';
         return `<div style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--border,#2d3139);">
@@ -351,7 +485,8 @@ window.openDemoHistory = async (demoId = '') => {
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.success === false) throw new Error(data.error || `HTTP ${res.status}`);
             if (!data.items.length) { list.innerHTML = `<div class="text-muted" style="text-align:center;padding:30px;font-size:.9rem;">${L('Rien pour l’instant. Envoyez une vidéo depuis une carte (icône ✈) : les ouvertures et le visionnage apparaîtront ici.', 'Nothing yet. Send a video from a card (✈ icon): opens and watch time show up here.')}</div>`; return; }
-            let cur = '', html = '';
+            nameDevices(data.items);
+            let cur = '', html = demoId ? deviceSummary(data.items) : '';
             for (const i of data.items) {
                 const dd = day(i.at);
                 if (dd !== cur) { cur = dd; html += `<div style="font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--gold);margin:16px 0 2px;">${escA(dd)}</div>`; }
@@ -372,11 +507,11 @@ window.openExportSite = async (id) => {
     const { body, close } = overlay('rocket_launch', `${L('Exporter le site', 'Export the site')} · ${escA(demo.clinicName || '')}`, 600);
     let names = [];
     try {
-        const C = await import('./demo_designs.js?v=5').then(m => m.catalog());
-        const ed = demo.style === 'editorial' || demo.theme === 'split';
-        names = (Array.isArray(demo.designs) && demo.designs.length ? demo.designs.map(x => x.hero) : [`classic-${ed ? 'editorial' : 'immersive'}`, `classic-${ed ? 'immersive' : 'editorial'}`])
-            .map(h => { const H = C.heroOf(h); return H ? L(H.fr, H.en) : h; });
-    } catch (_) { names = ['Design 1', 'Design 2']; }
+        const C = await import('./demo_designs.js?v=8').then(m => m.catalog());
+        // One design only: "Classique immersif"
+        const H = C.heroOf('classic-immersive');
+        names = [H ? L(H.fr, H.en) : 'Classique immersif'];
+    } catch (_) { names = ['Classique immersif']; }
     const last = demo.lastExport;
     body.innerHTML = `
         <p style="margin-top:0;line-height:1.6;">${L('Le design que le client a choisi devient <b>son propre site</b> : un dossier prêt pour un nouveau projet Firebase (textes, services, avis, photos copiées, design et réglages). Sans la base de données des démos, sans sélecteur de designs ni assistant IA de démo.', 'The design the client picked becomes <b>their own website</b>: a folder ready for a new Firebase project (texts, services, reviews, copied photos, design and settings). Without the demo database, the design switcher or the demo AI assistant.')}</p>
@@ -489,7 +624,8 @@ window.generateDemoImages = (id) => {
 };
 
 // AI: read the business website and open the form pre-filled
-function openGenerateDialog() {
+function openGenerateDialog(prefill = {}) {
+    pendingLeadId = prefill.leadId || null;
     const ov = document.createElement('div');
     ov.className = 'crm-modal-overlay';
     ov.style.cssText = 'z-index:9999; background:rgba(0,0,0,.75); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; padding:16px;';
@@ -529,6 +665,10 @@ function openGenerateDialog() {
     const close = () => ov.remove();
     ov.querySelector('[data-x]').onclick = close;
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
+    // Opened from a lead in Cold calling: its website / name / city
+    if (prefill.url) form.url.value = prefill.url;
+    if (prefill.name) form.name.value = prefill.name;
+    if (prefill.city) form.city.value = prefill.city;
     form.url.focus();
 
     // Reference images: resized in the browser (WebP), sent with the request
@@ -614,11 +754,18 @@ function openGenerateDialog() {
             const res = await fetch(`${location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE}/api/demos/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || (res.status === 504 ? L('Délai dépassé, réessayez.', 'Timed out, try again.') : `HTTP ${res.status}`));
+            // The demo shows the website offered: Home, main service, About, Contact
+            status.textContent = L('Création des pages du site…', 'Creating the site pages…');
+            let pagesNote = '';
+            if (isFuneralIndustry(data.demo)) {
+                data.demo = applyFuneralTemplate(data.demo, { pages: true });
+                pagesNote = L('Résidence funéraire : modèle funéraire appliqué (pages, avis de décès d’exemple, prix d’exemple à remplacer). Section Funérailles.', 'Funeral home: funeral model applied (pages, sample obituaries, sample prices to replace). Funeral home section.');
+            } else try { data.demo.pages = (await demoAi('pages', { demo: data.demo, mode: 'all' })).pages; } catch (err) { pagesNote = L('Les pages n’ont pas pu être créées : section Pages › Pages de l’offre.', 'The pages could not be created: Pages section › Offer pages.'); }
             close();
             const { notes, ...demo } = data.demo;
             // A site that blocked our reading: say so, the content comes from the web and Google instead
             const blocked = data.source?.blocked ? L(`Le site n’a pas pu être lu (${data.source.blocked}) : contenu trouvé sur le Web et la fiche Google, à vérifier.`, `The website could not be read (${data.source.blocked}): content found on the web and the Google listing, to check.`) : '';
-            window.openDemoModal({ ...demo, _notes: [blocked, notes].filter(Boolean).join(String.fromCharCode(10)), _generated: true });
+            window.openDemoModal({ ...demo, _notes: [blocked, pagesNote, notes].filter(Boolean).join(String.fromCharCode(10)), _generated: true });
             window.showToast?.(L('Démo générée : relisez puis enregistrez.', 'Demo generated: review, then save.'), 'success');
         } catch (err) {
             status.style.color = '#ef4444';
@@ -635,9 +782,15 @@ export async function initDemos() {
 
     renderDemosUI(container);
     await loadDemos();
+    // "Create a demo" from a lead in Cold calling
+    try {
+        const p = JSON.parse(sessionStorage.getItem('demoGenPrefill') || 'null');
+        sessionStorage.removeItem('demoGenPrefill');
+        if (p && p.leadId) { openGenerateDialog(p); return; }
+    } catch (_) { }
     // After a page refresh, reopen the quote that was open in the editor
     try {
-        const { lastOpenQuote } = await import('./quote_editor.js?v=20261118d');
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261125a');
         const last = lastOpenQuote();
         if (last?.demoId && last.view === '#demos' && !document.querySelector('.qe')) await window.quoteFromDemo(last.demoId);
     } catch (e) { console.warn('[Demos] Reopen quote failed:', e.message); }
@@ -654,11 +807,14 @@ function renderDemosUI(container) {
                 <div class="text-sm text-muted" data-i18n="demos_subtitle">${t('demos_subtitle')}</div>
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
-                <a class="btn btn-secondary" href="${PUBLIC_SITE}/demo/lab/" target="_blank" rel="noopener" title="${L('Les 8 sections d’accueil expérimentales, sur les vraies démos', 'The 8 experimental hero sections, on the real demos')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0; text-decoration:none;">
-                    <span class="material-icons">science</span> Hero Lab
-                </a>
                 <button class="btn btn-secondary" onclick="window.openDemoHistory()" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     <span class="material-icons">history</span> ${L('Historique', 'History')}
+                </button>
+                <button class="btn btn-secondary" id="btn-demo-batch" title="${L('Importer une liste de leads (Excel / CSV) et créer une démo pour chacun', 'Import a list of leads (Excel / CSV) and build a demo for each')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                    <span class="material-icons">dynamic_feed</span> ${L('Lot de démos', 'Demo batch')}
+                </button>
+                <button class="btn btn-secondary" id="btn-create-funeral" title="${L('Nouvelle démo à partir du modèle maître « Résidence funéraire »', 'New demo from the "Funeral home" master template')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                    <span class="material-icons">local_florist</span> ${L('Modèle funéraire', 'Funeral template')}
                 </button>
                 <button class="btn btn-secondary" id="btn-create-demo" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     <span class="material-icons">add</span> <span data-i18n="demos_new">${t('demos_new')}</span>
@@ -669,15 +825,96 @@ function renderDemosUI(container) {
             </div>
         </div>
 
-        <div class="form-group" style="margin-bottom: 1.5rem;">
-            <div style="position:relative;">
-                <input type="text" id="demos-search" class="form-input" placeholder="${t('crm_search_placeholder')}" style="padding-left: 40px;">
-                <span class="material-icons text-muted" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); font-size:20px;">search</span>
+        <div id="demos-stage-tabs" class="dm-tabs" role="tablist">
+            <button type="button" class="dm-tab ${demosStageTab === 'ALL' ? 'active' : ''}" data-stage="ALL">
+                <span>${L('Toutes', 'All')}</span>
+                <span class="dm-tab-cnt" id="demo-tab-count-ALL">0</span>
+            </button>
+            ${DEMO_STAGES.map(st => `
+                <button type="button" class="dm-tab ${demosStageTab === st.key ? 'active' : ''}" data-stage="${st.key}" style="--st-col:${st.color};--st-bg:${st.bg};--st-bd:${st.border};">
+                    <span class="material-icons" style="font-size:15px;">${st.icon}</span>
+                    <span>${L(st.fr, st.en)}</span>
+                    <span class="dm-tab-cnt" id="demo-tab-count-${st.key}">0</span>
+                </button>
+            `).join('')}
+        </div>
+
+        <div class="dm-toolbar">
+            <div class="dm-search-wrap">
+                <input type="text" id="demos-search" class="form-input" value="${escA(demosSearchTerm)}" placeholder="${t('crm_search_placeholder')}" style="padding-left:38px;height:38px;">
+                <span class="material-icons text-muted" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:19px;">search</span>
+            </div>
+            <div class="dm-controls">
+                <select id="demos-filter-lang" class="dm-sel" title="${L('Langue', 'Language')}">
+                    <option value="ALL">${L('Toutes langues', 'All languages')}</option>
+                    <option value="fr" ${demosFilterLang === 'fr' ? 'selected' : ''}>FR</option>
+                    <option value="en" ${demosFilterLang === 'en' ? 'selected' : ''}>EN</option>
+                </select>
+                <select id="demos-filter-lead" class="dm-sel" title="${L('Prospect lié', 'Linked prospect')}">
+                    <option value="ALL">${L('Tous prospects', 'All prospects')}</option>
+                    <option value="linked" ${demosFilterLead === 'linked' ? 'selected' : ''}>${L('Prospect lié', 'Linked')}</option>
+                    <option value="unlinked" ${demosFilterLead === 'unlinked' ? 'selected' : ''}>${L('Non lié', 'Unlinked')}</option>
+                </select>
+                <select id="demos-filter-video" class="dm-sel" title="${L('Vidéo', 'Video')}">
+                    <option value="ALL">${L('Toutes vidéos', 'All videos')}</option>
+                    <option value="done" ${demosFilterVideo === 'done' ? 'selected' : ''}>${L('Vidéo prête', 'Video ready')}</option>
+                    <option value="none" ${demosFilterVideo === 'none' ? 'selected' : ''}>${L('Sans vidéo', 'No video')}</option>
+                </select>
+                <select id="demos-filter-engage" class="dm-sel" title="${L('Engagement', 'Engagement')}">
+                    <option value="ALL">${L('Tout engagement', 'All engagement')}</option>
+                    <option value="cta" ${demosFilterEngage === 'cta' ? 'selected' : ''}>${L('Clic « Réserver »', '“Book” clicked')}</option>
+                    <option value="quote" ${demosFilterEngage === 'quote' ? 'selected' : ''}>${L('Avec soumission', 'With quote')}</option>
+                </select>
+                <select id="demos-sort" class="dm-sel" title="${L('Trier par', 'Sort by')}">
+                    <option value="newest" ${demosSortBy === 'newest' ? 'selected' : ''}>${L('Tri : Plus récentes', 'Sort: Newest')}</option>
+                    <option value="oldest" ${demosSortBy === 'oldest' ? 'selected' : ''}>${L('Tri : Plus anciennes', 'Sort: Oldest')}</option>
+                    <option value="last_activity" ${demosSortBy === 'last_activity' ? 'selected' : ''}>${L('Tri : Dernière activité', 'Sort: Last activity')}</option>
+                    <option value="most_viewed" ${demosSortBy === 'most_viewed' ? 'selected' : ''}>${L('Tri : Plus visionnées', 'Sort: Most viewed')}</option>
+                    <option value="followup_first" ${demosSortBy === 'followup_first' ? 'selected' : ''}>${L('Tri : Priorité relance', 'Sort: Follow-up priority')}</option>
+                    <option value="name_asc" ${demosSortBy === 'name_asc' ? 'selected' : ''}>${L('Tri : Nom (A → Z)', 'Sort: Name (A → Z)')}</option>
+                </select>
+                <div class="dm-view-toggle" role="group" aria-label="${L('Mode d\'affichage', 'View mode')}">
+                    <button type="button" class="dm-vt ${demosViewMode === 'grid' ? 'active' : ''}" data-view="grid" title="${L('Vue Grille', 'Grid view')}"><span class="material-icons">grid_view</span></button>
+                    <button type="button" class="dm-vt ${demosViewMode === 'list' ? 'active' : ''}" data-view="list" title="${L('Vue Liste', 'List view')}"><span class="material-icons">view_list</span></button>
+                </div>
             </div>
         </div>
 
         <style>
+            .dm-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center}
+            .dm-tab{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.1);background:#14171D;color:#CBD5E1;font-size:.8rem;font-weight:600;cursor:pointer;transition:all .15s}
+            .dm-tab:hover{border-color:rgba(223,165,58,.45);color:#fff}
+            .dm-tab.active{background:var(--st-bg,rgba(223,165,58,.16));border-color:var(--st-bd,rgba(223,165,58,.55));color:var(--st-col,var(--gold))}
+            .dm-tab-cnt{font-size:.72rem;font-weight:700;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.08);color:inherit}
+            .dm-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
+            .dm-search-wrap{position:relative;flex:1 1 240px;min-width:200px}
+            .dm-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+            .dm-sel{height:38px;padding:0 10px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:#14171D;color:#E2E8F0;font-size:.79rem;font-weight:500;cursor:pointer}
+            .dm-sel:focus{outline:none;border-color:var(--gold)}
+            .dm-view-toggle{display:inline-flex;background:#14171D;border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:3px;gap:2px}
+            .dm-vt{width:32px;height:30px;border:0;border-radius:6px;background:transparent;color:#94A3B8;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+            .dm-vt.active{background:rgba(223,165,58,.18);color:var(--gold)}
+            .dm-vt .material-icons{font-size:18px}
+            .dm-stage-sel{height:24px;padding:0 7px;border-radius:999px;font-size:.72rem;font-weight:700;cursor:pointer;border:1px solid var(--st-bd);background:var(--st-bg);color:var(--st-col)}
+            .dm-stage-sel option{background:#12151C;color:#E2E8F0}
             #demos-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+            #demos-grid.is-list{display:flex;flex-direction:column;gap:8px}
+            .dl-head{display:grid;grid-template-columns:minmax(240px,2.1fr) minmax(180px,1.4fr) 90px 278px;gap:14px;padding:8px 14px;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#64748B;border-bottom:1px solid rgba(255,255,255,.07);align-items:center}
+            .dl-row{display:grid;grid-template-columns:minmax(240px,2.1fr) minmax(180px,1.4fr) 90px 278px;gap:14px;align-items:center;padding:10px 14px;border-radius:12px;background:#13171F;border:1px solid rgba(255,255,255,.07);cursor:pointer;transition:border-color .15s,background .15s}
+            .dl-row:hover{border-color:rgba(223,165,58,.42);background:#171C26}
+            .dl-main{display:flex;align-items:center;gap:11px;min-width:0}
+            .dl-thumb{width:54px;height:38px;border-radius:8px;background-size:cover;background-position:center;flex-shrink:0;border:1px solid rgba(255,255,255,.1)}
+            .dl-title{font-weight:700;font-size:.88rem;color:#F8FAFC;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+            .dl-sub{font-size:.74rem;color:#94A3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+            .dl-acts{display:flex;align-items:center;gap:4px;justify-content:flex-end;flex-wrap:nowrap}
+            .dl-acts .icon-btn{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+            .dl-acts .icon-btn .material-icons{font-size:17px}
+            .dm-pag{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px;padding:10px 14px;border-radius:12px;background:#13171F;border:1px solid rgba(255,255,255,.07);font-size:.8rem;color:#94A3B8}
+            .dm-pag-btns{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+            .dm-pbtn{min-width:32px;height:32px;padding:0 9px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:#0F1218;color:#CBD5E1;font-size:.78rem;font-weight:600;cursor:pointer}
+            .dm-pbtn.active{background:var(--gold);color:#0A0C10;border-color:var(--gold)}
+            .dm-pbtn:disabled{opacity:.35;cursor:not-allowed}
+            @media(max-width:1180px){.dl-head{display:none}.dl-row{grid-template-columns:1fr;gap:8px}.dl-acts{justify-content:flex-start;flex-wrap:wrap}}
             /* Phones: less margin around the screen, title above the two actions (no overlap) */
             @media(max-width:600px){
                 #view-demos{margin:-14px -14px 0;width:calc(100% + 28px)}
@@ -732,37 +969,377 @@ function renderDemosUI(container) {
                 <p class="mt-2" data-i18n="demos_loading">${t('demos_loading')}</p>
             </div>
         </div>
+        <div id="demos-pagination"></div>
     `;
 
     document.getElementById('btn-create-demo').addEventListener('click', () => openDemoModal());
+    document.getElementById('btn-demo-batch')?.addEventListener('click', () => openDemoBatch({
+        L, token, publicSite: PUBLIC_SITE, reload: () => loadDemos(),
+        apiRoot: /(solutionsquasar\.ca|quasar-erp-b26d5\.web\.app)$/.test(location.hostname) ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE,
+        openDemo: async (id) => { await loadDemos(); window.editDemoRecord(id); }
+    }));
+    document.getElementById('btn-create-funeral')?.addEventListener('click', () => openDemoModal(applyFuneralTemplate({ lang2: 'fr' }, { pages: true })));
     document.getElementById('btn-generate-demo').addEventListener('click', () => openGenerateDialog());
-    document.getElementById('demos-search').addEventListener('input', (e) => handleDemoSearch(e));
+    document.getElementById('demos-search').addEventListener('input', (e) => {
+        demosSearchTerm = e.target.value || '';
+        demosPage = 1;
+        renderDemosGrid();
+    });
+
+    container.querySelectorAll('#demos-stage-tabs .dm-tab').forEach(btn => {
+        btn.addEventListener('click', () => {
+            demosStageTab = btn.dataset.stage || 'ALL';
+            demosPage = 1;
+            container.querySelectorAll('#demos-stage-tabs .dm-tab').forEach(b => b.classList.toggle('active', b.dataset.stage === demosStageTab));
+            renderDemosGrid();
+        });
+    });
+
+    const bindSel = (id, setter) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', (e) => { setter(e.target.value); demosPage = 1; renderDemosGrid(); });
+    };
+    bindSel('demos-filter-lang', v => { demosFilterLang = v; });
+    bindSel('demos-filter-lead', v => { demosFilterLead = v; });
+    bindSel('demos-filter-video', v => { demosFilterVideo = v; });
+    bindSel('demos-filter-engage', v => { demosFilterEngage = v; });
+    bindSel('demos-sort', v => { demosSortBy = v; localStorage.setItem('quasar_demos_sort', v); });
+
+    container.querySelectorAll('.dm-vt').forEach(btn => {
+        btn.addEventListener('click', () => {
+            demosViewMode = btn.dataset.view || 'grid';
+            localStorage.setItem('quasar_demos_view_mode', demosViewMode);
+            container.querySelectorAll('.dm-vt').forEach(b => b.classList.toggle('active', b.dataset.view === demosViewMode));
+            renderDemosGrid();
+        });
+    });
+}
+
+let demosStageTab = 'ALL';
+let demosViewMode = localStorage.getItem('quasar_demos_view_mode') || 'grid';
+let demosSearchTerm = '';
+let demosFilterLang = 'ALL';
+let demosFilterLead = 'ALL';
+let demosFilterVideo = 'ALL';
+let demosFilterEngage = 'ALL';
+let demosSortBy = localStorage.getItem('quasar_demos_sort') || 'newest';
+let demosPage = 1;
+let demosPageSize = Number(localStorage.getItem('quasar_demos_page_size')) || 12;
+
+window.openAssignSellerFromDemo = async (demoId) => {
+    const demo = demosList.find(d => d.id === demoId);
+    if (!demo) return;
+    const linked = demo.leadId ? leadInfo[demo.leadId] : null;
+    const phone = linked?.phone || demo.phone || '';
+    const dUrl = demo.slug ? `${PUBLIC_SITE}/d/${demo.slug}` : `${PUBLIC_SITE}/demo/index.html?id=${demo.id}`;
+    const erpLink = demo.leadId ? `${PUBLIC_SITE}/erp/#seller?lead=${encodeURIComponent(demo.leadId)}` : `${PUBLIC_SITE}/erp/#seller`;
+    const defaultSms = [
+        `Quasar - Nouveau prospect a appeler: ${demo.clinicName || 'Prospect'}`,
+        phone ? `Tel: ${phone}` : null,
+        `Demo: ${dUrl}`,
+        `Script: "Salut, je vous ai envoye une demo web, l'avez-vous recue ?"`,
+        `Fiche ERP: ${erpLink}`
+    ].filter(Boolean).join('\n');
+
+    const bg = document.createElement('div');
+    bg.className = 'modal-overlay';
+    bg.style.cssText = 'position:fixed;inset:0;background:rgba(5,7,11,.8);backdrop-filter:blur(6px);z-index:2400;display:flex;align-items:center;justify-content:center;padding:14px;';
+    bg.innerHTML = `<div class="card" style="width:520px;max-width:96vw;background:#13171F;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div>
+                <h3 style="margin:0;font-size:1.05rem;color:var(--gold);">${L('Attribuer la démo à un vendeur', 'Assign demo to a seller')}</h3>
+                <div class="text-xs text-muted">${escA(demo.clinicName || '')}${demo.leadId ? '' : ' · (créera et liera le prospect automatiquement)'}</div>
+            </div>
+            <button type="button" class="icon-btn" data-close><span class="material-icons">close</span></button>
+        </div>
+        <div class="form-group">
+            <label class="form-label">${L('Vendeur', 'Seller')}</label>
+            <select id="dm-assign-seller-sel" class="form-input" style="background:#0C0F15;color:#fff;"><option value="">Chargement…</option></select>
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:.82rem;color:#E2E8F0;cursor:pointer;">
+                <input type="checkbox" id="dm-assign-seller-sms" checked>
+                <span>${L('Envoyer le SMS récapitulatif sur son cellulaire', 'Send summary SMS to their cell phone')}</span>
+            </label>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+            <label class="form-label">${L('Texte du SMS', 'SMS text')}</label>
+            <textarea id="dm-assign-seller-msg" class="form-input" rows="5" style="font-size:.8rem;background:#0C0F15;color:#E2E8F0;">${escA(defaultSms)}</textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+            <button type="button" class="btn btn-secondary" data-close>${L('Annuler', 'Cancel')}</button>
+            <button type="button" class="btn btn-primary" id="dm-assign-seller-go">${L('Attribuer & Envoyer SMS', 'Assign & Send SMS')}</button>
+        </div>
+    </div>`;
+
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
+    document.body.appendChild(bg);
+
+    const sel = bg.querySelector('#dm-assign-seller-sel');
+    const goBtn = bg.querySelector('#dm-assign-seller-go');
+    try {
+        const tok = await token();
+        const r = await fetch(`${API_BASE}/api/seller/admin/sellers`, { headers: { Authorization: `Bearer ${tok}` } });
+        const d = await r.json();
+        const sellers = (d.sellers || []).filter(s => s.sellerActive !== false);
+        if (!sellers.length) {
+            sel.innerHTML = `<option value="">Aucun membre trouvé dans Équipe (#team)</option>`;
+            goBtn.disabled = true;
+        } else {
+            sel.innerHTML = sellers.map(s => `<option value="${escA(s.id)}">${escA(s.name)} · ${escA(s.role || 'Vendeur')} (${escA(s.phone || 'Sans cell')})</option>`).join('');
+        }
+    } catch (e) {
+        sel.innerHTML = `<option value="">Erreur : ${escA(e.message)}</option>`;
+        goBtn.disabled = true;
+    }
+
+    goBtn.onclick = async () => {
+        const sellerId = sel.value;
+        if (!sellerId) return;
+        goBtn.disabled = true;
+        goBtn.textContent = L('Envoi en cours…', 'Sending…');
+        try {
+            const tok = await token();
+            const sendSms = bg.querySelector('#dm-assign-seller-sms').checked;
+            const customSmsText = bg.querySelector('#dm-assign-seller-msg').value.trim();
+            const r = await fetch(`${API_BASE}/api/seller/admin/assign`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+                body: JSON.stringify({ demoId: demo.id, ...(demo.leadId ? { leadId: demo.leadId } : {}), sellerId, sendSms, customSmsText })
+            });
+            const res = await r.json();
+            if (!res.success) throw new Error(res.error || 'Échec attribution');
+            if (res.leadId && !demo.leadId) { demo.leadId = res.leadId; invalidateDemosIndexCache(); }
+            bg.remove();
+            if (window.showToast) window.showToast(res.smsSent ? `✓ Démo attribuée à ${res.assignedSellerName} + SMS envoyé !` : `✓ Démo attribuée à ${res.assignedSellerName}${res.smsError ? ` (${res.smsError})` : ''}`, 'success');
+        } catch (err) {
+            if (window.showToast) window.showToast(`Erreur : ${err.message}`, 'error');
+            goBtn.disabled = false;
+            goBtn.textContent = L('Attribuer & Envoyer SMS', 'Assign & Send SMS');
+        }
+    };
+};
+
+window.setDemoStageOverride = async (demoId, val) => {
+    const demo = demosList.find(d => d.id === demoId);
+    if (!demo) return;
+    const override = val === 'AUTO' ? null : val;
+    try {
+        await saveDemoStageOverride(demoId, override);
+        demo.stageOverride = override;
+        renderDemosGrid();
+        if (window.showToast) window.showToast(override ? L('Statut de la démo mis à jour', 'Demo stage updated') : L('Statut remis en mode automatique', 'Stage reset to automatic'), 'success');
+    } catch (e) {
+        if (window.showToast) window.showToast(e.message, 'error');
+    }
+};
+
+function renderStageSelect(demo, stageKey) {
+    const meta = getDemoStageMeta(stageKey);
+    const curVal = demo.stageOverride || 'AUTO';
+    return `<select class="dm-stage-sel" style="--st-col:${meta.color};--st-bg:${meta.bg};--st-bd:${meta.border};" onclick="event.stopPropagation()" onchange="event.stopPropagation(); window.setDemoStageOverride('${demo.id}', this.value)" title="${L('Statut (Auto ou manuel)', 'Stage (Auto or manual)')}">
+        <option value="AUTO" ${curVal === 'AUTO' ? 'selected' : ''}>${L('Auto', 'Auto')} · ${L(meta.fr, meta.en)}</option>
+        ${DEMO_STAGES.map(st => `<option value="${st.key}" ${curVal === st.key ? 'selected' : ''}>${L(st.fr, st.en)}</option>`).join('')}
+    </select>`;
+}
+
+function getFilteredAndSortedDemos() {
+    const term = demosSearchTerm.toLowerCase().trim();
+    const stageCounts = { ALL: 0, draft: 0, ready: 0, sent: 0, viewed: 0, followup: 0 };
+
+    const baseFiltered = demosList.filter(demo => {
+        const dq = (demoQuotes[demo.id] || [])[0];
+        const vDone = demo.video?.status === 'done' && Boolean(demo.video?.url);
+        const tr = demo.tracking || {};
+
+        if (demosFilterLang !== 'ALL' && (demo.lang || 'en') !== demosFilterLang) return false;
+        if (demosFilterLead === 'linked' && !demo.leadId) return false;
+        if (demosFilterLead === 'unlinked' && demo.leadId) return false;
+        if (demosFilterVideo === 'done' && !vDone) return false;
+        if (demosFilterVideo === 'none' && vDone) return false;
+        if (demosFilterEngage === 'cta' && !tr.cta) return false;
+        if (demosFilterEngage === 'quote' && !dq) return false;
+
+        if (term) {
+            const linkedName = demo.leadId ? (leadInfo[demo.leadId]?.business_name || '') : '';
+            const svcs = (demo.services || []).map(x => `${x.title || ''} ${x.title_fr || ''}`).join(' ');
+            const hay = `${demo.clinicName || ''} ${demo.address || ''} ${demo.email || ''} ${demo.slug || ''} ${linkedName} ${svcs}`.toLowerCase();
+            if (!hay.includes(term)) return false;
+        }
+        return true;
+    });
+
+    baseFiltered.forEach(demo => {
+        const dq = (demoQuotes[demo.id] || [])[0];
+        const st = computeDemoStage(demo, dq);
+        demo._computedStage = st;
+        stageCounts.ALL++;
+        if (stageCounts[st] !== undefined) stageCounts[st]++;
+    });
+
+    Object.entries(stageCounts).forEach(([k, v]) => {
+        const el = document.getElementById(`demo-tab-count-${k}`);
+        if (el) el.textContent = v;
+    });
+
+    const list = demosStageTab === 'ALL'
+        ? [...baseFiltered]
+        : baseFiltered.filter(d => d._computedStage === demosStageTab);
+
+    list.sort((a, b) => {
+        if (demosSortBy === 'oldest') return toMs(a.createdAt) - toMs(b.createdAt);
+        if (demosSortBy === 'last_activity') return getDemoLastActivityMs(b) - getDemoLastActivityMs(a);
+        if (demosSortBy === 'most_viewed') return getDemoViewsTotal(b) - getDemoViewsTotal(a);
+        if (demosSortBy === 'followup_first') {
+            const pa = getDemoStageMeta(a._computedStage).priority;
+            const pb = getDemoStageMeta(b._computedStage).priority;
+            return pa !== pb ? pa - pb : getDemoLastActivityMs(b) - getDemoLastActivityMs(a);
+        }
+        if (demosSortBy === 'name_asc') return String(a.clinicName || '').localeCompare(String(b.clinicName || ''), 'fr');
+        return toMs(b.createdAt) - toMs(a.createdAt);
+    });
+
+    return list;
+}
+
+function renderDemosPagination(total) {
+    const host = document.getElementById('demos-pagination');
+    if (!host) return;
+    if (total === 0) { host.innerHTML = ''; return; }
+    const totalPages = Math.max(1, Math.ceil(total / demosPageSize));
+    if (demosPage > totalPages) demosPage = totalPages;
+    const start = (demosPage - 1) * demosPageSize + 1;
+    const end = Math.min(total, demosPage * demosPageSize);
+
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - demosPage) <= 1) pages.push(p);
+        else if (pages[pages.length - 1] !== '…') pages.push('…');
+    }
+
+    host.innerHTML = `<div class="dm-pag">
+        <div>${L(`Affichage ${start}–${end} sur ${total} démo${total > 1 ? 's' : ''}`, `Showing ${start}–${end} of ${total} demo${total > 1 ? 's' : ''}`)}</div>
+        <div class="dm-pag-btns">
+            <select class="dm-sel" id="demos-page-size" style="height:32px;font-size:.76rem;">
+                ${[12, 24, 50].map(n => `<option value="${n}" ${demosPageSize === n ? 'selected' : ''}>${n} / ${L('page', 'page')}</option>`).join('')}
+            </select>
+            <button type="button" class="dm-pbtn" id="demos-prev" ${demosPage <= 1 ? 'disabled' : ''}>‹</button>
+            ${pages.map(p => p === '…'
+                ? `<span style="padding:0 4px;">…</span>`
+                : `<button type="button" class="dm-pbtn ${p === demosPage ? 'active' : ''}" data-dpage="${p}">${p}</button>`).join('')}
+            <button type="button" class="dm-pbtn" id="demos-next" ${demosPage >= totalPages ? 'disabled' : ''}>›</button>
+        </div>
+    </div>`;
+
+    host.querySelector('#demos-page-size')?.addEventListener('change', (e) => {
+        demosPageSize = Number(e.target.value) || 12;
+        localStorage.setItem('quasar_demos_page_size', String(demosPageSize));
+        demosPage = 1;
+        renderDemosGrid();
+    });
+    host.querySelector('#demos-prev')?.addEventListener('click', () => { if (demosPage > 1) { demosPage--; renderDemosGrid(); } });
+    host.querySelector('#demos-next')?.addEventListener('click', () => { if (demosPage < totalPages) { demosPage++; renderDemosGrid(); } });
+    host.querySelectorAll('[data-dpage]').forEach(b => b.addEventListener('click', () => { demosPage = Number(b.dataset.dpage); renderDemosGrid(); }));
 }
 
 function handleDemoSearch(e) {
-    const term = e.target.value.toLowerCase().trim();
-    const cards = document.querySelectorAll('.demo-card');
-    cards.forEach(card => {
-        const text = card.innerText.toLowerCase();
-        card.style.display = text.includes(term) ? 'flex' : 'none';
-    });
+    demosSearchTerm = e.target.value || '';
+    demosPage = 1;
+    renderDemosGrid();
 }
 
 async function renderDemosGrid() {
     const grid = document.getElementById('demos-grid');
     if (!grid) return;
 
-    if (demosList.length === 0) {
+    const filtered = getFilteredAndSortedDemos();
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / demosPageSize));
+    if (demosPage > totalPages) demosPage = totalPages;
+    const paged = filtered.slice((demosPage - 1) * demosPageSize, demosPage * demosPageSize);
+
+    grid.classList.toggle('is-list', demosViewMode === 'list');
+    renderDemosPagination(total);
+
+    if (total === 0) {
         grid.innerHTML = `
-            <div style="grid-column: 1/-1;" class="p-5 text-center bg-darker rounded border border-dashed" style="opacity: 0.6; border-color: var(--border);">
-                <span class="material-icons text-muted" style="font-size: 4rem; margin-bottom: 1rem;">web_asset</span>
-                <div class="text-h text-muted" data-i18n="demos_no_items">${t('demos_no_items')}</div>
+            <div style="grid-column: 1/-1; opacity: 0.7; border-color: var(--border);" class="p-5 text-center bg-darker rounded border border-dashed">
+                <span class="material-icons text-muted" style="font-size: 3.2rem; margin-bottom: 0.6rem;">web_asset</span>
+                <div class="text-h text-muted">${demosList.length === 0 ? t('demos_no_items') : L('Aucune démo dans cette vue', 'No demos match these filters')}</div>
             </div>`;
         return;
     }
 
+    const fmtDate = (ms) => ms ? new Date(ms).toLocaleDateString(L('fr-CA', 'en-CA'), { day: 'numeric', month: 'short' }) : '—';
+
     grid.innerHTML = '';
-    demosList.forEach(demo => {
+
+    // LIST VIEW MODE
+    if (demosViewMode === 'list') {
+        const header = document.createElement('div');
+        header.className = 'dl-head';
+        header.innerHTML = `
+            <span>${L('Démo', 'Demo')}</span>
+            <span>${L('Tracking', 'Tracking')}</span>
+            <span>${L('Activité', 'Activity')}</span>
+            <span style="text-align:right;">${L('Actions', 'Actions')}</span>
+        `;
+        grid.appendChild(header);
+
+        paged.forEach(demo => {
+            const row = document.createElement('div');
+            row.className = 'dl-row';
+            const hero = /^https?:/.test(demo.heroImage || '') ? demo.heroImage : ((demo.gallery || []).find(u => /^https?:/.test(u)) || '');
+            const primary = /^#[0-9a-f]{3,8}$/i.test(demo.primaryColor || '') ? demo.primaryColor : '#DFA53A';
+            const secondary = /^#[0-9a-f]{3,8}$/i.test(demo.secondaryColor || '') ? demo.secondaryColor : '#1f2937';
+            const v = demo.video || {};
+            const vBusy = ['queued', 'running'].includes(v.status), vDone = v.status === 'done' && v.url;
+            const dq = (demoQuotes[demo.id] || [])[0];
+            const qs = dq ? quoteStage(dq) : null;
+            const tr = demo.tracking || {};
+            const actMs = getDemoLastActivityMs(demo);
+            const totalViews = getDemoViewsTotal(demo);
+
+            const trackChips = [
+                totalViews > 0
+                    ? `<span class="dc-chip ok" onclick="event.stopPropagation(); window.openDemoHistory('${demo.id}')" style="cursor:pointer"><span class="material-icons">visibility</span>${totalViews}×${tr.bestPct ? ` · ${tr.bestPct}%` : ''}</span>`
+                    : (tr.sends ? `<span class="dc-chip muted" onclick="event.stopPropagation(); window.openDemoHistory('${demo.id}')" style="cursor:pointer"><span class="material-icons">send</span>${L('Envoyée', 'Sent')} ${tr.sends}×</span>`
+                    : (vDone ? `<span class="dc-chip muted"><span class="material-icons">movie</span>${L('Vidéo prête', 'Video ready')}</span>` : '')),
+                demo.booking?.appointmentTime
+                    ? `<span class="dc-chip gold"><span class="material-icons">event_available</span>RDV</span>`
+                    : (tr.cta ? `<span class="dc-chip gold" onclick="event.stopPropagation(); window.openDemoHistory('${demo.id}')" style="cursor:pointer"><span class="material-icons">touch_app</span>Book</span>` : ''),
+                dq && `<span class="dc-chip ${qs[2] === 'bad' ? 'bad' : qs[2] || 'muted'}"><span class="material-icons">${qs[0]}</span>${escA(qs[1])}</span>`
+            ].filter(Boolean).join('');
+
+            row.innerHTML = `
+                <div class="dl-main">
+                    <div class="dl-thumb" style="${hero ? `background-image:url('${escA(hero)}')` : `background:linear-gradient(135deg,${secondary},${primary})`}"></div>
+                    <div style="min-width:0;flex:1;">
+                        <div class="dl-title">${escA(demo.clinicName || '')} <span style="font-size:.66rem;font-weight:700;color:#94A3B8;border:1px solid rgba(255,255,255,.12);border-radius:5px;padding:0 4px;margin-left:4px;">${escA((demo.lang || 'en').toUpperCase())}</span></div>
+                        <div class="dl-sub">${escA(demo.email || demo.address || demoUrl(demo).replace(/^https?:\/\//, ''))}</div>
+                    </div>
+                </div>
+                <div class="dc-chips" style="flex-wrap:nowrap;overflow:hidden;">${trackChips || `<span class="text-xs text-muted" style="opacity:.5;">—</span>`}</div>
+                <div style="font-size:.76rem;color:#94A3B8;white-space:nowrap;">${fmtDate(actMs)}</div>
+                <div class="dl-acts" onclick="event.stopPropagation()">
+                    <a href="${demoUrl(demo)}" target="_blank" class="icon-btn" title="${t('demos_view')}"><span class="material-icons">visibility</span></a>
+                    <button class="icon-btn ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="window.openDemoVideo('${demo.id}')" title="${L('Vidéo', 'Video')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span></button>
+                    ${vDone ? `<button class="icon-btn" onclick="window.openSendVideo('${demo.id}')" title="${L('Envoyer la vidéo', 'Send video')}"><span class="material-icons">send</span></button>` : ''}
+                    <button class="icon-btn ${dq ? 'dc-q' : ''}" onclick="window.quoteFromDemo('${demo.id}')" title="${L('Soumission', 'Quote')}"><span class="material-icons">request_quote</span></button>
+                    <button class="icon-btn" onclick="window.chatFromDemo('${demo.id}')" title="${L('Discuter avec le prospect', 'Chat with prospect')}"><span class="material-icons">forum</span></button>
+                    <button class="icon-btn" style="color:#C4B5FD;" onclick="window.openAssignSellerFromDemo('${demo.id}')" title="${L('Attribuer à un vendeur + SMS', 'Assign to seller + SMS')}"><span class="material-icons">support_agent</span></button>
+                    <button class="icon-btn" onclick="editDemoRecord('${demo.id}')" title="${t('demos_edit')}"><span class="material-icons">settings</span></button>
+                    <button class="icon-btn text-danger" onclick="deleteDemoRecord('${demo.id}')" title="${t('btn_delete')}"><span class="material-icons">delete_outline</span></button>
+                </div>
+            `;
+            row.onclick = () => openDemoModal(demo);
+            grid.appendChild(row);
+        });
+        return;
+    }
+
+    // GRID VIEW MODE
+    paged.forEach(demo => {
         const card = document.createElement('div');
         card.className = 'card demo-card clickable dc';
         const fr = demo.lang === 'fr';
@@ -777,7 +1354,10 @@ async function renderDemosGrid() {
         const dq = (demoQuotes[demo.id] || [])[0];
         const qs = dq ? quoteStage(dq) : null;
         const tr = demo.tracking || {};
+        const stageKey = demo._computedStage || computeDemoStage(demo, dq);
         const chips = [
+            renderStageSelect(demo, stageKey),
+            leadChip(demo, leadInfo),
             dq && `<span class="dc-chip ${qs[2] === 'bad' ? 'bad' : qs[2] || 'muted'}" title="${escA(`${dq.number || ''} · ${L('soumission', 'quote')}`)}"><span class="material-icons">${qs[0]}</span>${L('Soumission', 'Quote')} ${escA(dq.number || '')} · ${escA(qs[1])}</span>`,
             vDone && `<span class="dc-chip ok" onclick="event.stopPropagation(); window.openDemoHistory('${demo.id}')" style="cursor:pointer" title="${escA(L('Historique des envois et des visites', 'History of sends and visits'))}"><span class="material-icons">movie</span>${L('Vidéo', 'Video')}${tr.sends ? ` · ${L('envoyée', 'sent')} ${tr.sends}×` : ''}${tr.videoOpens ? ` · 👀 ${tr.videoOpens}×` : ''}${tr.bestPct ? ` · ${tr.bestPct} %` : ''}</span>`,
             tr.siteVisits && `<span class="dc-chip muted" onclick="event.stopPropagation(); window.openDemoHistory('${demo.id}')" style="cursor:pointer"><span class="material-icons">language</span>${L('Site visité', 'Site visited')} ${tr.siteVisits}×</span>`,
@@ -818,10 +1398,12 @@ async function renderDemosGrid() {
                 <div class="dc-actions">
                     <a href="${demoUrl(demo)}" target="_blank" class="btn btn-primary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">visibility</span>${t('demos_view')}</a>
                     ${demo.erp?.contacts?.length
-                        ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">dashboard</span>ERP</a>`
-                        : `<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons">auto_awesome</span>ERP</button>`}
+                ? `<a href="${erpUrl(demo)}" target="_blank" class="btn btn-secondary btn-sm" onclick="event.stopPropagation()"><span class="material-icons">dashboard</span>ERP</a>`
+                : `<button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); generateDemoErp('${demo.id}', this)" title="${L('L\'IA adapte un ERP de démo à cette entreprise (~50 s)', 'The AI adapts a demo ERP to this business (~50 s)')}"><span class="material-icons">auto_awesome</span>ERP</button>`}
                     <button class="btn btn-secondary btn-sm ${vDone ? 'dc-ok' : vBusy ? 'dc-busy' : ''}" onclick="event.stopPropagation(); window.openDemoVideo('${demo.id}')" title="${L('Vidéo de présentation (générée seulement sur demande)', 'Presentation video (generated on request only)')}"><span class="material-icons">${vBusy ? 'hourglass_top' : 'movie'}</span>${L('Vidéo', 'Video')}</button>
                     <button class="btn btn-secondary btn-sm ${dq ? 'dc-q' : ''}" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}')" title="${dq ? L(`Ouvrir la soumission ${escA(dq.number || '')}`, `Open quote ${escA(dq.number || '')}`) : L('Soumission préremplie depuis la démo, rédigée par l\'assistant IA', 'Quote prefilled from the demo, drafted by the AI assistant')}"><span class="material-icons">request_quote</span>${L('Soumission', 'Quote')}</button>
+                    <button class="icon-btn" onclick="event.stopPropagation(); window.chatFromDemo('${demo.id}')" title="${L('Discuter avec le prospect', 'Chat with the prospect')}"><span class="material-icons">forum</span></button>
+                    <button class="icon-btn" style="color:#C4B5FD;" onclick="event.stopPropagation(); window.openAssignSellerFromDemo('${demo.id}')" title="${L('Attribuer à un vendeur + SMS', 'Assign to seller + SMS')}"><span class="material-icons">support_agent</span></button>
                     <button class="icon-btn" onclick='event.stopPropagation(); window.bookCallFor(${escA(JSON.stringify(JSON.stringify({ demoId: demo.id, lang: fr ? "fr" : "en", prefill: { company: demo.clinicName || "", email: demo.email || "" } })))})' title="${L('Lien de réservation pour ce prospect', 'Booking link for this prospect')}"><span class="material-icons">event_available</span></button>
                     <span style="flex:1"></span>
                     ${dq ? `<button class="icon-btn" onclick="event.stopPropagation(); window.quoteFromDemo('${demo.id}', true)" title="${L('Nouvelle soumission pour cette démo', 'New quote for this demo')}"><span class="material-icons">note_add</span></button>` : ''}
@@ -841,17 +1423,58 @@ async function renderDemosGrid() {
     });
 }
 
+let demosRealtimeUnsub = null;
+
 async function loadDemos() {
     const grid = document.getElementById('demos-grid');
     try {
+        const quotesReady = loadDemoQuotes();
         const q = query(collection(db, 'demos'), orderBy("createdAt", "desc"));
-        const snap = await getDocs(q);
-        demosList = [];
-        snap.forEach(doc => {
-            demosList.push({ id: doc.id, ...doc.data() });
+        if (demosRealtimeUnsub) {
+            try { demosRealtimeUnsub(); } catch (_) {}
+            demosRealtimeUnsub = null;
+        }
+
+        let firstLoad = true;
+        await new Promise((resolve, reject) => {
+            demosRealtimeUnsub = onSnapshot(q, async (snap) => {
+                demosList = [];
+                snap.forEach(doc => {
+                    demosList.push({ id: doc.id, ...doc.data() });
+                });
+                invalidateDemosIndexCache();
+                renderDemosGrid();
+
+                if (firstLoad) {
+                    firstLoad = false;
+                    try {
+                        const [, info] = await Promise.all([quotesReady, loadLeadInfo(demosList).catch(() => ({}))]);
+                        leadInfo = info;
+                        renderDemosGrid();
+                        const hashQ = (window.location.hash.split('?')[1] || '');
+                        const openId = new URLSearchParams(hashQ).get('id');
+                        if (openId) {
+                            const target = demosList.find(d => d.id === openId);
+                            if (target) {
+                                history.replaceState(null, '', '#demos');
+                                openDemoModal(target);
+                            }
+                        }
+                    } catch (_) {}
+                    resolve();
+                } else {
+                    // Refresh linked lead info silently on live updates
+                    loadLeadInfo(demosList).then(info => { leadInfo = info; renderDemosGrid(); }).catch(() => {});
+                }
+            }, (error) => {
+                console.error("Error listening to demos:", error);
+                if (firstLoad) {
+                    firstLoad = false;
+                    if (grid) grid.innerHTML = `<div class="p-4 text-danger text-center w-100">Error loading demos: ${error.message}</div>`;
+                    reject(error);
+                }
+            });
         });
-        await loadDemoQuotes();
-        renderDemosGrid();
     } catch (error) {
         console.error("Error loading demos:", error);
         if (grid) grid.innerHTML = `<div class="p-4 text-danger text-center w-100">Error loading demos: ${error.message}</div>`;
@@ -876,7 +1499,7 @@ const DM_CSS = `
 .dm-hact{display:flex;gap:8px;align-items:center}
 .dm-hact .btn{display:flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}
 .dm-hact .material-icons{font-size:18px}
-.dm-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) 380px}
+.dm-body{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr) var(--dm-w,430px)}
 .dm-nav{border-right:1px solid var(--border);padding:20px 12px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
 .dm-nav a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:var(--text-muted);text-decoration:none;font-size:.9rem;cursor:pointer;white-space:nowrap}
 .dm-nav a .material-icons{font-size:18px}
@@ -940,30 +1563,18 @@ const DM_CSS = `
 .dm-gal .dm-x{background:rgba(0,0,0,.55);color:#fff}
 .dm-empty{font-size:.85rem;color:var(--text-muted);text-align:center;padding:18px;border:1px dashed var(--border);border-radius:12px}
 .dm-list:not(:empty)+.dm-empty,.dm-gal:not(:empty)+.dm-empty{display:none}
+.dm-toggle-wrap{display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.03);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.dm-toggle-label{display:flex;flex-direction:column;gap:2px}
+.dm-toggle-title{font-weight:600;font-size:.9rem;color:var(--text-main)}
+.dm-toggle-desc{font-size:.78rem;color:var(--text-muted)}
+.dm-preview-badge{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,rgba(223,165,58,.15),rgba(240,196,104,.25));border:1px solid rgba(223,165,58,.4);padding:8px 14px;border-radius:999px;font-size:.85rem;color:#F0C468;font-weight:700}
+.dm-benefit-card{background:rgba(255,255,255,.02);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;display:flex;gap:12px;align-items:flex-start}
+.dm-benefit-card .material-icons{color:var(--gold);font-size:20px;padding:6px;background:rgba(223,165,58,.1);border-radius:8px;flex-shrink:0}
 .dm-aside{border-left:1px solid var(--border);background:var(--bg-card);padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
 .dm-aside-h{display:flex;align-items:center;justify-content:space-between;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--text-muted)}
 .dm-tog{display:flex;background:rgba(255,255,255,.05);border-radius:8px;padding:2px}
 .dm-tog button{border:0;background:none;color:var(--text-muted);font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer}
 .dm-tog button.on{background:var(--gold);color:#000}
-.dm-pv{border-radius:14px;overflow:hidden;background:var(--pv-bg);color:var(--pv-ink);box-shadow:0 18px 50px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.08);font-size:11px}
-.dm-pv-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;background:var(--pv-bg);border-bottom:1px solid rgba(0,0,0,.06)}
-.dm-pv-bar img{height:20px;max-width:60px;object-fit:contain}
-.dm-pv-bar b{font-size:11px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--pv-font)}
-.dm-pv-btn{background:var(--pv-p);color:#fff;padding:5px 10px;border-radius:var(--pv-br);font-weight:600;font-size:10px;white-space:nowrap;display:inline-block}
-.dm-pv-hero{position:relative;min-height:190px;display:flex;align-items:flex-end;background:var(--pv-s) center/cover no-repeat}
-.dm-pv-hero::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.1),rgba(0,0,0,.7))}
-.dm-pv-txt{position:relative;padding:16px;color:#fff}
-.dm-pv-txt h4{margin:0 0 6px;font-size:17px;line-height:1.15;font-family:var(--pv-font)}
-.dm-pv-txt p{margin:0 0 10px;opacity:.85;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.dm-pv.split .dm-pv-hero{display:grid;grid-template-columns:1.1fr 1fr;align-items:center;background:var(--pv-bg)!important}
-.dm-pv.split .dm-pv-hero::before{display:none}
-.dm-pv.split .dm-pv-txt{color:var(--pv-ink)}
-.dm-pv-side{display:none}
-.dm-pv.split .dm-pv-side{display:block;height:100%;min-height:190px;background:var(--pv-s) center/cover no-repeat;border-radius:var(--pv-ir);margin:10px 10px 10px 0}
-.dm-pv-svcs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px}
-.dm-pv-svc{background:rgba(127,127,127,.08);border-radius:var(--pv-cr);overflow:hidden}
-.dm-pv-svc div{aspect-ratio:4/3;background:var(--pv-p) center/cover no-repeat;opacity:.9}
-.dm-pv-svc span{display:block;padding:6px;font-size:9.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dm-sw{display:flex;gap:6px;align-items:center;font-size:.75rem;color:var(--text-muted)}
 .dm-links{display:flex;flex-direction:column;gap:8px}
 .dm-links a{display:flex;align-items:center;gap:8px;justify-content:center;text-decoration:none}
@@ -995,16 +1606,36 @@ const DM_CSS = `
 }
 `;
 
-const dmLabel = (text, lang) => `<label>${text}${lang ? ` <span class="dm-lg ${lang === 'FR' ? 'fr' : ''}">${lang}</span>` : ''}</label>`;
+const dmLabel = (text, lang) => `<label>${text}${lang ? ` <span class="dm-lg ${lang === 'FR' ? 'fr' : ''}">${lang === 'FR' && demoExtras.lang2 === 'es' ? 'ES' : lang}</span>` : ''}</label>`;
 const dmInput = (id, label, value, { lang, ph = '', type = 'text', rows, cls = '', span } = {}) => `
     <div class="dm-f${span ? ' dm-span' : ''}">${dmLabel(label, lang)}
         ${rows ? `<textarea id="${id}" class="form-input ${cls}" rows="${rows}" placeholder="${escA(ph)}">${escA(value)}</textarea>`
         : `<input type="${type}" id="${id}" class="form-input ${cls}" placeholder="${escA(ph)}" value="${escA(value)}">`}
     </div>`;
+// Footer extras (Coordonnées): opening hours and social networks (https links only)
+const SOCIAL_KEYS = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['linkedin', 'LinkedIn'], ['youtube', 'YouTube'], ['tiktok', 'TikTok']];
+const contactExtras = () => {
+    const val = (id) => (document.getElementById(id)?.value || '').trim();
+    const social = Object.fromEntries(SOCIAL_KEYS.map(([k]) => [k, val(`demo-social-${k}`)]).filter(([, u]) => /^https:\/\//.test(u)));
+    return { hours: val('demo-hours'), hours_fr: val('demo-hours-fr'), social };
+};
 // EN | FR side by side (stacks on mobile)
 const dmPair = (label, idEn, idFr, vEn, vFr, opts = {}) => dmInput(idEn, label, vEn, { ...opts, lang: 'EN' }) + dmInput(idFr, label, vFr, { ...opts, lang: 'FR', ph: opts.phFr || '' });
 const dmImg = (value, attrs) => `
     <div class="dm-img"><div class="dm-thumb${value ? ' has' : ''}" style="${value ? `background-image:url('${escA(value)}')` : ''}"><span class="material-icons" style="font-size:18px;">image</span></div><input type="url" ${attrs} placeholder="https://…" value="${escA(value)}"><button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)" title="${L('Téléverser', 'Upload')}"><span class="material-icons" style="font-size:18px;">upload</span></button></div>`;
+const dmVid = (value, brightness = 100, opacity = 100) => {
+    const vb = Math.max(25, Math.min(160, Number(brightness) || 100));
+    const vo = Math.max(15, Math.min(100, Number(opacity) || 100));
+    return `
+    <div class="dm-img dm-vid" style="flex-wrap:wrap;"><div class="dm-thumb dm-vthumb${value ? ' has' : ''}" style="overflow:hidden;background:#0b0d10;">${value ? `<video src="${escA(value)}" muted loop playsinline autoplay style="width:100%;height:100%;object-fit:cover;border-radius:7px;filter:brightness(${vb}%);opacity:${vo / 100};"></video>` : ''}<span class="material-icons" style="font-size:18px;">videocam</span></div><input type="url" id="demo-hero-video" class="form-input" style="min-width:140px;" placeholder="https://… (.mp4)" value="${escA(value)}"><button type="button" class="btn btn-secondary" onclick="triggerHeroVideoUpload(this)" title="${L('Téléverser et compresser (720p, sans son) ; ensuite, choisissez le passage affiché', 'Upload and compress (720p, muted), then choose the part shown')}" style="display:flex;align-items:center;gap:6px;padding:0 12px;width:auto;"><span class="material-icons" style="font-size:18px;">movie</span><span class="text-xs" style="white-space:nowrap;">${L('Téléverser & compresser', 'Upload & compress')}</span></button><button type="button" class="btn btn-secondary" id="dm-hero-video-clear" onclick="clearHeroVideo()" title="${L('Retirer la vidéo', 'Remove video')}" style="${value ? '' : 'display:none;'}"><span class="material-icons" style="font-size:18px;">close</span></button></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px 14px;align-items:end;margin-top:10px;">
+        <div class="dm-f"><label style="display:flex;justify-content:space-between;"><span>${L('Luminosité (sombre ↔ clair)', 'Brightness (dark ↔ bright)')}</span><b id="dm-hv-b-val">${vb} %</b></label><input type="range" id="demo-hero-video-brightness" min="25" max="160" step="5" value="${vb}" style="accent-color:var(--gold);width:100%;"></div>
+        <div class="dm-f"><label style="display:flex;justify-content:space-between;"><span>${L('Opacité (transparence)', 'Opacity (transparency)')}</span><b id="dm-hv-o-val">${vo} %</b></label><input type="range" id="demo-hero-video-opacity" min="15" max="100" step="5" value="${vo}" style="accent-color:var(--gold);width:100%;"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="resetHeroVideoStyle()" style="height:32px;white-space:nowrap;">${L('100 % (défaut)', '100% (default)')}</button>
+    </div>
+    <div id="dm-hero-video-status" class="text-xs text-muted" style="margin-top:4px;min-height:1.1em;"></div>
+    <div id="dm-hv-trim"></div>`;
+};
 const dmColor = (id, label, value) => `
     <div class="dm-f">${dmLabel(label)}
         <div class="dm-col"><input type="color" id="${id}-picker" value="${escA(value)}"><input type="text" id="${id}" class="form-input" value="${escA(value)}" maxlength="7"></div>
@@ -1037,6 +1668,7 @@ const reviewRowHtml = (r = {}) => `
             <div class="dm-f">${dmLabel(L('Détail', 'Detail'), 'FR')}<input type="text" class="form-input review-role-fr-input" placeholder="Montréal" value="${escA(r.role_fr || '')}"></div>
             <div class="dm-f">${dmLabel(L('Étoiles', 'Stars'))}<input type="number" class="form-input review-rating-input" value="${escA(r.rating || 5)}" min="1" max="5"></div>
         </div>
+        <label class="text-xs text-muted" style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer;" title="${L('Affiche « Avis simulé » sur la démo, et aucune note moyenne. Décochez quand c’est un vrai avis.', 'Shows "Simulated review" on the demo, and no average rating. Untick when it is a real review.')}"><input type="checkbox" class="review-sample-input" ${r.sample ? 'checked' : ''}> ${L('Avis simulé (exemple)', 'Simulated review (sample)')}</label>
     </div>`;
 
 const galleryRowHtml = (url = '') => `
@@ -1044,6 +1676,50 @@ const galleryRowHtml = (url = '') => `
         <div class="dm-big${url ? ' has' : ''}" style="${url ? `background-image:url('${escA(url)}')` : ''}"><span class="material-icons">add_photo_alternate</span></div>
         <div class="dm-gi"><input type="url" class="form-input gallery-img-input" placeholder="https://…" value="${escA(url)}"><button type="button" class="btn btn-secondary" onclick="triggerImageUpload(this)"><span class="material-icons" style="font-size:16px;">upload</span></button></div>
     </div>`;
+
+// ---------- unsaved changes: the main button is "Save" when something changed, "Close" otherwise ----------
+let saveBase = null;      // what is saved, field by field (JSON); null: a demo not created yet
+let storedSeen = {};      // fields of currentDemo already counted (some panels save on their own)
+let saving = false;
+let translating = false;   // the AI translates the demo open: nothing else is saved meanwhile
+const formFields = () => {
+    const out = {};
+    for (const [k, v] of Object.entries(readDemoForm())) if (!['updatedAt', 'createdAt', 'leadId', 'id'].includes(k) && k[0] !== '_') out[k] = JSON.stringify(v) ?? '';
+    return out;
+};
+const storedFields = () => Object.fromEntries(Object.entries(currentDemo).map(([k, v]) => [k, JSON.stringify(v) ?? '']));
+function isDemoDirty() {
+    if (!saveBase) return true;
+    const stored = storedFields();
+    // Saved right away by its own panel (designs, logo, widget, video…): part of what is saved
+    for (const k of Object.keys(stored)) if (stored[k] !== storedSeen[k]) saveBase[k] = stored[k];
+    storedSeen = stored;
+    const now = formFields();
+    return [...new Set([...Object.keys(now), ...Object.keys(saveBase)])].some(k => !['updatedAt', 'createdAt', 'leadId', 'id'].includes(k) && k[0] !== '_' && (now[k] ?? '') !== (saveBase[k] ?? ''));
+}
+function paintSaveButton() {
+    const btn = document.getElementById('btn-save-demo');
+    if (!btn || saving) return;
+    const mode = translating ? 'busy' : !currentDemo.id ? 'create' : (isDemoDirty() ? 'save' : 'close');
+    if (btn.dataset.mode === mode) return;
+    btn.dataset.mode = mode;
+    // "Close" is not a submit button: Enter in a field never closes the editor
+    btn.type = mode === 'close' || mode === 'busy' ? 'button' : 'submit';
+    btn.disabled = mode === 'busy';
+    if (mode === 'busy') { btn.innerHTML = `<span class="material-icons rotating" style="font-size:18px;">sync</span> ${L('Traduction…', 'Translating…')}`; return; }
+    btn.classList.toggle('btn-primary', mode !== 'close');
+    btn.classList.toggle('btn-secondary', mode === 'close');
+    btn.innerHTML = `<span class="material-icons" style="font-size:18px;">${mode === 'close' ? 'close' : 'check'}</span> ${mode === 'create' ? L('Créer la démo', 'Create demo') : mode === 'save' ? L('Enregistrer', 'Save') : L('Fermer', 'Close')}`;
+    const cancel = document.getElementById('btn-cancel-demo');
+    if (cancel) cancel.style.display = mode === 'close' ? 'none' : '';
+}
+/** Click on "Close": a change not noticed yet is never lost, the button becomes "Save" instead. */
+window.demoMainButton = (e) => {
+    if (e.currentTarget.dataset.mode !== 'close') return;
+    e.preventDefault();
+    if (isDemoDirty()) return paintSaveButton();
+    closeDemoModal();
+};
 
 const closeDemoModal = () => { closeDemoAssistant(); document.getElementById('modal-container').innerHTML = ''; document.body.style.overflow = ''; };
 
@@ -1058,14 +1734,53 @@ function readDemoForm() {
         theme: v('demo-theme'), style: v('demo-theme') === 'full' ? 'immersive' : 'editorial',
         primaryColor: v('demo-color-primary'), secondaryColor: v('demo-color-secondary'), bgColor: v('demo-color-bg'),
         btnRadius: parseInt(v('demo-radius-btn')) || 0, cardRadius: parseInt(v('demo-radius-card')) || 0, imgRadius: parseInt(v('demo-radius-img')) || 0,
-        email: v('demo-email'), phone: v('demo-phone'), address: v('demo-address'), logoUrl: v('demo-logo'),
+        email: v('demo-email'), phone: v('demo-phone'), address: v('demo-address'), ...contactExtras(), logoUrl: v('demo-logo'), faviconUrl: v('demo-favicon-url').trim(),
         heroHeadline: v('demo-hero-headline'), heroHeadline_fr: v('demo-hero-headline-fr'), heroSubhead: v('demo-hero-subhead'), heroSubhead_fr: v('demo-hero-subhead-fr'),
-        heroCta: v('demo-hero-cta'), heroCta_fr: v('demo-hero-cta-fr'), heroImage: v('demo-hero-image'), aboutImage: v('demo-about-image'),
+        heroCta: v('demo-hero-cta'), heroCta_fr: v('demo-hero-cta-fr'), heroImage: v('demo-hero-image'), heroVideo: v('demo-hero-video').trim(), heroVideoBrightness: Number(v('demo-hero-video-brightness')) || 100, heroVideoOpacity: Number(v('demo-hero-video-opacity')) || 100, aboutImage: v('demo-about-image'),
         aboutText: v('demo-about-text'), aboutText_fr: v('demo-about-text-fr'),
+        pricing: {
+            enabled: document.getElementById('demo-pricing-enabled') ? document.getElementById('demo-pricing-enabled').checked : true,
+            source: v('demo-pricing-source') === 'custom' ? 'custom' : 'catalog',
+            amount: v('demo-pricing-source') === 'custom' ? Number(v('demo-pricing-amount')) || 0 : null,
+            currency: v('demo-pricing-currency') || 'USD',
+            period: v('demo-pricing-period') || 'one-time',
+            monthlyAmount: v('demo-pricing-source') === 'custom' ? Number(v('demo-pricing-monthly')) || 0 : null,
+            customLabel: v('demo-pricing-custom'),
+            customLabel_fr: v('demo-pricing-custom-fr'),
+            benefits: rows('.pricing-benefit-item').map(el => ({
+                key: el.dataset.key,
+                enabled: el.querySelector('.pb-check')?.checked ?? true,
+                title: el.querySelector('.pb-title')?.value || '',
+                title_fr: el.querySelector('.pb-title-fr')?.value || '',
+                outcome: el.querySelector('.pb-outcome')?.value || '',
+                outcome_fr: el.querySelector('.pb-outcome-fr')?.value || ''
+            }))
+        },
         services: rows('.service-row').map(r => ({ title: q(r, '.service-title-input'), title_fr: q(r, '.service-title-fr-input'), price: q(r, '.service-price-input'), description: q(r, '.service-desc-input'), description_fr: q(r, '.service-desc-fr-input'), image: q(r, '.service-img-input') })).filter(s => s.title.trim() || s.title_fr.trim()),
-        reviews: rows('.review-row').map(r => ({ quote: q(r, '.review-quote-input'), quote_fr: q(r, '.review-quote-fr-input'), author: q(r, '.review-author-input'), role: q(r, '.review-role-input'), role_fr: q(r, '.review-role-fr-input'), rating: parseInt(q(r, '.review-rating-input')) || 5 })).filter(r => (r.quote.trim() || r.quote_fr.trim()) && r.author.trim()),
+        reviews: rows('.review-row').map(r => ({ quote: q(r, '.review-quote-input'), quote_fr: q(r, '.review-quote-fr-input'), author: q(r, '.review-author-input'), role: q(r, '.review-role-input'), role_fr: q(r, '.review-role-fr-input'), rating: parseInt(q(r, '.review-rating-input')) || 5, ...(r.querySelector('.review-sample-input')?.checked ? { sample: true } : {}) })).filter(r => (r.quote.trim() || r.quote_fr.trim()) && r.author.trim()),
         gallery: rows('.gallery-img-input').map(i => i.value.trim()).filter(Boolean)
     };
+}
+
+/** The draft without what the AI does not need (ERP data, video, history). */
+function cleanForAi() {
+    const { erp, video, sectionHistory, aiImages, updatedAt, createdAt, ...d } = readDemoForm();
+    return d;
+}
+/** Long AI calls: straight on the function, not through the site's 60 s proxy. */
+async function demoAi(path, body) {
+    const base = location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE;
+    const res = await fetch(`${base}/api/demos/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+}
+/** Draws the editor again with new values, where it was scrolled; they stay unsaved changes. */
+function reopenEditor(demo) {
+    const y = document.getElementById('dm-main')?.scrollTop || 0;
+    window.openDemoModal(demo, { keepBase: true });
+    const main = document.getElementById('dm-main');
+    if (main) { main.style.scrollBehavior = 'auto'; main.scrollTop = y; main.style.scrollBehavior = ''; }
 }
 
 /** Opens the AI assistant panel next to the editor (attached again after each re-render). */
@@ -1080,13 +1795,31 @@ function attachAssistant() {
         applyDemo: (demo) => {
             // Re-render the editor with the new values, where it was scrolled
             const y = document.getElementById('dm-main')?.scrollTop || 0;
-            window.openDemoModal(demo);
+            window.openDemoModal(demo, { keepBase: true });
             const main = document.getElementById('dm-main');
             if (main) { main.style.scrollBehavior = 'auto'; main.scrollTop = y; main.style.scrollBehavior = ''; }
         },
         onClose: () => { ov.classList.remove('dm-ai'); document.getElementById('dm-ai-btn')?.classList.remove('on'); }
     });
 }
+// Editor tools (demo_tools.js): photos generated into the form, and the AI audit before sending the demo
+const editorApi = () => (/(solutionsquasar\.ca|quasar-erp-b26d5\.web\.app)$/.test(location.hostname) ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE);
+const reRender = (demo) => {
+    const y = document.getElementById('dm-main')?.scrollTop || 0;
+    window.openDemoModal(demo, { keepBase: true });
+    const main = document.getElementById('dm-main');
+    if (main) { main.style.scrollBehavior = 'auto'; main.scrollTop = y; main.style.scrollBehavior = ''; }
+};
+const askAssistant = (text) => {
+    if (!isDemoAssistantOpen(assistantKey())) attachAssistant();
+    const i = document.querySelector('.da-in');
+    if (i) { i.value = text; i.dispatchEvent(new Event('input')); i.focus(); i.setSelectionRange(text.length, text.length); }
+};
+window.openDemoPhotos = () => openEditorPhotos({ L, token, apiRoot: editorApi(), getDemo: readDemoForm, applyDemo: reRender });
+window.openDemoAudit = () => openDemoAudit({
+    L, token, apiRoot: editorApi(), key: assistantKey(), getDemo: readDemoForm, ask: askAssistant,
+    jump: (area) => (document.querySelector(`#dm-nav a[data-k="${area}"]`) || document.querySelector('#dm-nav a[data-k="content"]'))?.click()
+});
 window.toggleDemoAssistant = () => {
     if (isDemoAssistantOpen(assistantKey())) {
         closeDemoAssistant();
@@ -1096,13 +1829,22 @@ window.toggleDemoAssistant = () => {
 };
 window.closeDemoModal = closeDemoModal;
 
-window.openDemoModal = (existingDemo = null) => {
+const DEFAULT_DEMO_BENEFITS = [
+    { key: 'calls', icon: 'phone_in_talk', title: 'No more missed calls', title_fr: '0 appel manqué', outcome: 'AI receptionist answers 24/7 by phone & chat — never lose a client when you are busy.', outcome_fr: 'Réceptionniste IA 24/7 au téléphone et clavardage — ne perdez plus aucun prospect quand vous êtes occupé.' },
+    { key: 'leads', icon: 'trending_up', title: 'Stop losing business', title_fr: 'Capture & Relance 100 %', outcome: 'Every inquiry is captured in your CRM and followed up automatically with SMS reminders.', outcome_fr: 'Chaque demande est enregistrée et relancée automatiquement avec rappels par SMS.' },
+    { key: 'hub', icon: 'hub', title: 'Everything in one place', title_fr: 'Tout au même endroit', outcome: 'Website, CRM, schedule, quotes and messages unified in one system.', outcome_fr: 'Site web, CRM, agenda, devis et messagerie réunis en un seul outil unifié sans outils éparpillés.' },
+    { key: 'custom', icon: 'tune', title: 'Built 100% for you', title_fr: '100 % sur mesure', outcome: 'Shaped around your exact workflow — no bloated templates, nothing you do not need.', outcome_fr: 'Conçu exactement selon votre façon de travailler — aucun outil superflu.' },
+    { key: 'owner', icon: 'key', title: 'You own it', title_fr: 'Vous êtes propriétaire', outcome: 'Your proprietary digital asset — not an endless software rental trap.', outcome_fr: 'Votre actif numérique exclusif — pas un piège de location mensuelle sans fin.' },
+    { key: 'devices', icon: 'devices', title: 'Runs on every device', title_fr: 'Disponible partout', outcome: 'Lightning fast on iPhone, Android, tablet and desktop to run your business from anywhere.', outcome_fr: 'Fluide et ultra-rapide sur mobile, tablette et ordinateur.' }
+];
+
+window.openDemoModal = (existingDemo = null, { keepBase = false } = {}) => {
     // A different demo: its own assistant conversation
     const nextKey = existingDemo?.id || '_new';
     if (nextKey !== assistantKey() && isDemoAssistantOpen(assistantKey())) closeDemoAssistant();
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
-    ['copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'aiImages', 'google', 'designs', 'widget', 'logo'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    ['heroVideoSource', 'heroVideoStart', 'heroVideoEnd', 'copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'lang2', 'aiImages', 'google', 'designs', 'widget', 'logo', 'nav', 'mbar', 'heroLook', 'aboutLook', 'revLook', 'pricing', 'customSections', 'sectionHistory', 'pages', 'faviconUrl', 'customCss', 'vertical', 'funeral'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';
@@ -1121,18 +1863,38 @@ window.openDemoModal = (existingDemo = null) => {
     const alt = d.altDesign;
     const NAV = [
         ['general', 'tune', L('Général', 'General')],
+        ['pricing', 'sell', L('Tarif & Atouts', 'Pricing & Benefits')],
+        ['pages', 'layers', L('Pages', 'Pages'), 'pages-list-container'],
+        ['funeral', 'local_florist', L('Funérailles', 'Funeral home')],
         ['design', 'palette', L('Marque', 'Brand')],
         ['designs', 'auto_awesome_mosaic', 'Designs'],
         ['content', 'article', L('Contenu', 'Content')],
         ['services', 'list_alt', 'Services', 'services-list-container'],
         ['reviews', 'reviews', L('Avis', 'Reviews'), 'reviews-list-container'],
         ['gallery', 'photo_library', L('Galerie', 'Gallery'), 'gallery-list-container'],
+        ['sections', 'dashboard_customize', 'Sections', 'sections-list-container'],
         ['contact', 'contact_page', L('Coordonnées', 'Contact')],
     ];
     const secHead = (icon, title, hint, addFn) => `
         <div class="dm-sh"><span class="material-icons">${icon}</span><div><h3>${title}</h3>${hint ? `<p>${hint}</p>` : ''}</div>
         ${addFn ? `<button type="button" class="btn btn-sm btn-secondary" onclick="${addFn}()"><span class="material-icons" style="font-size:16px;">add</span> ${L('Ajouter', 'Add')}</button>` : ''}</div>`;
 
+    const pr = d.pricing || {};
+    const isUsDemo = pr.currency === 'USD' || (pr.currency !== 'CAD' && (
+        (d.address && /\b(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|USA|United States)\b/i.test(d.address)) ||
+        (d.phone && !d.phone.startsWith('+1 (514)') && !d.phone.startsWith('+1 (438)') && !d.phone.startsWith('+1 (450)') && !d.phone.startsWith('+1 (819)') && !d.phone.startsWith('+1 (418)') && !d.phone.startsWith('+1 (581)') && !/ (QC|Québec|Quebec) /i.test(d.address || ''))
+    ));
+    const prCurrency = pr.currency || (isUsDemo ? 'USD' : 'CAD');
+    const prSource = pr.source === 'custom' ? 'custom' : 'catalog';
+    const prAmount = prSource === 'custom' ? (pr.amount ?? '') : catalogPrice(prCurrency).amount;
+    const prEnabled = pr.enabled !== false;
+    const prPeriod = prSource === 'catalog' && pr.period === 'month' ? 'one-time' : (pr.period || 'one-time');
+    const prMonthly = prSource === 'custom' ? (pr.monthlyAmount ?? '') : catalogPrice(prCurrency).monthly;
+    const prCustom = pr.customLabel || '';
+    const prCustomFr = pr.customLabel_fr || '';
+    const prBenefits = Array.isArray(pr.benefits) && pr.benefits.length ? pr.benefits : DEFAULT_DEMO_BENEFITS;
+
+    const dLead = demosList.find(x => x.id === d.id);
     host.innerHTML = `
     <div class="dm-ov" id="demo-modal-body">
         <div class="dm-head">
@@ -1143,6 +1905,10 @@ window.openDemoModal = (existingDemo = null) => {
             </div>
             <div class="dm-hact">
                 <button type="button" class="btn btn-secondary btn-sm dm-ai-btn" id="dm-ai-btn" onclick="toggleDemoAssistant()" title="${L('Modifier la démo en discutant avec l’IA (captures, photos, avis Google…)', 'Edit the demo by talking to the AI (screenshots, photos, Google reviews…)')}"><span class="material-icons">auto_awesome</span><span class="dm-tx">${L('Assistant IA', 'AI assistant')}</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openDemoPhotos()" title="${L('Générer les photos de la démo (accueil, à propos, services, galerie) : elles vont dans le formulaire', 'Generate the demo photos (hero, about, services, gallery): they go into the form')}"><span class="material-icons">add_photo_alternate</span><span class="dm-tx">${L('Photos IA', 'AI photos')}</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="openDemoAudit()" title="${L('Ce qu’il faut corriger avant d’envoyer la démo', 'What to fix before sending the demo')}"><span class="material-icons">fact_check</span><span class="dm-tx">${L('Audit IA', 'AI audit')}</span></button>
+                ${saved ? `<button type="button" class="btn btn-secondary btn-sm" id="dm-prospect-btn" onclick="window.openDemoLead('${escA(d.id)}')" title="${L('Prospect de cette démo', 'Prospect of this demo')}"><span class="material-icons">${dLead?.leadId ? 'person' : 'person_add'}</span><span class="dm-tx" style="max-width:150px;overflow:hidden;text-overflow:ellipsis">${dLead?.leadId ? escA(leadInfo[dLead.leadId]?.business_name || L('Prospect lié', 'Linked prospect')) : L('Lier un prospect', 'Link a prospect')}</span></button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="window.chatFromDemo('${escA(d.id)}')" title="${L('Discuter avec le prospect', 'Chat with the prospect')}"><span class="material-icons">forum</span><span class="dm-tx">${L('Discuter', 'Chat')}</span></button>` : ''}
                 ${saved ? `<a class="btn btn-secondary btn-sm" href="${demoUrl(d)}" target="_blank" rel="noopener" title="${L('Voir le site', 'View site')}"><span class="material-icons">visibility</span><span class="dm-tx">${L('Site', 'Site')}</span></a>` : ''}
                 ${saved && d.erp?.contacts?.length ? `<a class="btn btn-secondary btn-sm" href="${erpUrl(d)}" target="_blank" rel="noopener" title="ERP"><span class="material-icons">dashboard</span><span class="dm-tx">ERP</span></a>` : ''}
                 <button type="button" class="icon-btn" onclick="closeDemoModal()" title="${L('Fermer', 'Close')}"><span class="material-icons">close</span></button>
@@ -1170,8 +1936,104 @@ window.openDemoModal = (existingDemo = null) => {
                                 <button type="button" id="dm-copy" title="${L('Copier le lien', 'Copy link')}"><span class="material-icons" style="font-size:18px;">content_copy</span></button></div>
                             </div>
                             ${dmInput('demo-website', L('Site web actuel', 'Current website'), d.websiteUrl || '', { type: 'url', ph: 'https://…' })}
+                            <div class="dm-f dm-span">${dmLabel(L('Langues du site', 'Site languages'))}
+                                <select id="demo-lang2" class="form-input"><option value="fr" ${demoExtras.lang2 === 'es' ? '' : 'selected'}>${L('Anglais + français (Canada)', 'English + French (Canada)')}</option><option value="es" ${demoExtras.lang2 === 'es' ? 'selected' : ''}>${L('Anglais + espagnol (États-Unis)', 'English + Spanish (United States)')}</option></select>
+                                <small id="demo-lang2-note" style="color:var(--text-muted);">${L('Changer la langue traduit tous les textes par IA (environ 30 secondes) et enregistre la démo.', 'Changing it translates every text with AI (about 30 seconds) and saves the demo.')}</small></div>
                             ${dmInput('demo-industry', L('Secteur d\'activité', 'Industry'), d.industry || '', { ph: L('Clinique dentaire', 'Dental clinic') })}
                         </div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-pricing">
+                        ${secHead('sell', L('Tarif & Atouts du produit', 'Pricing & Benefits'), L('Prix de départ affiché au prospect ("Starting from") et cartes d\'atouts (outcomes) pour son entreprise.', 'Starting price shown to the prospect ("Starting from") and benefit cards (outcomes) for their business.'))}
+                        
+                        <div class="dm-toggle-wrap">
+                            <div class="dm-toggle-label">
+                                <span class="dm-toggle-title">${L('Afficher le tarif et les atouts sur la démo', 'Show starting price & benefits on demo')}</span>
+                                <span class="dm-toggle-desc">${L('Le prospect verra le badge de départ dans la barre flottante et pourra ouvrir les bénéfices complets.', 'The prospect will see the starting badge in the floating switcher and can explore full outcomes.')}</span>
+                            </div>
+                            <label style="position:relative;display:inline-block;width:44px;height:24px;cursor:pointer;">
+                                <input type="checkbox" id="demo-pricing-enabled" ${prEnabled ? 'checked' : ''} style="opacity:0;width:0;height:0;">
+                                <span id="demo-pricing-slider" style="position:absolute;inset:0;background:${prEnabled ? 'var(--gold)' : '#333'};border-radius:24px;transition:.25s;"></span>
+                                <span id="demo-pricing-knob" style="position:absolute;top:3px;left:${prEnabled ? '23px' : '3px'};width:18px;height:18px;border-radius:50%;background:#fff;transition:.25s;"></span>
+                            </label>
+                        </div>
+
+                        <div class="dm-g">
+                            <div class="dm-f dm-span">
+                                ${dmLabel(L('Source du prix', 'Price source'))}
+                                <select id="demo-pricing-source" class="form-input">
+                                    <option value="catalog" ${prSource === 'catalog' ? 'selected' : ''}>${L('Catalogue : site web bilingue + SEO de lancement (suit le catalogue)', 'Price list: bilingual website + launch SEO (follows the price list)')}</option>
+                                    <option value="custom" ${prSource === 'custom' ? 'selected' : ''}>${L('Prix personnalisé pour cette démo', 'Custom price for this demo')}</option>
+                                </select>
+                                <small id="demo-pricing-note" style="color:var(--text-muted);"></small>
+                            </div>
+                            <div class="dm-f">
+                                ${dmLabel(L('Prix "À partir de" *', 'Starting price amount *'))}
+                                <input type="number" id="demo-pricing-amount" class="form-input" min="0" step="any" value="${escA(prAmount)}" placeholder="2499">
+                            </div>
+                            <div class="dm-f">
+                                ${dmLabel(L('Devise', 'Currency'))}
+                                <select id="demo-pricing-currency" class="form-input">
+                                    <option value="USD" ${prCurrency === 'USD' ? 'selected' : ''}>USD ($ · États-Unis)</option>
+                                    <option value="CAD" ${prCurrency === 'CAD' ? 'selected' : ''}>CAD ($ · Canada)</option>
+                                </select>
+                            </div>
+                            <div class="dm-f">
+                                ${dmLabel(L('Modalité tarifaire', 'Pricing period'))}
+                                <select id="demo-pricing-period" class="form-input">
+                                    <option value="one-time" ${prPeriod === 'one-time' ? 'selected' : ''}>${L('Forfait unique', 'One-time fee')}</option>
+                                    <option value="month" ${prPeriod === 'month' ? 'selected' : ''}>${L('Mensuel (prix personnalisé seulement)', 'Monthly (custom price only)')}</option>
+                                    <option value="both" ${prPeriod === 'both' ? 'selected' : ''}>${L('Forfait + mensuel (hébergement)', 'One-time + monthly (hosting)')}</option>
+                                </select>
+                            </div>
+                            <div class="dm-f" id="dm-pricing-monthly-wrap" style="${prPeriod === 'one-time' ? 'display:none;' : ''}">
+                                ${dmLabel(L('Montant mensuel (si applicable)', 'Monthly amount (if applicable)'))}
+                                <input type="number" id="demo-pricing-monthly" class="form-input" min="0" step="any" value="${escA(prMonthly)}" placeholder="149">
+                            </div>
+                        </div>
+
+                        <div class="dm-f" style="margin-top:14px;">
+                            ${dmLabel(L('Aperçu en direct du badge', 'Live demo badge preview'))}
+                            <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:6px;">
+                                <div><small style="color:var(--text-muted);display:block;margin-bottom:4px;">EN (US / International) :</small><span id="dm-badge-preview-en" class="dm-preview-badge"></span></div>
+                                <div><small style="color:var(--text-muted);display:block;margin-bottom:4px;">FR (Québec) :</small><span id="dm-badge-preview-fr" class="dm-preview-badge"></span></div>
+                            </div>
+                        </div>
+
+                        <div class="dm-sub">${L('Libellé personnalisé (Optionnel)', 'Custom badge label (Optional)')}</div>
+                        <div class="dm-g">
+                            ${dmPair(L('Surcharger le libellé du badge', 'Override badge label'), 'demo-pricing-custom', 'demo-pricing-custom-fr', prCustom, prCustomFr, { ph: 'Starting from…', phFr: 'À partir de…' })}
+                        </div>
+
+                        <div class="dm-sub">${L('Cartes d\'atouts & Résultats pour l\'entreprise (Outcomes)', 'Product benefits & Outcomes for the business')}</div>
+                        <div class="dm-benefits-list" id="demo-benefits-list">
+                            ${prBenefits.map((b, idx) => `
+                                <div class="dm-benefit-card pricing-benefit-item" data-key="${escA(b.key || `b_${idx}`)}">
+                                    <input type="checkbox" class="pb-check" ${b.enabled !== false ? 'checked' : ''} style="margin-top:4px;cursor:pointer;">
+                                    <span class="material-icons">${escA(b.icon || 'star')}</span>
+                                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;">
+                                        <div class="dm-g" style="gap:8px;">
+                                            <div>${dmLabel('Titre (EN)')}<input type="text" class="form-input pb-title" value="${escA(b.title || '')}" placeholder="Title (EN)" style="font-weight:600;font-size:.85rem;"></div>
+                                            <div>${dmLabel('Titre (FR)')}<input type="text" class="form-input pb-title-fr" value="${escA(b.title_fr || '')}" placeholder="Titre (FR)" style="font-weight:600;font-size:.85rem;"></div>
+                                        </div>
+                                        <div class="dm-g" style="gap:8px;">
+                                            <div>${dmLabel('Résultat / Outcome (EN)')}<textarea class="form-input pb-outcome" rows="2" placeholder="Outcome for the business (EN)" style="font-size:.82rem;">${escA(b.outcome || '')}</textarea></div>
+                                            <div>${dmLabel('Résultat / Outcome (FR)')}<textarea class="form-input pb-outcome-fr" rows="2" placeholder="Résultat pour l'entreprise (FR)" style="font-size:.82rem;">${escA(b.outcome_fr || '')}</textarea></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-pages">
+                        ${secHead('layers', L('Pages du site web', 'Website Pages'), L('Créez un site multi-pages (Accueil, Services, À propos, Contact, etc.) avec leur propre menu et URL.', 'Create a multi-page site (Home, Services, About, Contact, etc.) with their own menu and URLs.'))}
+                        <div id="pages-list-container">${pagesBlock()}</div>
+                    </section>
+
+                    <section class="dm-sec" id="dm-funeral">
+                        ${secHead('local_florist', L('Résidence funéraire', 'Funeral home'), L('Modèle maître du secteur funéraire : avis de décès, besoin immédiat, préarrangements, prix, soutien au deuil. Enregistré avec la démo.', 'Master template of the funeral industry: obituaries, immediate need, plan ahead, prices, grief support. Saved with the demo.'))}
+                        ${funeralBlock()}
                     </section>
 
                     <section class="dm-sec" id="dm-design">
@@ -1179,7 +2041,8 @@ window.openDemoModal = (existingDemo = null) => {
                         <!-- Classic layout of the demo (immersive / editorial): set from the Designs section -->
                         <input type="hidden" id="demo-theme" value="${d.theme === 'split' || (!d.theme && d.style === 'editorial') ? 'split' : 'full'}">
                         <div class="dm-g">
-                            <div class="dm-f">${dmLabel('Logo')}${dmImg(d.logoUrl || '', 'id="demo-logo" class="form-input"')}</div>
+                            <div class="dm-f">${dmLabel('Logo')}<div style="display:flex;gap:6px;align-items:center;"><div style="flex:1;min-width:0;">${dmImg(d.logoUrl || '', 'id="demo-logo" class="form-input"')}</div><button type="button" class="btn btn-secondary" onclick="window.openDemoLogoCrop?.()" title="${L('Recadrer le logo (enlever l’espace inutile autour)', 'Crop logo (remove empty space around it)')}" style="height:40px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;flex-shrink:0;"><span class="material-icons" style="font-size:18px;">crop</span><span class="text-xs">${L('Recadrer', 'Crop')}</span></button></div></div>
+                            <div class="dm-f">${dmLabel(L('Favicon (icône d’onglet)', 'Favicon (browser tab icon)'))}${dmImg(d.faviconUrl || '', 'id="demo-favicon-url" class="form-input"')}<small class="text-xs text-muted">${L('Image carrée de préférence. Vide = le logo.', 'Square image works best. Empty = the logo.')}</small></div>
                         </div>
                         ${why ? `<div class="dm-why"><b>${L('Conseil de l\'IA', 'AI advice')}</b> — ${escA(why)}</div>` : ''}
                         ${'' && alt ? `<div class="dm-alt"><span class="material-icons" style="font-size:16px;">swap_horiz</span>${L('Design alternatif proposé au prospect', 'Alternative design shown to the prospect')} : <b id="dm-alt-style" style="font-weight:600;">${(d.theme || (d.style === 'immersive' ? 'full' : 'split')) === 'full' ? L('Éditorial', 'Editorial') : L('Immersif', 'Immersive')}</b>
@@ -1197,6 +2060,11 @@ window.openDemoModal = (existingDemo = null) => {
                             ${dmInput('demo-radius-img', 'Images', d.imgRadius ?? 0, { type: 'number' })}
                         </div>
                         ${logoBlock()}
+                        ${heroLookBlock()}
+                        ${aboutLookBlock()}
+                        ${revLookBlock()}
+                        ${navBlock()}
+                        ${mbarBlock()}
                         ${widgetBlock()}
                     </section>
 
@@ -1209,6 +2077,7 @@ window.openDemoModal = (existingDemo = null) => {
                             ${dmPair(L('Sous-titre', 'Sub-headline'), 'demo-hero-subhead', 'demo-hero-subhead-fr', d.heroSubhead || '', d.heroSubhead_fr || '', { rows: 3 })}
                             ${dmPair(L('Bouton d\'action', 'Call to action'), 'demo-hero-cta', 'demo-hero-cta-fr', d.heroCta || '', d.heroCta_fr || '', { ph: 'Book now', phFr: 'Réserver' })}
                             <div class="dm-f dm-span">${dmLabel(L('Image d\'accueil', 'Hero image'))}${dmImg(d.heroImage || '', 'id="demo-hero-image" class="form-input"')}</div>
+                            <div class="dm-f dm-span">${dmLabel(L('Vidéo d\'accueil (Hero)', 'Hero video'))}${dmVid(d.heroVideo || '', d.heroVideoBrightness ?? 100, d.heroVideoOpacity ?? 100)}</div>
                         </div>
                         <div class="dm-sub">${L('À propos', 'About')}</div>
                         <div class="dm-g">
@@ -1235,24 +2104,27 @@ window.openDemoModal = (existingDemo = null) => {
                         <div class="dm-empty">${L('Aucune photo.', 'No photos.')}</div>
                     </section>
 
+                    <section class="dm-sec" id="dm-sections">
+                        ${secHead('dashboard_customize', L('Sections sur mesure', 'Custom sections'), L('Codées par l’assistant IA : équipe, FAQ, tarifs, avant/après… Enregistrées avec la démo (bouton Enregistrer).', 'Coded by the AI assistant: team, FAQ, pricing, before/after… Saved with the demo (Save button).'))}
+                        ${sectionsBlock()}
+                    </section>
+
                     <section class="dm-sec" id="dm-contact">
                         ${secHead('contact_page', L('Coordonnées', 'Contact'), L('Affichées dans le pied de page et la section contact.', 'Shown in the footer and the contact section.'))}
                         <div class="dm-g">
                             ${dmInput('demo-email', L('Courriel', 'Email'), d.email || '', { type: 'email', ph: 'info@entreprise.ca' })}
                             ${dmInput('demo-phone', L('Téléphone', 'Phone'), d.phone || '', { ph: '514 555-0123' })}
                             ${dmInput('demo-address', L('Adresse', 'Address'), d.address || '', { ph: L('123 rue Principale, Ville, QC', '123 Main St, City, QC'), span: true })}
+                            ${dmPair(L('Heures d’ouverture (pied de page)', 'Opening hours (footer)'), 'demo-hours', 'demo-hours-fr', d.hours || '', d.hours_fr || '', { rows: 2, ph: 'Mon–Fri 9 am–5 pm', phFr: 'Lun–ven 9 h–17 h' })}
+                        </div>
+                        <div class="dm-g" style="margin-top:10px;">
+                            ${SOCIAL_KEYS.map(([k, label]) => dmInput(`demo-social-${k}`, label, d.social?.[k] || '', { type: 'url', ph: `https://${k}.com/…` })).join('')}
                         </div>
                     </section>
                 </div></div>
 
-                <aside class="dm-aside">
-                    <div class="dm-aside-h">${L('Aperçu de la marque', 'Brand preview')}<div class="dm-tog" id="dm-tog"><button type="button" data-l="en">EN</button><button type="button" data-l="fr">FR</button></div></div>
-                    <div class="dm-pv" id="dm-pv">
-                        <div class="dm-pv-bar"><span id="pv-logo"></span><b id="pv-name"></b><span class="dm-pv-btn" id="pv-cta1"></span></div>
-                        <div class="dm-pv-hero" id="pv-hero"><div class="dm-pv-txt"><h4 id="pv-h"></h4><p id="pv-p"></p><span class="dm-pv-btn" id="pv-cta2"></span></div><div class="dm-pv-side" id="pv-side"></div></div>
-                        <div class="dm-pv-svcs" id="pv-svcs"></div>
-                    </div>
-                    <div class="dm-sw" id="pv-sw"></div>
+                <aside class="dm-aside lp" id="dm-aside">
+                    ${livePreviewHtml()}
                     ${saved ? `<div class="dm-links">
                         <a class="btn btn-secondary btn-sm" href="${demoUrl(d)}" target="_blank" rel="noopener"><span class="material-icons" style="font-size:16px;">open_in_new</span> ${L('Ouvrir le site de démo', 'Open the demo site')}</a>
                         ${d.erp?.contacts?.length ? `<a class="btn btn-secondary btn-sm" href="${erpUrl(d)}" target="_blank" rel="noopener"><span class="material-icons" style="font-size:16px;">dashboard</span> ${L('Ouvrir l\'ERP de démo', 'Open the demo ERP')}</a>` : ''}
@@ -1262,8 +2134,8 @@ window.openDemoModal = (existingDemo = null) => {
 
             <div class="dm-foot">
                 <div class="dm-hint"><span class="material-icons" style="font-size:16px;">link</span>${L('Le lien de la démo est copié à l\'enregistrement.', 'The demo link is copied when you save.')}</div>
-                <button type="button" class="btn btn-secondary" onclick="closeDemoModal()">${L('Annuler', 'Cancel')}</button>
-                <button type="submit" class="btn btn-primary" id="btn-save-demo" style="min-width:170px;"><span class="material-icons" style="font-size:18px;">check</span> ${existingDemo?.id ? L('Enregistrer', 'Save') : L('Créer la démo', 'Create demo')}</button>
+                <button type="button" class="btn btn-secondary" id="btn-cancel-demo" onclick="closeDemoModal()">${L('Annuler', 'Cancel')}</button>
+                <button type="submit" class="btn btn-primary" id="btn-save-demo" onclick="demoMainButton(event)" style="min-width:170px;"><span class="material-icons" style="font-size:18px;">check</span> ${existingDemo?.id ? L('Enregistrer', 'Save') : L('Créer la démo', 'Create demo')}</button>
             </div>
         </form>
     </div>`;
@@ -1299,57 +2171,175 @@ window.openDemoModal = (existingDemo = null) => {
 
     // Image thumbnails follow their URL field
     const setThumb = (box, url) => { if (!box) return; box.style.backgroundImage = url ? `url("${url.replace(/"/g, '%22')}")` : ''; box.classList.toggle('has', !!url); };
+    let hvSaveTimer = null;
     modal.addEventListener('input', (e) => {
         const el = e.target;
+        if (el.id === 'demo-hero-video') {
+            const u = el.value.trim();
+            const thumb = el.closest('.dm-img')?.querySelector('.dm-vthumb');
+            const clr = $id('dm-hero-video-clear');
+            const vb = Number(val('demo-hero-video-brightness')) || 100;
+            const vo = Number(val('demo-hero-video-opacity')) || 100;
+            if (thumb) {
+                thumb.querySelector('video')?.remove();
+                if (/^https?:\/\//i.test(u)) {
+                    const v = document.createElement('video');
+                    v.src = u; v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = true;
+                    v.style.cssText = `width:100%;height:100%;object-fit:cover;border-radius:7px;filter:brightness(${vb}%);opacity:${vo / 100};`;
+                    thumb.prepend(v);
+                }
+                thumb.classList.toggle('has', /^https?:\/\//i.test(u));
+            }
+            if (clr) clr.style.display = u ? '' : 'none';
+            return;
+        }
+        if (el.id === 'demo-hero-video-brightness' || el.id === 'demo-hero-video-opacity') {
+            const vb = Number(val('demo-hero-video-brightness')) || 100;
+            const vo = Number(val('demo-hero-video-opacity')) || 100;
+            if ($id('dm-hv-b-val')) $id('dm-hv-b-val').textContent = `${vb} %`;
+            if ($id('dm-hv-o-val')) $id('dm-hv-o-val').textContent = `${vo} %`;
+            modal.querySelectorAll('.dm-vthumb video').forEach(v => {
+                v.style.filter = `brightness(${vb}%)`;
+                v.style.opacity = String(vo / 100);
+            });
+            if (currentDemo.id) {
+                clearTimeout(hvSaveTimer);
+                hvSaveTimer = setTimeout(async () => {
+                    try {
+                        const patch = { heroVideoBrightness: vb, heroVideoOpacity: vo, updatedAt: new Date().toISOString() };
+                        await updateDoc(doc(db, 'demos', currentDemo.id), patch);
+                        const it = demosList.find(x => x.id === currentDemo.id);
+                        if (it) Object.assign(it, patch);
+                        Object.assign(currentDemo, patch);
+                        const f = $id('dd-frame');
+                        if (f && f.src) f.src = f.src;
+                    } catch (_) { }
+                }, 500);
+            }
+            return;
+        }
         if (el.closest('.dm-img')) setThumb(el.closest('.dm-img').querySelector('.dm-thumb'), el.value.trim());
         if (el.classList.contains('gallery-img-input')) setThumb(el.closest('.gallery-row').querySelector('.dm-big'), el.value.trim());
     });
 
+    // Hero video: the part the site plays (start / end), cut from the kept source
+    window.paintHeroTrim = () => mountHeroTrim($id('dm-hv-trim'), {
+        get: () => ({ video: val('demo-hero-video'), source: demoExtras.heroVideoSource || '', start: demoExtras.heroVideoStart, end: demoExtras.heroVideoEnd }),
+        apply: async ({ start, end, source }) => {
+            const base = location.hostname.endsWith('solutionsquasar.ca') ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api' : API_BASE;
+            const res = await fetch(`${base}/api/demos/hero-video`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await token()}` }, body: JSON.stringify({ videoUrl: source, demoId: currentDemo.id || 'new', start, end }) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+            if (!modal.isConnected) return;
+            // A video cut before this tool: it becomes the source, so the next cuts start from the same file
+            Object.assign(demoExtras, { heroVideoSource: demoExtras.heroVideoSource || source, heroVideoStart: data.start, heroVideoEnd: data.end });
+            const vIn = $id('demo-hero-video'), iIn = $id('demo-hero-image');
+            vIn.value = data.url;
+            // The poster follows the new part when the photo was the video's own poster
+            const posterWas = /\/demos\/hero-videos\//.test(decodeURIComponent(iIn.value || '')) || !iIn.value.trim();
+            if (posterWas && data.posterUrl) iIn.value = data.posterUrl;
+            [vIn, ...(posterWas && data.posterUrl ? [iIn] : [])].forEach(x => { x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); });
+            if (currentDemo.id) {
+                const patch = { heroVideo: data.url, heroVideoSource: demoExtras.heroVideoSource, heroVideoStart: data.start, heroVideoEnd: data.end, ...(posterWas && data.posterUrl ? { heroImage: data.posterUrl } : {}), updatedAt: new Date().toISOString() };
+                await updateDoc(doc(db, 'demos', currentDemo.id), patch);
+                const it = demosList.find(x => x.id === currentDemo.id);
+                if (it) Object.assign(it, patch);
+                Object.assign(currentDemo, patch);
+            }
+            window.showToast?.(L(`Passage appliqué (${(data.end - data.start).toFixed(1)} s)${currentDemo.id ? ' et enregistré' : ''}.`, `Part applied (${(data.end - data.start).toFixed(1)} s)${currentDemo.id ? ' and saved' : ''}.`), 'success');
+        }
+    });
+    window.paintHeroTrim();
+    $id('demo-hero-video')?.addEventListener('change', () => { if (!/^https?:/.test(demoExtras.heroVideoSource || '') || val('demo-hero-video') === '') window.paintHeroTrim(); });
+
     // Live preview
-    let pvLang = (d.lang || demoExtras.lang) === 'fr' ? 'fr' : 'en';
     const paint = () => {
-        const fr = pvLang === 'fr';
-        const pick = (en, frv) => (fr ? val(frv) || val(en) : val(en) || val(frv));
-        const color = (i, fb) => (isHex(val(i)) ? val(i) : fb);
-        const p = color('demo-color-primary', '#B5A18C'), s = color('demo-color-secondary', '#1A1A1A'), bg = color('demo-color-bg', '#F9F8F6');
         const name = val('demo-name') || L('Nouvelle démo', 'New demo');
         const logo = val('demo-logo');
         $id('dm-name').textContent = name;
         const lg = $id('dm-logo');
-        lg.style.background = p;
+        lg.style.background = isHex(val('demo-color-primary')) ? val('demo-color-primary') : '#B5A18C';
         lg.innerHTML = logo ? `<img src="${escA(logo)}" alt="">` : escA(name.trim().charAt(0).toUpperCase());
-        const pv = $id('dm-pv');
-        if (!pv) return;
-        const hero = val('demo-hero-image');
-        pv.className = 'dm-pv' + (val('demo-theme') === 'split' ? ' split' : '');
-        pv.style.cssText = `--pv-p:${p};--pv-s:${s};--pv-bg:${bg};--pv-ink:${s};--pv-br:${Math.min(+val('demo-radius-btn') || 0, 30)}px;--pv-cr:${Math.min(+val('demo-radius-card') || 0, 20)}px;--pv-ir:${Math.min(+val('demo-radius-img') || 0, 20)}px;--pv-font:${demoExtras.headingFont ? `'${demoExtras.headingFont}',` : ''}Georgia,serif`;
-        $id('pv-logo').innerHTML = logo ? `<img src="${escA(logo)}" alt="">` : '';
-        $id('pv-name').textContent = name;
-        const cta = pick('demo-hero-cta', 'demo-hero-cta-fr') || (fr ? 'Réserver' : 'Book now');
-        $id('pv-cta1').textContent = cta; $id('pv-cta2').textContent = cta;
-        $id('pv-h').textContent = pick('demo-hero-headline', 'demo-hero-headline-fr') || name;
-        $id('pv-p').textContent = pick('demo-hero-subhead', 'demo-hero-subhead-fr');
-        const bgImg = hero ? `url("${hero.replace(/"/g, '%22')}")` : 'none';
-        $id('pv-hero').style.backgroundImage = bgImg;
-        $id('pv-side').style.backgroundImage = bgImg;
-        const svcs = [...document.querySelectorAll('.service-row')].map(r => ({
-            t: fr ? (r.querySelector('.service-title-fr-input').value || r.querySelector('.service-title-input').value) : (r.querySelector('.service-title-input').value || r.querySelector('.service-title-fr-input').value),
-            i: r.querySelector('.service-img-input').value.trim(),
-        })).filter(x => x.t.trim()).slice(0, 3);
-        $id('pv-svcs').innerHTML = svcs.map(x => `<div class="dm-pv-svc"><div style="${x.i ? `background-image:url('${escA(x.i)}')` : ''}"></div><span>${escA(x.t)}</span></div>`).join('');
-        $id('pv-svcs').style.display = svcs.length ? '' : 'none';
-        $id('pv-sw').innerHTML = [[p, L('Principale', 'Primary')], [s, L('Secondaire', 'Secondary')], [bg, L('Fond', 'Background')]].map(([c, n]) => `<span class="dm-dot" style="background:${c}"></span>${n}`).join('&nbsp;&nbsp;');
-        $id('dm-tog').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.l === pvLang));
     };
+    // The real demo site, fed with the draft. Language: the one a prospect gets
+    const siteLang = d.lang === 'fr' || d.lang === 'en' ? d.lang : (d.erp?.lang === 'fr' || /(QC|Québec|Quebec)/i.test(d.address || '') ? 'fr' : 'en');
+    const refreshPreview = mountLivePreview($id('dm-aside'), { body: modal.querySelector('.dm-body'), main, demo: readDemoForm, lang: siteLang });
     let raf = 0;
-    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); };
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(paint); refreshPreview(); };
     modal.addEventListener('input', schedule);
     modal.addEventListener('change', schedule);
-    $id('dm-tog').addEventListener('click', (e) => { const l = e.target.closest('button')?.dataset.l; if (l) { pvLang = l; paint(); } });
     paint();
 
+    const updatePricingBadge = () => {
+        const enCb = $id('demo-pricing-enabled');
+        const isEnb = enCb ? enCb.checked : true;
+        const slider = $id('demo-pricing-slider');
+        const knob = $id('demo-pricing-knob');
+        if (slider) slider.style.background = isEnb ? 'var(--gold)' : '#333';
+        if (knob) knob.style.left = isEnb ? '23px' : '3px';
+
+        const cur = val('demo-pricing-currency') || 'USD';
+        const fromList = val('demo-pricing-source') !== 'custom';
+        const amtIn = $id('demo-pricing-amount'), moIn = $id('demo-pricing-monthly'), perIn = $id('demo-pricing-period');
+        amtIn.readOnly = moIn.readOnly = fromList;
+        amtIn.style.opacity = moIn.style.opacity = fromList ? '.6' : '';
+        perIn.querySelector('[value=month]').disabled = fromList;
+        if (fromList) {
+            const c = catalogPrice(cur);
+            amtIn.value = c.amount; moIn.value = c.monthly;
+            if (perIn.value === 'month') perIn.value = 'one-time';
+        }
+        $id('demo-pricing-note').textContent = fromList && cur === 'USD' ? L(`${catalogPrice('CAD').amount.toLocaleString('fr-CA')} $ CA convertis au taux de la Banque du Canada, arrondis à la dizaine.`, `CA$${catalogPrice('CAD').amount.toLocaleString('en-CA')} converted at the Bank of Canada rate, rounded to the nearest 10.`) : '';
+        const amt = Number(val('demo-pricing-amount')) || 0;
+        const period = val('demo-pricing-period') || 'one-time';
+        const mo = Number(val('demo-pricing-monthly')) || 0;
+        const customEn = val('demo-pricing-custom');
+        const customFr = val('demo-pricing-custom-fr');
+
+        const moWrap = $id('dm-pricing-monthly-wrap');
+        if (moWrap) moWrap.style.display = period === 'one-time' ? 'none' : '';
+
+        const fmtEn = (n, c) => c === 'USD' ? `$${n.toLocaleString('en-US')}` : `$${n.toLocaleString('en-US')} CAD`;
+        const fmtFr = (n, c) => c === 'USD' ? `${n.toLocaleString('fr-CA')} $ US` : `${n.toLocaleString('fr-CA')} $`;
+
+        let enText = customEn;
+        if (!enText) {
+            if (period === 'month') enText = `Starting from ${fmtEn(mo || amt, cur)}/mo`;
+            else if (period === 'both' && mo > 0) enText = `Starting from ${fmtEn(amt, cur)} + ${fmtEn(mo, cur)}/mo`;
+            else enText = `Starting from ${fmtEn(amt, cur)}`;
+        }
+
+        let frText = customFr;
+        if (!frText) {
+            if (period === 'month') frText = `À partir de ${fmtFr(mo || amt, cur)}/mois`;
+            else if (period === 'both' && mo > 0) frText = `À partir de ${fmtFr(amt, cur)} + ${fmtFr(mo, cur)}/mois`;
+            else frText = `À partir de ${fmtFr(amt, cur)}`;
+        }
+
+        if (!isEnb) {
+            enText = `${enText} (${L('Masqué', 'Hidden')})`;
+            frText = `${frText} (${L('Masqué', 'Hidden')})`;
+        }
+
+        const bEn = $id('dm-badge-preview-en');
+        if (bEn) bEn.textContent = enText;
+        const bFr = $id('dm-badge-preview-fr');
+        if (bFr) bFr.textContent = frText;
+    };
+    modal.addEventListener('input', updatePricingBadge);
+    modal.addEventListener('change', updatePricingBadge);
+    updatePricingBadge();
+    loadOfferPrice(8000).then(() => { if (modal.isConnected) updatePricingBadge(); });
+
     // Counters in the side menu
-    const counts = () => document.querySelectorAll('#dm-nav i[data-c]').forEach(i => { i.textContent = $id(i.dataset.c).children.length; });
+    const counts = () => {
+        document.querySelectorAll('#dm-nav i[data-c]').forEach(i => {
+            const el = $id(i.dataset.c);
+            if (el) i.textContent = el.children.length;
+        });
+        const pageCnt = document.querySelector('#dm-nav i[data-c="pages-list-container"]');
+        if (pageCnt) pageCnt.textContent = Array.isArray(demoExtras.pages) ? demoExtras.pages.length : 0;
+    };
     ['services-list-container', 'reviews-list-container', 'gallery-list-container'].forEach(id => new MutationObserver(() => { counts(); schedule(); }).observe($id(id), { childList: true }));
     counts();
 
@@ -1393,11 +2383,52 @@ window.openDemoModal = (existingDemo = null) => {
         demo: () => readDemoForm(),
         persist: saveField('logo'),
         setLogoUrl: (url) => { const i = $id('demo-logo'); if (i) { i.value = url; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); } },
-        upload: (blob, name) => new Promise((ok, ko) => {
-            const task = uploadBytesResumable(ref(storage, `demos/images/${Date.now()}_${String(name).replace(/[^a-zA-Z0-9.-]/g, '')}`), blob);
+        upload: (blob, name) => shrinkImage(blob, name, 800).then(small => new Promise((ok, ko) => { // a logo never needs more than 800 px
+            const task = uploadBytesResumable(ref(storage, `demos/images/${Date.now()}_${String(small.name).replace(/[^a-zA-Z0-9.-]/g, '')}`), small.blob, { contentType: small.blob.type || 'image/png', cacheControl: 'public, max-age=31536000' });
             task.on('state_changed', null, ko, async () => ok(await getDownloadURL(task.snapshot.ref)));
-        }),
-        getToken: token, apiBase: API_BASE
+        })),
+        getToken: token, apiBase: API_BASE,
+        tone: () => currentDemo.logoTone, saveTone: saveField('logoTone')
+    });
+    mountRevLook($id('drl-root'), {
+        state: { get: () => demoExtras.revLook || {}, set: (r) => { demoExtras.revLook = r; } },
+        demo: () => readDemoForm(),
+        persist: saveField('revLook')
+    });
+    mountAboutLook($id('dal-root'), {
+        state: { get: () => demoExtras.aboutLook || {}, set: (a) => { demoExtras.aboutLook = a; } },
+        demo: () => readDemoForm(),
+        persist: saveField('aboutLook')
+    });
+    mountHeroLook($id('dhl-root'), {
+        state: { get: () => demoExtras.heroLook || {}, set: (h) => { demoExtras.heroLook = h; } },
+        demo: () => readDemoForm(),
+        persist: saveField('heroLook')
+    });
+    mountMbar($id('dmb-root'), {
+        state: { get: () => demoExtras.mbar || {}, set: (m) => { demoExtras.mbar = m; } },
+        demo: () => readDemoForm(),
+        persist: saveField('mbar')
+    });
+    mountNav($id('dn-root'), {
+        state: { get: () => demoExtras.nav || {}, set: (n) => { demoExtras.nav = n; } },
+        demo: () => readDemoForm(),
+        persist: saveField('nav')
+    });
+    // Funeral home vertical (master template): saved with the demo, the preview follows every change
+    mountFuneralEditor($id('df-root'), {
+        state: { get: () => demoExtras.funeral || {}, set: (f) => { demoExtras.funeral = f; } },
+        vertical: { get: () => demoExtras.vertical || '', set: (v) => { demoExtras.vertical = v; } },
+        demo: () => readDemoForm(),
+        changed: schedule,
+        // Model applied: the editor is drawn again with the demo turned into a funeral demo (nothing saved yet)
+        apply: (next) => {
+            const y = $id('dm-main')?.scrollTop || 0;
+            window.openDemoModal({ ...next, _generated: existingDemo?._generated, _notes: existingDemo?._notes }, { keepBase: true });
+            const m = document.getElementById('dm-main');
+            if (m) { m.style.scrollBehavior = 'auto'; m.scrollTop = y; m.style.scrollBehavior = ''; }
+            window.showToast?.(L('Modèle funéraire appliqué : relisez puis enregistrez.', 'Funeral model applied: review, then save.'), 'success');
+        }
     });
     // Chat widget of the site (Marque): saved on the demo right away, like the designs
     mountWidget($id('dw-root'), {
@@ -1412,6 +2443,78 @@ window.openDemoModal = (existingDemo = null) => {
             currentDemo.widget = w;
             return true;
         }
+    });
+    $id('demo-lang2').addEventListener('change', async (e) => {
+        const sel = e.target, to = sel.value, note = $id('demo-lang2-note'), id = currentDemo, savedId = currentDemo.id || null;
+        const sent = cleanForAi(), before = JSON.stringify(readDemoForm());
+        const texts = { lang2: to, ...(to === 'es' ? { lang: 'en' } : {}) };
+        // The form waits for the translation (Close still works: the translation is then saved in the background)
+        main.inert = true; translating = true; paintSaveButton();
+        note.style.color = '';
+        note.textContent = L('Traduction en cours (environ 30 secondes)… Elle s’enregistre toute seule.', 'Translating (about 30 seconds)… It saves by itself.');
+        try {
+            const r = await demoAi('translate', { demo: sent, to });
+            translating = false;
+            if (!modal.isConnected || currentDemo !== id) {
+                if (!savedId) return;
+                const patch = { ...texts, updatedAt: new Date().toISOString() };
+                for (const k of Object.keys(r.demo)) if (k !== 'id' && k !== 'lang2' && JSON.stringify(r.demo[k]) !== JSON.stringify(sent[k])) patch[k] = r.demo[k];
+                await updateDoc(doc(db, 'demos', savedId), patch);
+                const it = demosList.find(x => x.id === savedId);
+                if (it) Object.assign(it, patch);
+                // Opened again meanwhile: it must not save the old language over the new one
+                if (currentDemo.id === savedId && document.getElementById('demo-modal-body') && it) window.openDemoModal(it);
+                window.showToast?.(L(`Traduction enregistrée : ${sent.clinicName || ''}`, `Translation saved: ${sent.clinicName || ''}`), 'success');
+                return;
+            }
+            if (JSON.stringify(readDemoForm()) !== before) throw new Error(L('La démo a changé pendant la traduction. Réessayez.', 'The demo changed during the translation. Try again.'));
+            reopenEditor({ ...readDemoForm(), ...r.demo, ...texts });
+            if (savedId) document.getElementById('new-demo-form').requestSubmit();
+            else window.showToast?.(L('Traduction faite : vérifiez puis créez la démo.', 'Translated: review, then create the demo.'), 'success');
+        } catch (err) {
+            translating = false;
+            if (!modal.isConnected) return window.showToast?.(err.message, 'error');
+            main.inert = false; paintSaveButton();
+            sel.value = demoExtras.lang2 === 'es' ? 'es' : 'fr';
+            note.textContent = err.message; note.style.color = '#ef4444';
+        }
+    });
+    mountPagesEditor($id('dp-root'), {
+        generate: async (mode) => demoAi('pages', { demo: cleanForAi(), mode }),
+        state: {
+            get: () => (Array.isArray(demoExtras.pages) ? demoExtras.pages : []),
+            set: (list) => {
+                demoExtras.pages = list;
+                schedule();
+                const cnt = document.querySelector('#dm-nav i[data-c="pages-list-container"]');
+                if (cnt) cnt.textContent = list.length;
+            }
+        },
+        demo: () => readDemoForm(),
+        upload: (file) => shrinkImage(file, file.name, 1600).then(small => new Promise((ok, ko) => {
+            const task = uploadBytesResumable(ref(storage, `demos/images/${Date.now()}_${String(small.name).replace(/[^a-zA-Z0-9.-]/g, '')}`), small.blob, { contentType: small.blob.type || 'image/jpeg', cacheControl: 'public, max-age=31536000' });
+            task.on('state_changed', null, ko, async () => ok(await getDownloadURL(task.snapshot.ref)));
+        })),
+        onCount: (n) => {
+            const cnt = document.querySelector('#dm-nav i[data-c="pages-list-container"]');
+            if (cnt) cnt.textContent = n;
+        }
+    });
+    // Sections coded by the AI: list, texts, photos, order, history, preview (saved with the form)
+    mountSectionsEditor($id('ds-root'), {
+        state: { get: () => demoExtras.customSections || [], set: (v) => { demoExtras.customSections = v; } },
+        history: { get: () => demoExtras.sectionHistory || {}, set: (v) => { demoExtras.sectionHistory = v; } },
+        demo: () => readDemoForm(),
+        ask: (text) => {
+            if (!isDemoAssistantOpen(assistantKey())) attachAssistant();
+            const i = document.querySelector('.da-in');
+            if (i) { i.value = text; i.dispatchEvent(new Event('input')); i.focus(); i.setSelectionRange(text.length, text.length); }
+        },
+        upload: (file) => shrinkImage(file, file.name, 1600).then(small => new Promise((ok, ko) => {
+            const task = uploadBytesResumable(ref(storage, `demos/images/${Date.now()}_${String(small.name).replace(/[^a-zA-Z0-9.-]/g, '')}`), small.blob, { contentType: small.blob.type || 'image/jpeg', cacheControl: 'public, max-age=31536000' });
+            task.on('state_changed', null, ko, async () => ok(await getDownloadURL(task.snapshot.ref)));
+        })),
+        onCount: (n) => { const b = document.querySelector('#dm-nav i[data-c="sections-list-container"]'); if (b) b.textContent = n; }
     });
     const nav = $id('dm-nav');
     const links = [...nav.querySelectorAll('a')];
@@ -1438,6 +2541,15 @@ window.openDemoModal = (existingDemo = null) => {
         if (!links.find(a => a.dataset.k === cur)?.classList.contains('on')) activate(cur);
     }, { passive: true });
 
+    translating = false;
+    // Changes of the assistant are not saved yet: compared with what was saved before them
+    storedSeen = storedFields();
+    if (!keepBase) saveBase = currentDemo.id ? formFields() : null;
+    paintSaveButton();
+    modal.addEventListener('input', () => setTimeout(paintSaveButton, 0));
+    modal.addEventListener('change', () => setTimeout(paintSaveButton, 0));
+    const watch = setInterval(() => (modal.isConnected ? paintSaveButton() : clearInterval(watch)), 800);
+
     if (isDemoAssistantOpen(assistantKey())) attachAssistant();
     else if (!existingDemo?.id) setTimeout(() => nameIn.focus(), 50);
 };
@@ -1456,8 +2568,11 @@ window.addGalleryFieldRow = () => addRow('gallery-list-container', galleryRowHtm
 window.handleDemoSubmit = async (e) => {
     e.preventDefault();
     const btn = document.getElementById('btn-save-demo');
-    const originalContent = btn.innerHTML;
-    btn.innerHTML = '<span class="material-icons rotating">sync</span> Processing...';
+    if (saving || translating || btn.dataset.mode === 'close') return;
+    const modal = document.getElementById('demo-modal-body');
+    const snapshot = formFields();
+    saving = true;
+    btn.innerHTML = '<span class="material-icons rotating">sync</span> ' + L('Enregistrement…', 'Saving…');
     btn.disabled = true;
 
     try {
@@ -1477,7 +2592,8 @@ window.handleDemoSubmit = async (e) => {
             author: row.querySelector('.review-author-input').value,
             role: row.querySelector('.review-role-input').value || '',
             role_fr: row.querySelector('.review-role-fr-input').value || '',
-            rating: parseInt(row.querySelector('.review-rating-input').value) || 5
+            rating: parseInt(row.querySelector('.review-rating-input').value) || 5,
+            ...(row.querySelector('.review-sample-input')?.checked ? { sample: true } : {})
         })).filter(r => r.quote.trim() !== '' && r.author.trim() !== '');
 
         const gallery = Array.from(document.querySelectorAll('.gallery-row')).map(row => {
@@ -1515,7 +2631,9 @@ window.handleDemoSubmit = async (e) => {
             email: document.getElementById('demo-email').value,
             phone: document.getElementById('demo-phone').value,
             address: document.getElementById('demo-address').value,
+            ...contactExtras(),
             logoUrl: document.getElementById('demo-logo').value,
+            faviconUrl: (document.getElementById('demo-favicon-url')?.value || '').trim(),
             heroHeadline: document.getElementById('demo-hero-headline').value,
             heroHeadline_fr: document.getElementById('demo-hero-headline-fr').value,
             heroSubhead: document.getElementById('demo-hero-subhead').value,
@@ -1523,33 +2641,83 @@ window.handleDemoSubmit = async (e) => {
             heroCta: document.getElementById('demo-hero-cta').value,
             heroCta_fr: document.getElementById('demo-hero-cta-fr').value,
             heroImage: document.getElementById('demo-hero-image').value,
+            heroVideo: document.getElementById('demo-hero-video')?.value.trim() || '',
+            heroVideoBrightness: Number(document.getElementById('demo-hero-video-brightness')?.value) || 100,
+            heroVideoOpacity: Number(document.getElementById('demo-hero-video-opacity')?.value) || 100,
             aboutImage: document.getElementById('demo-about-image').value,
             aboutText: document.getElementById('demo-about-text').value,
             aboutText_fr: document.getElementById('demo-about-text-fr').value,
+            pricing: {
+                enabled: document.getElementById('demo-pricing-enabled') ? document.getElementById('demo-pricing-enabled').checked : true,
+                source: document.getElementById('demo-pricing-source')?.value === 'custom' ? 'custom' : 'catalog',
+                amount: document.getElementById('demo-pricing-source')?.value === 'custom' ? Number(document.getElementById('demo-pricing-amount')?.value) || 0 : null,
+                currency: document.getElementById('demo-pricing-currency')?.value || 'USD',
+                period: document.getElementById('demo-pricing-period')?.value || 'one-time',
+                monthlyAmount: document.getElementById('demo-pricing-source')?.value === 'custom' ? Number(document.getElementById('demo-pricing-monthly')?.value) || 0 : null,
+                customLabel: document.getElementById('demo-pricing-custom')?.value.trim() || '',
+                customLabel_fr: document.getElementById('demo-pricing-custom-fr')?.value.trim() || '',
+                benefits: Array.from(document.querySelectorAll('.pricing-benefit-item')).map(el => ({
+                    key: el.dataset.key,
+                    enabled: el.querySelector('.pb-check')?.checked ?? true,
+                    title: el.querySelector('.pb-title')?.value.trim() || '',
+                    title_fr: el.querySelector('.pb-title-fr')?.value.trim() || '',
+                    outcome: el.querySelector('.pb-outcome')?.value.trim() || '',
+                    outcome_fr: el.querySelector('.pb-outcome-fr')?.value.trim() || ''
+                }))
+            },
             services: services,
             reviews: reviews,
             gallery: gallery,
             updatedAt: new Date().toISOString()
         };
 
+        let newId = null, newLead = null;
         if (existingId) {
             await updateDoc(doc(db, 'demos', existingId), demoData);
-            window.showToast("Demos settings updated!", "success");
+            window.showToast(L('Démo enregistrée.', 'Demo saved.'), "success");
         } else {
             demoData.createdAt = serverTimestamp();
-            await addDoc(collection(db, 'demos'), demoData);
+            const created = await addDoc(collection(db, 'demos'), demoData);
             window.showToast("New Portfolio Generated!", "success");
+            // Link the prospect: the lead it was made for (from Cold calling), else the sure match (site, phone, name)
+            const r = await autoLinkDemo(created.id, pendingLeadId);
+            pendingLeadId = null;
+            newId = created.id; newLead = r?.leadId || null;
+            if (r?.leadId) window.showToast(L('Démo reliée au prospect.', 'Demo linked to the prospect.'), 'success');
         }
         const link = `${PUBLIC_SITE}/d/${slug}`;
         try { await navigator.clipboard.writeText(link); window.showToast(L(`Lien copié : ${link}`, `Link copied: ${link}`), 'success'); } catch (_) { }
 
-        closeDemoModal();
+        // The editor stays open (unless it was closed meanwhile)
+        if (modal.isConnected) {
+            const { createdAt, ...stored } = demoData;
+            const moved = !existingId || slug !== (currentDemo.slug || '');
+            Object.assign(currentDemo, stored);
+            if (moved) {
+                // New demo or new address: the links of the editor change, drawn again where it was
+                if (newId) currentDemo.id = newId;
+                if (newLead) currentDemo.leadId = newLead;
+                const y = document.getElementById('dm-main')?.scrollTop || 0;
+                window.openDemoModal({ ...readDemoForm(), slug }, { keepBase: true });
+                const main = document.getElementById('dm-main');
+                if (main) { main.style.scrollBehavior = 'auto'; main.scrollTop = y; main.style.scrollBehavior = ''; }
+            }
+            storedSeen = storedFields();
+            saveBase = { ...snapshot, slug: JSON.stringify(slug) };
+        }
+        const slugField = document.getElementById('demo-slug');
+        if (modal.isConnected && slugField) slugField.value = slug;
+        saving = false; btn.disabled = false; delete btn.dataset.mode;
+        paintSaveButton();
         await loadDemos();
     } catch (error) {
         console.error(error);
         window.showToast(error.message, "error");
-        btn.innerHTML = originalContent;
+    } finally {
+        saving = false;
         btn.disabled = false;
+        delete btn.dataset.mode;
+        paintSaveButton();
     }
 };
 
@@ -1591,21 +2759,47 @@ window.editDemoRecord = (id) => {
     if (demo) openDemoModal(demo);
 };
 
+/**
+ * Shrinks an image before it goes to Storage: WebP, at most `max` px on the long side (transparency kept).
+ * The demo cards and the prospect's site load these files: a 2.6 MB PNG becomes ~150-300 KB with the same look.
+ * SVG / GIF and anything the browser cannot decode are sent as they are; so is a result that would not be smaller.
+ */
+async function shrinkImage(blob, name = 'image', max = 1920) {
+    try {
+        if (!/^image\/(png|jpe?g|webp|avif|bmp|heic|heif)$/i.test(blob.type || '') || blob.size < 120 * 1024) return { blob, name };
+        const bmp = await createImageBitmap(blob);
+        const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+        const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
+        bmp.close?.();
+        const out = await new Promise(r => canvas.toBlob(r, 'image/webp', 0.82));
+        if (!out || out.type !== 'image/webp' || out.size >= blob.size) return { blob, name };
+        return { blob: out, name: String(name).replace(/\.[a-z0-9]+$/i, '') + '.webp' };
+    } catch (_) { return { blob, name }; }
+}
+
 window.triggerImageUpload = (btn) => {
     const input = btn.previousElementSibling;
+    const isHero = input?.id === 'demo-hero-image';
     const fileInput = document.createElement('input');
     fileInput.type = 'file';
-    fileInput.accept = 'image/*';
+    fileInput.accept = isHero ? 'image/*,video/*' : 'image/*';
     fileInput.onchange = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
 
-        const path = `demos/images/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9.]/g, '')}`;
-        const storageRef = ref(storage, path);
-        const uploadTask = uploadBytesResumable(storageRef, file);
+        if (isHero && /^video\//i.test(file.type)) {
+            return uploadAndCompressHeroVideo(file, btn, { forcePoster: true });
+        }
 
         btn.innerHTML = '<span class="material-icons rotating">sync</span>';
         btn.disabled = true;
+        const small = await shrinkImage(file, file.name);
+        const path = `demos/images/${Date.now()}_${small.name.replace(/[^a-zA-Z0-9.]/g, '')}`;
+        const storageRef = ref(storage, path);
+        const uploadTask = uploadBytesResumable(storageRef, small.blob, { contentType: small.blob.type || file.type, cacheControl: 'public, max-age=31536000' });
 
         uploadTask.on('state_changed', null,
             (error) => {
@@ -1622,6 +2816,147 @@ window.triggerImageUpload = (btn) => {
                 window.showToast("Asset uploaded!", "success");
             }
         );
+    };
+    fileInput.click();
+};
+
+window.clearHeroVideo = () => {
+    const inp = document.getElementById('demo-hero-video');
+    if (!inp) return;
+    inp.value = '';
+    Object.assign(demoExtras, { heroVideoSource: '', heroVideoStart: 0, heroVideoEnd: 0 });
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    const st = document.getElementById('dm-hero-video-status');
+    if (st) st.textContent = '';
+    window.paintHeroTrim?.();
+};
+
+window.resetHeroVideoStyle = () => {
+    const b = document.getElementById('demo-hero-video-brightness');
+    const o = document.getElementById('demo-hero-video-opacity');
+    if (b) { b.value = 100; b.dispatchEvent(new Event('input', { bubbles: true })); }
+    if (o) { o.value = 100; o.dispatchEvent(new Event('input', { bubbles: true })); }
+};
+
+function uploadAndCompressHeroVideo(file, btn, { forcePoster = false } = {}) {
+    const input = document.getElementById('demo-hero-video');
+    const st = document.getElementById('dm-hero-video-status');
+    if (!input || !file) return;
+    if (file.size > 200 * 1024 * 1024) {
+        window.showToast?.(L('Vidéo trop lourde (200 Mo maximum).', 'Video too large (200 MB max).'), 'error');
+        return;
+    }
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '') || 'video.mp4';
+    const rawPath = `demos/raw-videos/${Date.now()}_${safeName}`;
+    const storageRef = ref(storage, rawPath);
+    const uploadTask = uploadBytesResumable(storageRef, file);
+
+    const origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = `<span class="material-icons rotating" style="font-size:18px;">sync</span>`;
+    if (st) {
+        st.style.color = 'var(--text-muted)';
+        st.textContent = L('1/2 Téléversement… (0 %)', '1/2 Uploading… (0%)');
+    }
+
+    uploadTask.on('state_changed',
+        (snap) => {
+            if (!snap.totalBytes || !st) return;
+            const pct = Math.round((snap.bytesTransferred / snap.totalBytes) * 100);
+            st.textContent = L(`1/2 Téléversement… (${pct} %)`, `1/2 Uploading… (${pct}%)`);
+        },
+        (error) => {
+            window.showToast?.(error.message, 'error');
+            if (st) {
+                st.style.color = '#ef4444';
+                st.textContent = error.message;
+            }
+            btn.innerHTML = origHtml;
+            btn.disabled = false;
+        },
+        async () => {
+            try {
+                if (st) {
+                    st.style.color = 'var(--gold)';
+                    st.textContent = L('2/2 Compression FFmpeg (5 s, 720p, sans audio)…', '2/2 Compressing with FFmpeg (5 s, 720p, muted)…');
+                }
+                const endpointBase = location.hostname.endsWith('solutionsquasar.ca')
+                    ? 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api'
+                    : API_BASE;
+                const demoId = document.getElementById('demo-id')?.value || 'new';
+                const res = await fetch(`${endpointBase}/api/demos/hero-video`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${await token()}`
+                    },
+                    body: JSON.stringify({ storagePath: rawPath, demoId, maxSeconds: 5, keepSource: true })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.success) throw new Error(data.error || `HTTP ${res.status}`);
+
+                Object.assign(demoExtras, { heroVideoSource: data.sourceUrl || '', heroVideoStart: data.start || 0, heroVideoEnd: data.end || 0 });
+                input.value = data.url;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+                window.paintHeroTrim?.();
+
+                let filledHeroImage = false;
+                const heroImgInput = document.getElementById('demo-hero-image');
+                if (heroImgInput && data.posterUrl && (forcePoster || !heroImgInput.value.trim())) {
+                    heroImgInput.value = data.posterUrl;
+                    heroImgInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    heroImgInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    filledHeroImage = true;
+                }
+
+                if (st) {
+                    const mbBefore = (data.sizeBefore / 1e6).toFixed(1).replace('.', L(',', '.'));
+                    const mbAfter = (data.sizeAfter / 1e6).toFixed(2).replace('.', L(',', '.'));
+                    const pctSaved = data.sizeBefore > 0 ? Math.max(0, Math.round((1 - data.sizeAfter / data.sizeBefore) * 100)) : 0;
+                    st.style.color = '#3ecf8e';
+                    st.textContent = L(
+                        `✓ Compressée (${data.seconds} s) : ${mbBefore} Mo → ${mbAfter} Mo (-${pctSaved} %)`,
+                        `✓ Compressed (${data.seconds} s): ${mbBefore} MB → ${mbAfter} MB (-${pctSaved}%)`
+                    );
+                }
+
+                if (currentDemo.id) {
+                    const patch = {
+                        heroVideo: data.url, heroVideoSource: demoExtras.heroVideoSource, heroVideoStart: demoExtras.heroVideoStart, heroVideoEnd: demoExtras.heroVideoEnd,
+                        ...(filledHeroImage ? { heroImage: data.posterUrl } : {}),
+                        updatedAt: new Date().toISOString()
+                    };
+                    await updateDoc(doc(db, 'demos', currentDemo.id), patch);
+                    const it = demosList.find(x => x.id === currentDemo.id);
+                    if (it) Object.assign(it, patch);
+                    Object.assign(currentDemo, patch);
+                    const f = document.getElementById('dd-frame');
+                    if (f && f.src) f.src = f.src;
+                }
+                window.showToast?.(L('Vidéo Hero compressée et prête !', 'Hero video compressed and ready!'), 'success');
+            } catch (err) {
+                window.showToast?.(err.message, 'error');
+                if (st) {
+                    st.style.color = '#ef4444';
+                    st.textContent = err.message;
+                }
+            } finally {
+                btn.innerHTML = origHtml;
+                btn.disabled = false;
+            }
+        }
+    );
+}
+
+window.triggerHeroVideoUpload = (btn) => {
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'video/mp4,video/quicktime,video/webm,video/x-m4v,video/*';
+    fileInput.onchange = (e) => {
+        const file = e.target.files[0];
+        if (file) uploadAndCompressHeroVideo(file, btn);
     };
     fileInput.click();
 };

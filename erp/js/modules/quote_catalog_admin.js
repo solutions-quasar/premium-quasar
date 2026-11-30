@@ -77,8 +77,8 @@ export async function mountQuoteCatalog(el) {
             <input class="form-input" data-f="name" value="${esc(o.name)}" placeholder="Fonctionnalité" title="${o.key ? `Code : ${esc(o.key)}` : ''}">
             <div class="qc-texts"><textarea class="form-input" data-f="desc" rows="2" placeholder="Ce qui est inclus">${esc(o.desc)}</textarea>
                 <textarea class="form-input qc-why" data-f="why" rows="2" placeholder="Pour le client : ce que ça change pour lui, sans jargon">${esc(o.why || '')}</textarea></div>
-            <select class="form-input" data-f="type"><option value="once" ${mo ? '' : 'selected'}>Prix unique</option><option value="monthly" ${mo ? 'selected' : ''}>Mensuel</option></select>
-            <input class="form-input" type="number" min="0" data-f="amount" value="${mo ? o.monthly : o.price}" title="${mo ? 'Prix par mois' : 'Prix'}">
+            <select class="form-input" data-f="type"><option value="once" ${mo || o.yearly ? '' : 'selected'}>Prix unique</option><option value="monthly" ${mo ? 'selected' : ''}>Mensuel</option><option value="yearly" ${!mo && o.yearly ? 'selected' : ''}>Annuel</option></select>
+            <input class="form-input" type="number" min="0" data-f="amount" value="${mo ? o.monthly : o.price}" title="${mo ? 'Prix par mois' : o.yearly ? 'Prix par an' : 'Prix'}">
             <input class="form-input" data-f="unit" value="${esc(o.unit)}" placeholder="unité" title="Unité (forfait, page, heure, mois…)">
             <input class="form-input" type="number" min="0" data-f="setup" value="${o.setup || ''}" placeholder="—" title="Installation (frais uniques d'un service mensuel)" ${mo ? '' : 'disabled'}>
             <label title="Affiché « à partir de »"><input type="checkbox" data-f="from" ${o.from ? 'checked' : ''}>dès</label>
@@ -114,11 +114,11 @@ export async function mountQuoteCatalog(el) {
     const byKey = () => Object.fromEntries(c.categories.flatMap(cat => cat.items.map(o => [o.key, o])));
     function packRow(e, pi) {
         const items = e.items.map(k => byKey()[k]).filter(Boolean);
-        const once = items.reduce((t, o) => t + (o.price || 0), 0), mo = items.reduce((t, o) => t + (o.monthly || 0), 0);
+        const once = items.reduce((t, o) => t + (o.yearly ? 0 : o.price || 0), 0), mo = items.reduce((t, o) => t + (o.monthly || 0), 0);
         const save = [once && e.price ? `${fmt(once - e.price)} de moins sur ${fmt(once)}` : '', mo && e.monthly ? `${fmt(mo - e.monthly)} / mois de moins sur ${fmt(mo)}` : ''].filter(Boolean).join(' · ');
         return `<div class="qc-pack" data-pi="${pi}">
             <input class="form-input" data-p="name" value="${esc(e.name)}" placeholder="Nom du forfait">
-            <input class="form-input" data-p="items" value="${esc(e.items.join(', '))}" placeholder="codes : harper_chat, harper_voice" title="Codes des fonctionnalités, séparés par des virgules">
+            <input class="form-input" data-p="items" value="${esc(e.items.join(', '))}" placeholder="codes : host_site, host_maint" title="Codes des fonctionnalités, séparés par des virgules">
             <input class="form-input" type="number" min="0" data-p="price" value="${e.price || ''}" placeholder="unique" title="Prix unique du forfait">
             <input class="form-input" type="number" min="0" data-p="monthly" value="${e.monthly || ''}" placeholder="/ mois" title="Prix mensuel du forfait">
             <input class="form-input" type="number" min="0" data-p="setup" value="${e.setup || ''}" placeholder="install." title="Installation du forfait">
@@ -141,8 +141,11 @@ export async function mountQuoteCatalog(el) {
                 else if (f === 'amount') { if (o.monthly != null) o.monthly = Number(inp.value) || 0; else o.price = Number(inp.value) || 0; }
                 else if (f === 'type') {
                     const v = o.monthly ?? o.price ?? 0;
-                    if (inp.value === 'monthly') { delete o.price; o.monthly = v; if (o.unit === 'forfait') o.unit = 'mois'; }
-                    else { delete o.monthly; delete o.setup; o.price = v; if (o.unit === 'mois') o.unit = 'forfait'; }
+                    const word = { once: 'forfait', monthly: 'mois', yearly: 'an' };
+                    if (['forfait', 'mois', 'an'].includes(o.unit)) o.unit = word[inp.value];
+                    delete o.yearly;
+                    if (inp.value === 'monthly') { delete o.price; o.monthly = v; }
+                    else { delete o.monthly; delete o.setup; o.price = v; if (inp.value === 'yearly') o.yearly = true; }
                     paint();
                 }
             });
