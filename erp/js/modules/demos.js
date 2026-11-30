@@ -21,6 +21,7 @@ import { funeralBlock, mountFuneralEditor } from './demo_funeral.js?v=2';
 import { applyFuneralTemplate, isFuneralIndustry } from '/demo/verticals/funeral-preset.js?v=3';
 import { openProspectChat } from './prospect_chat.js?v=1';
 import { openDemoBatch } from './demo_batch.js?v=6';
+import { industryOf, industriesIn } from '../services/industryService.js?v=2';
 import { openEditorPhotos, openDemoAudit } from './demo_tools.js?v=1';
 import { loadLeadInfo, leadChip, openDemoLead, autoLinkDemo } from './demo_lead.js?v=1';
 import { DEMO_STAGES, getDemoStageMeta, computeDemoStage, getDemoViewsTotal, getDemoLastActivityMs, toMs, saveDemoStageOverride, invalidateDemosIndexCache } from '../services/demoStageService.js?v=2';
@@ -856,6 +857,7 @@ function renderDemosUI(container) {
                 <span class="material-icons text-muted" style="position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:19px;">search</span>
             </div>
             <div class="dm-controls">
+                <select id="demos-filter-industry" class="dm-sel" title="${L('Industrie', 'Industry')}"><option value="ALL">${L('Toutes industries', 'All industries')}</option></select>
                 <select id="demos-filter-lang" class="dm-sel" title="${L('Langue', 'Language')}">
                     <option value="ALL">${L('Toutes langues', 'All languages')}</option>
                     <option value="fr" ${demosFilterLang === 'fr' ? 'selected' : ''}>FR</option>
@@ -1010,6 +1012,7 @@ function renderDemosUI(container) {
         const el = document.getElementById(id);
         if (el) el.addEventListener('change', (e) => { setter(e.target.value); demosPage = 1; renderDemosGrid(); });
     };
+    bindSel('demos-filter-industry', v => { demosFilterIndustry = v; localStorage.setItem('quasar_demos_industry', v); });
     bindSel('demos-filter-lang', v => { demosFilterLang = v; });
     bindSel('demos-filter-lead', v => { demosFilterLead = v; });
     bindSel('demos-filter-video', v => { demosFilterVideo = v; });
@@ -1030,6 +1033,19 @@ let demosStageTab = 'ALL';
 let demosViewMode = localStorage.getItem('quasar_demos_view_mode') || 'grid';
 let demosSearchTerm = '';
 let demosFilterLang = 'ALL';
+// Industry filter (same families as ERP › Leads, services/industryService.js); a funeral demo is "funeral" by its vertical
+let demosFilterIndustry = localStorage.getItem('quasar_demos_industry') || 'ALL';
+const demoIndustryOf = (d) => (d.vertical === 'funeral' ? industryOf({ category: 'funeral' }) : industryOf({ category: d.industry, business_name: d.clinicName }));
+function fillDemoIndustryFilter() {
+    const sel = document.getElementById('demos-filter-industry');
+    if (!sel) return;
+    const list = industriesIn(demosList.map(d => (d.vertical === 'funeral' ? { category: 'funeral' } : { category: d.industry, business_name: d.clinicName })));
+    const html = `<option value="ALL">${L('Toutes industries', 'All industries')} (${demosList.length})</option>` + list.map(i => `<option value="${escA(i.key)}">${escA(i.label)} (${i.count})</option>`).join('');
+    if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
+    sel.value = list.some(i => i.key === demosFilterIndustry) ? demosFilterIndustry : 'ALL';
+    sel.style.borderColor = sel.value === 'ALL' ? '' : 'rgba(223,165,58,.6)';
+    sel.style.color = sel.value === 'ALL' ? '' : 'var(--gold)';
+}
 let demosFilterLead = 'ALL';
 let demosFilterVideo = 'ALL';
 let demosFilterEngage = 'ALL';
@@ -1163,6 +1179,7 @@ function getFilteredAndSortedDemos() {
         const vDone = demo.video?.status === 'done' && Boolean(demo.video?.url);
         const tr = demo.tracking || {};
 
+        if (demosFilterIndustry !== 'ALL' && demoIndustryOf(demo).key !== demosFilterIndustry) return false;
         if (demosFilterLang !== 'ALL' && (demo.lang || 'en') !== demosFilterLang) return false;
         if (demosFilterLead === 'linked' && !demo.leadId) return false;
         if (demosFilterLead === 'unlinked' && demo.leadId) return false;
@@ -1260,6 +1277,7 @@ function handleDemoSearch(e) {
 }
 
 async function renderDemosGrid() {
+    fillDemoIndustryFilter();
     const grid = document.getElementById('demos-grid');
     if (!grid) return;
 
