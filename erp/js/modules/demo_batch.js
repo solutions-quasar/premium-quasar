@@ -29,10 +29,12 @@ const ACTIONS = {
 // How the demos are built: a copy of an industry master (no AI, ~0 $) or the full AI generation
 const METHODS = [
     ['funeral', 'Copie du modèle « Résidence funéraire » · 0 $', 'Copy of the "Funeral home" master · $0'],
+    ['plumber', 'Copie du modèle « Plombier » · 0 $', 'Copy of the "Plumber" master · $0'],
     ['auto', 'Automatique : copie du modèle si l’industrie en a un, sinon IA', 'Automatic: master copy when the industry has one, else AI'],
     ['ai', 'Génération IA complète · ≈ 0,85 $ par démo', 'Full AI generation · ≈ $0.85 per demo']
 ];
 const FUNERAL = /fun[ée]r|funeral|mortuar|crémat|cremat|thanato|cemet|cimeti|obituar|funeraria|memorial home/i;
+const PLUMBER = /plomb|plumb|plomer|fontaner|d[ée]bouch|drain cleaning|water heater|chauffe-eau/i;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => `${(Number(n) || 0).toFixed(2)} $ US`;
 
@@ -141,9 +143,10 @@ export function openDemoBatch({ L, token, apiRoot, publicSite, openDemo, reload 
         $('[data-map]').innerHTML = FIELDS.map(([k, fr, en]) => `<label>${L(fr, en)}<select class="form-input" data-k="${k}">${opts(k)}</select></label>`).join('');
         $('[data-map]').querySelectorAll('select').forEach(s => s.onchange = () => { map[s.dataset.k] = Number(s.value); $('[data-step3]').hidden = true; });
         $('[data-count]').textContent = `${table.length - 1} ${L('lignes dans le fichier', 'rows in the file')}${table.length - 1 > 300 ? L(' (300 max par lot)', ' (300 max per batch)') : ''}`;
-        // Mostly funeral homes in the file → the funeral master by default
+        // Mostly funeral homes (or plumbers) in the file → that master by default
         const names = rowsOut().map(r => `${r.name} ${r.industry}`);
-        $('[data-method]').value = names.filter(n => FUNERAL.test(n)).length > names.length / 2 ? 'funeral' : 'auto';
+        const most = (rx) => names.filter(n => rx.test(n)).length > names.length / 2;
+        $('[data-method]').value = most(FUNERAL) ? 'funeral' : most(PLUMBER) ? 'plumber' : 'auto';
         $('[data-method]').onchange = () => { $('[data-step3]').hidden = true; };
         $('[data-step2]').hidden = false; $('[data-step3]').hidden = true;
         status(map.name < 0 && map.website < 0 ? L('Choisissez au moins la colonne Entreprise ou Site web.', 'Pick at least the Business or Website column.') : '', map.name < 0 && map.website < 0);

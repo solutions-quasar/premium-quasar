@@ -119,6 +119,7 @@ for (const rel of expectedFiles) {
   for (const href of anchors) {
     if (href === '#') errors.push(`${rel}: dead href="#" link found`);
     if (href.startsWith('http') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('#')) continue;
+    if (href.startsWith('/d/')) continue;   // demo sites: served by a firebase.json rewrite, not files
     internalCount++;
     const targetFile = urlPathToFile(href);
     if (!fs.existsSync(path.join(ROOT, targetFile))) {

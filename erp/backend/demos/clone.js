@@ -3,11 +3,14 @@
  * Only the business changes: name, phone, email, address, city, language, logo and main colour. Everything else
  * (pages, sections, texts, services, sample reviews marked "Simulated review", design) comes from the master.
  * The business's home page is read once (no inner pages) for what the spreadsheet does not give.
- * Masters: 'funeral' = /demo/verticals/funeral-preset.js (same file as the ERP and the demo site).
+ * Masters: 'funeral' = /demo/verticals/funeral-preset.js, 'plumber' = /demo/verticals/plumber-preset.js (same files as
+ * the ERP and the demo site). The plumber master also carries the ERP demo data (demo.erp), so no AI step at all.
  */
 const MASTERS = {
     // Same words as FUNERAL_RX in /demo/verticals/funeral-preset.js (which the AI path applies anyway)
-    funeral: { label: 'Résidence funéraire', match: (x) => /fun[ée]r|funeral|mortuar|crémat|cremat|thanato|embaum|embalm|cemet|cimeti|obituar|nécrolog|necrolog|funeraria|memorial home/i.test(x) }
+    funeral: { label: 'Résidence funéraire', match: (x) => /fun[ée]r|funeral|mortuar|crémat|cremat|thanato|embaum|embalm|cemet|cimeti|obituar|nécrolog|necrolog|funeraria|memorial home/i.test(x) },
+    // Same words as PLUMBER_RX in /demo/verticals/plumber-preset.js
+    plumber: { label: 'Plombier', match: (x) => /plomb|plumb|plomer|fontaner|d[ée]bouch|drain cleaning|water heater|chauffe-eau/i.test(x) }
 };
 
 /**
@@ -171,6 +174,9 @@ async function cloneFromMaster(lead, master = 'funeral') {
     if (master === 'funeral') {
         const { applyVertical } = require('./verticals');
         demo = await applyVertical({ ...base, industry: us ? 'funeral home' : 'résidence funéraire' });
+    } else if (master === 'plumber') {
+        const { applyPlumber } = require('./verticals');
+        demo = await applyPlumber({ ...base, industry: fr ? 'plombier' : 'plumber' });
     }
     return { demo, notes };
 }

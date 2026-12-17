@@ -27,118 +27,86 @@ export const INDUSTRY_PAGES = [
         fr: 'Rapide sur mobile, clair sur vos services, votre numéro à portée de pouce.'
       }
     },
-    // What the trade's customers check before they call (3 cards)
+    // Texts are short on purpose: each block sits next to an animation that shows it (scripts/industry-motion.mjs)
+    // What the trade's customers check before they call (3 items, in sync with the phone animation)
     checks: {
       tag: { en: 'Before they call', fr: 'Avant d’appeler' },
-      title: { en: 'What homeowners check on a plumber’s website', fr: 'Ce que les clients vérifient sur le site d’un plombier' },
+      title: { en: 'What homeowners check in 10 seconds', fr: 'Ce que le client vérifie en 10 secondes' },
       items: [
         {
           t: { en: 'Can I call right now?', fr: 'Puis-je appeler tout de suite ?' },
-          d: {
-            en: 'Most plumbing searches happen on a phone, often in a hurry. Your number stays visible on every screen and opens the dialer in one tap — no menu to dig through.',
-            fr: 'La plupart des recherches de plomberie se font sur un téléphone, souvent dans l’urgence. Votre numéro reste visible sur chaque écran et compose l’appel en un toucher, sans menu à fouiller.'
-          }
+          d: { en: 'Your number stays on screen and dials in one tap.', fr: 'Votre numéro reste à l’écran et compose en un toucher.' }
         },
         {
-          t: { en: 'Do they do my job, in my area?', fr: 'Fait-il ce travail, dans mon secteur ?' },
-          d: {
-            en: 'Drain cleaning, water heaters, renovation plumbing, sump pumps: visitors look for their exact problem and their town. Your services and service area are spelled out plainly.',
-            fr: 'Débouchage, chauffe-eau, plomberie de rénovation, pompe de puisard : le visiteur cherche son problème précis et sa ville. Vos services et votre territoire sont écrits clairement.'
-          }
+          t: { en: 'Do they fix my problem, here?', fr: 'Règle-t-il mon problème, ici ?' },
+          d: { en: 'Your services and service area, spelled out.', fr: 'Vos services et votre territoire, écrits en clair.' }
         },
         {
-          t: { en: 'Can I trust them in my home?', fr: 'Puis-je le laisser entrer chez moi ?' },
-          d: {
-            en: 'Your licence numbers, insurance, years in business, real photos of your team and trucks, and your Google reviews shown on the site answer that question before it is asked.',
-            fr: 'Vos numéros de licence (RBQ, CMMTQ au Québec), vos assurances, vos années d’expérience, de vraies photos de l’équipe et des camions, et vos avis Google affichés sur le site répondent à la question avant qu’elle soit posée.'
-          }
+          t: { en: 'Can I trust them?', fr: 'Puis-je lui faire confiance ?' },
+          d: { en: 'Licences, real photos and your Google reviews.', fr: 'Licences RBQ et CMMTQ, vraies photos et avis Google.' }
         }
       ]
     },
-    // What goes on the site, mapped to the real offer
+    // What goes on the site, mapped to the real offer (shown as a site map that builds itself)
     build: {
       tag: { en: 'What we build', fr: 'Ce que nous construisons' },
       title: { en: 'Your plumbing website, page by page', fr: 'Votre site de plomberie, page par page' },
       intro: {
-        en: 'The bilingual website package covers four main pages in English and French. Each extra plumbing service can get its own page so it can be found on Google on its own.',
-        fr: 'Le forfait site bilingue comprend quatre pages principales en français et en anglais. Chaque service de plomberie supplémentaire peut avoir sa propre page pour être trouvé seul sur Google.'
+        en: 'Four main pages in English and French, plus one page per service you want more calls for.',
+        fr: 'Quatre pages principales en français et en anglais, plus une page par service qui doit rapporter des appels.'
       },
       items: [
-        {
-          t: { en: 'Home page built for the urgent visitor', fr: 'Accueil pensé pour le visiteur pressé' },
-          d: {
-            en: 'Who you are, what you fix, where you work and how to reach you, readable in a few seconds on a phone.',
-            fr: 'Qui vous êtes, ce que vous réparez, où vous travaillez et comment vous joindre, lisible en quelques secondes sur un téléphone.'
-          }
-        },
-        {
-          t: { en: 'Your main service page', fr: 'La page de votre service phare' },
-          d: {
-            en: 'The work you want more of — residential service, new construction, commercial — with the questions customers ask about it.',
-            fr: 'Le travail que vous voulez faire davantage — résidentiel, construction neuve, commercial — avec les questions que vos clients posent à son sujet.'
-          }
-        },
-        {
-          t: { en: 'One page per extra service', fr: 'Une page par service supplémentaire' },
-          d: {
-            en: 'Water heaters, drain cleaning, sump pumps, backflow valves, bathroom renovations: each page targets the search people actually type.',
-            fr: 'Chauffe-eau, débouchage de drain, pompe de puisard, clapet antiretour, rénovation de salle de bain : chaque page vise la recherche que les gens tapent vraiment.'
-          }
-        },
-        {
-          t: { en: 'Quote requests with the details you need', fr: 'Demandes de soumission complètes' },
-          d: {
-            en: 'A bilingual contact form asks for the address, the problem and the best time to call back, so you can call back with the right answer.',
-            fr: 'Un formulaire bilingue demande l’adresse, le problème et le meilleur moment pour rappeler, pour que vous rappeliez avec la bonne réponse.'
-          }
-        },
-        {
-          t: { en: 'Google Business Profile and reviews', fr: 'Fiche Google et avis clients' },
-          d: {
-            en: 'We create or optimize your Google Business Profile when eligible, link it to your site and display your Google reviews on your pages.',
-            fr: 'Nous créons ou optimisons votre fiche Google Business Profile si vous êtes admissible, la relions au site et affichons vos avis Google sur vos pages.'
-          }
-        },
-        {
-          t: { en: 'Calls and requests you can measure', fr: 'Appels et demandes mesurés' },
-          d: {
-            en: 'Search Console and Google Analytics 4 are set up to count form requests and taps on your phone number, so you see what the site brings in.',
-            fr: 'Search Console et Google Analytics 4 sont configurés pour compter les demandes envoyées et les clics sur votre numéro, pour voir ce que le site rapporte.'
-          }
-        }
+        { t: { en: 'Home page for the urgent visitor', fr: 'Accueil pour le visiteur pressé' }, d: { en: 'What you fix, where, and how to reach you.', fr: 'Ce que vous réparez, où, et comment vous joindre.' } },
+        { t: { en: 'One page per service', fr: 'Une page par service' }, d: { en: 'Each one targets what people actually search.', fr: 'Chacune vise ce que les gens cherchent vraiment.' } },
+        { t: { en: 'Complete quote requests', fr: 'Demandes de soumission complètes' }, d: { en: 'Address, problem, best time to call back.', fr: 'Adresse, problème, moment pour rappeler.' } },
+        { t: { en: 'Google profile and reviews', fr: 'Fiche Google et avis' }, d: { en: 'Set up, linked to the site, reviews displayed.', fr: 'Configurée, reliée au site, avis affichés.' } },
+        { t: { en: 'Calls you can count', fr: 'Appels mesurés' }, d: { en: 'Requests and taps on your number, tracked in GA4.', fr: 'Demandes et clics sur votre numéro, suivis dans GA4.' } }
       ]
     },
-    // How a customer reaches you through the site
+    // How a customer reaches you through the site (4 frames of the journey animation)
     journey: {
       tag: { en: 'From search to service call', fr: 'De la recherche à l’appel' },
       title: { en: 'How a customer finds you and calls', fr: 'Comment un client vous trouve et vous appelle' },
       steps: [
-        {
-          t: { en: 'They search their problem', fr: 'Il cherche son problème' },
-          d: { en: '“Water heater leaking” or “plumber near me”, on their phone.', fr: '« Chauffe-eau qui coule » ou « plombier près de moi », sur son téléphone.' }
-        },
-        {
-          t: { en: 'They land on the right page', fr: 'Il arrive sur la bonne page' },
-          d: { en: 'Your water heater page, in their language, not a generic home page.', fr: 'Votre page chauffe-eau, dans sa langue, pas une page d’accueil générique.' }
-        },
-        {
-          t: { en: 'They check you out in seconds', fr: 'Il vous évalue en quelques secondes' },
-          d: { en: 'Service area, licences, reviews and photos of real jobs.', fr: 'Territoire, licences, avis et photos de vrais chantiers.' }
-        },
-        {
-          t: { en: 'They call or send a request', fr: 'Il appelle ou envoie une demande' },
-          d: { en: 'One tap to call, or a short form when you are on a job.', fr: 'Un toucher pour appeler, ou un court formulaire quand vous êtes sur un chantier.' }
-        }
+        { t: { en: 'They search their problem', fr: 'Il cherche son problème' }, d: { en: 'On their phone, in their language.', fr: 'Sur son téléphone, dans sa langue.' } },
+        { t: { en: 'They find your service page', fr: 'Il trouve votre page' }, d: { en: 'The page about their exact problem.', fr: 'La page qui parle de son problème.' } },
+        { t: { en: 'They check you out', fr: 'Il vous évalue' }, d: { en: 'Licences, reviews, real photos.', fr: 'Licences, avis, vraies photos.' } },
+        { t: { en: 'They call', fr: 'Il appelle' }, d: { en: 'One tap, or a short form.', fr: 'Un toucher, ou un court formulaire.' } }
       ]
     },
-    // Optional assistant section (only offers that exist: website chat + booking)
+    // Optional assistant (only offers that exist: website chat + booking)
     assistant: {
       tag: { en: 'Option', fr: 'Option' },
       title: { en: 'Requests that come in while you are under a sink', fr: 'Les demandes qui arrivent pendant que vous êtes sous un évier' },
       text: {
-        en: 'A bilingual chat assistant on your site can answer the routine questions — service area, types of work, how to get a quote — from information you approve, and with the booking option it offers your open time slots for estimates.',
-        fr: 'Un assistant de clavardage bilingue sur votre site peut répondre aux questions courantes — territoire, types de travaux, comment obtenir une soumission — à partir des informations que vous validez, et avec l’option de réservation, il propose vos plages libres pour les estimations.'
+        en: 'A bilingual chat assistant answers routine questions from information you approve, and with the booking option it offers your open slots for estimates.',
+        fr: 'Un assistant bilingue répond aux questions courantes à partir de vos informations, et avec l’option réservation, il propose vos plages libres pour les estimations.'
       }
+    },
+    // Public showcase demo of the trade (a fictional company copied from the industry master, visits not tracked):
+    // the EN page opens the English + Spanish demo (US), the FR page the French one
+    demo: {
+      slug: { en: 'example-plumbing', fr: 'plomberie-exemple' },
+      name: { en: 'Example Plumbing', fr: 'Plomberie Exemple' },
+      shot: '/demo/assets/verticals/plumber-hero.webp',
+      title: { en: 'See a complete plumber website, with its software', fr: 'Voyez un site de plombier complet, avec son logiciel' },
+      text: {
+        en: 'A made-up company built the way we would build yours: browse the site, send a request, then open the ERP to see where it lands.',
+        fr: 'Une entreprise fictive, bâtie comme on bâtirait la vôtre : parcourez le site, envoyez une demande, puis ouvrez l’ERP pour voir où elle arrive.'
+      }
+    },
+    // Words shown inside the animations (illustrations of a client's future site, never claims about Quasar)
+    motion: {
+      query: { en: 'water heater leaking', fr: 'chauffe-eau qui coule' },
+      resultTitle: { en: 'Water heater repair — Your company', fr: 'Réparation de chauffe-eau — Votre entreprise' },
+      mainPage: { en: 'Residential plumbing', fr: 'Plomberie résidentielle' },
+      servicePages: { en: ['Water heaters', 'Drain cleaning', 'Sump pumps', 'Backflow valves'], fr: ['Chauffe-eau', 'Débouchage', 'Pompe de puisard', 'Clapet antiretour'] },
+      area: { en: 'Your service area', fr: 'Votre territoire' },
+      licence: { en: 'Licensed & insured', fr: 'Licence RBQ · CMMTQ' },
+      chatQ: { en: 'Do you replace water heaters?', fr: 'Vous remplacez les chauffe-eau ?' },
+      chatA: { en: 'Yes. Would you like to book an estimate?', fr: 'Oui. Voulez-vous réserver une estimation ?' },
+      slots: { en: ['Tue 9:00 AM', 'Wed 2:00 PM'], fr: ['Mar. 9 h', 'Mer. 14 h'] },
+      booked: { en: 'Confirmation link sent', fr: 'Lien de confirmation envoyé' }
     },
     offerKeys: ['site_launch', 'site_service_page', 'chat_site', 'assist_booking'],
     offerHead: { en: 'Fixed prices for your plumbing website.', fr: 'Des prix fixes pour votre site de plomberie.' },

@@ -837,6 +837,9 @@ function renderDemosUI(container) {
                 <button class="btn btn-secondary" id="btn-create-funeral" title="${L('Nouvelle démo à partir du modèle maître « Résidence funéraire »', 'New demo from the "Funeral home" master template')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     <span class="material-icons">local_florist</span> ${L('Modèle funéraire', 'Funeral template')}
                 </button>
+                <button class="btn btn-secondary" id="btn-create-plumber" title="${L('Nouvelle démo à partir du modèle maître « Plombier » (site + ERP)', 'New demo from the "Plumber" master template (site + ERP)')}" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                    <span class="material-icons">plumbing</span> ${L('Modèle plombier', 'Plumber template')}
+                </button>
                 <button class="btn btn-secondary" id="btn-create-demo" style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                     <span class="material-icons">add</span> <span data-i18n="demos_new">${t('demos_new')}</span>
                 </button>
@@ -1001,6 +1004,10 @@ function renderDemosUI(container) {
         openDemo: async (id) => { await loadDemos(); window.editDemoRecord(id); }
     }));
     document.getElementById('btn-create-funeral')?.addEventListener('click', () => openDemoModal(applyFuneralTemplate({ lang2: 'fr' }, { pages: true })));
+    document.getElementById('btn-create-plumber')?.addEventListener('click', async () => {
+        const { applyPlumberTemplate } = await import('/demo/verticals/plumber-preset.js?v=1');
+        openDemoModal(applyPlumberTemplate({ lang: 'fr', lang2: 'fr' }, { pages: true }));
+    });
     document.getElementById('btn-generate-demo').addEventListener('click', () => openGenerateDialog());
     document.getElementById('demos-search').addEventListener('input', (e) => {
         demosSearchTerm = e.target.value || '';
@@ -1958,6 +1965,8 @@ window.openDemoModal = (existingDemo = null, { keepBase = false } = {}) => {
     currentDemo = existingDemo ? { ...existingDemo } : {};
     demoExtras = {};
     ['heroVideoSource', 'heroVideoStart', 'heroVideoEnd', 'copy', 'altDesign', 'headingFont', 'designWhy', 'designWhy_fr', 'lang', 'lang2', 'erpLang', 'aiImages', 'google', 'designs', 'widget', 'logo', 'nav', 'mbar', 'heroLook', 'aboutLook', 'revLook', 'pricing', 'customSections', 'sectionHistory', 'pages', 'faviconUrl', 'customCss', 'vertical', 'funeral', 'siteDesign'].forEach(k => { if (existingDemo && existingDemo[k] !== undefined) demoExtras[k] = existingDemo[k]; });
+    // A new demo from a master that carries its ERP demo data (plumber): kept on the first save (saved demos keep theirs untouched)
+    if (existingDemo && !existingDemo.id && existingDemo.erp?.contacts?.length) demoExtras.erp = existingDemo.erp;
     if (!document.getElementById('dm-style')) {
         const st = document.createElement('style');
         st.id = 'dm-style';

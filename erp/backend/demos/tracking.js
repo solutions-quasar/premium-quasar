@@ -144,6 +144,8 @@ async function track(demoId, body, { ua = '', headers = {} } = {}) {
     const [demoSnap, snap] = await Promise.all([demoRef.get(), ref.get()]);
     if (!demoSnap.exists) throw err('not_found', 404);
     const demo = demoSnap.data();
+    // Public showcase demo (linked from solutionsquasar.ca): no prospect behind it, nothing recorded, no alert
+    if (demo.showcase) return { ok: true };
     const cur = snap.exists ? snap.data() : null;
     if (cur && cur.demoId !== demoRef.id) throw err('bad_session');
     const now = nowIso();

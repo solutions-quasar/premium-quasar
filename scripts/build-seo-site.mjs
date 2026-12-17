@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { INDUSTRY_PAGES } from './industry-pages.mjs';
+import { renderIndustryMotion } from './industry-motion.mjs';
 
 const ROOT = path.resolve('d:/Antigravity projects/Premium-Quasar');
 const BASE_URL = 'https://solutionsquasar.ca';
@@ -153,24 +154,6 @@ function organizationSchema(lang) {
     areaServed: [
       { '@type': 'Country', name: 'Canada' },
       { '@type': 'Country', name: 'United States' }
-    ],
-    address: [
-      {
-        '@type': 'PostalAddress',
-        streetAddress: '131 Rue Montambault',
-        addressLocality: 'Deschambault',
-        addressRegion: 'QC',
-        postalCode: 'G0A 1S0',
-        addressCountry: 'CA'
-      },
-      {
-        '@type': 'PostalAddress',
-        streetAddress: '1611 Route 950',
-        addressLocality: 'Trois-Ruisseaux',
-        addressRegion: 'NB',
-        postalCode: 'E4N 2Y7',
-        addressCountry: 'CA'
-      }
     ],
     contactPoint: {
       '@type': 'ContactPoint',
@@ -344,8 +327,7 @@ function renderFooter(routeKey, lang) {
               <li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:15062337006">+1 506 233 7006</a></li>
               <li><a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a></li>
               <li style="color:var(--text-muted);margin-top:0.75rem;">${esc(CONFIG.business.address[lang])}</li>
-              <li style="color:var(--text-muted);font-size:0.85rem;">131 Rue Montambault, Deschambault, QC</li>
-              <li style="color:var(--text-muted);font-size:0.85rem;">1611 Route 950, Trois-Ruisseaux, NB</li>
+              <li style="color:var(--text-muted);font-size:0.85rem;">${lang === 'fr' ? '100 % en ligne — Canada & États-Unis' : '100% Online — Canada & United States'}</li>
             </ul>
           </div>
         </div>
@@ -453,7 +435,7 @@ function renderContactSection(lang) {
                     ${CONFIG.business.offices.map(office => `
                       <div class="office-block" style="margin-bottom:0.5rem">
                         <strong style="color:var(--gold)">${esc(office.name[lang])}</strong>
-                        <div style="font-size:0.9rem;color:var(--text-muted)">${esc(office.address)}</div>
+                        <div style="font-size:0.9rem;color:var(--text-muted)">${esc(tr(office.address, lang))}</div>
                       </div>`).join('')}
                   </div>
                 </div>
@@ -903,6 +885,37 @@ function renderIndustryLinks(lang, exceptKey = null) {
     </section>`;
 }
 
+// "See an example": the trade's public showcase demo (site + ERP), opened in a new tab
+function renderIndustryDemo(ind, lang) {
+  if (!ind.demo) return '';
+  const isFr = lang === 'fr';
+  const t = (o) => esc(tr(o, lang));
+  const slug = encodeURIComponent(tr(ind.demo.slug, lang));
+  const site = `/d/${slug}`, erp = `/d/${slug}/erp`;
+  return `
+    <section class="ind-section ind-demo" id="demo">
+      <div class="container ind-demo-grid">
+        <div class="ind-demo-copy">
+          <div class="ind-head">
+            <span class="uppercase text-gold">${isFr ? 'Exemple' : 'Example'}</span>
+            <h2>${t(ind.demo.title)}</h2>
+            <p>${t(ind.demo.text)}</p>
+          </div>
+          <div class="ind-demo-btns">
+            <a href="${site}" class="btn-primary" target="_blank" rel="noopener">${isFr ? 'Voir le site' : 'See the website'} ${ICONS.arrow}</a>
+            <a href="${erp}" class="ind-demo-alt" target="_blank" rel="noopener">${isFr ? 'Voir l’ERP' : 'See the ERP'} ${ICONS.arrow}</a>
+          </div>
+          <p class="ind-demo-note">${isFr ? `${t(ind.demo.name)} est une entreprise fictive : avis, clients et rendez-vous sont des exemples.` : `${t(ind.demo.name)} is a fictional company: reviews, customers and appointments are examples.`}</p>
+        </div>
+        <a class="ind-demo-shot" href="${site}" target="_blank" rel="noopener" aria-label="${isFr ? 'Ouvrir le site exemple' : 'Open the example website'}">
+          <span class="ind-demo-bar"><i></i><i></i><i></i><b>solutionsquasar.ca${site}</b></span>
+          <img src="${ind.demo.shot}" alt="" loading="lazy" width="1536" height="1024">
+          <span class="ind-demo-name">${t(ind.demo.name)}</span>
+        </a>
+      </div>
+    </section>`;
+}
+
 function buildIndustryPage(ind, lang) {
   const isFr = lang === 'fr';
   const routeKey = `ind_${ind.key}`;
@@ -917,60 +930,9 @@ function buildIndustryPage(ind, lang) {
       </div>
     </section>
 
-    <section class="service-overview-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${t(ind.checks.tag)}</span>
-          <h2>${t(ind.checks.title)}</h2>
-        </div>
-        <div class="service-overview-grid">
-          ${ind.checks.items.map(i => `
-          <div class="service-overview-card">
-            <h3>${t(i.t)}</h3>
-            <p>${t(i.d)}</p>
-          </div>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderIndustryMotion(ind, lang, { esc, tr, ICONS, heroSmall: IMG[ind.heroBgPng]?.webpSmall || webpUrl(ind.heroBgPng) })}
 
-    <section class="ind-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${t(ind.build.tag)}</span>
-          <h2>${t(ind.build.title)}</h2>
-          <p>${t(ind.build.intro)}</p>
-        </div>
-        <div class="ind-grid">
-          ${ind.build.items.map(i => `
-          <div class="ind-item">
-            <h3>${t(i.t)}</h3>
-            <p>${t(i.d)}</p>
-          </div>`).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${t(ind.journey.tag)}</span>
-          <h2>${t(ind.journey.title)}</h2>
-        </div>
-        <ol class="ind-steps">
-          ${ind.journey.steps.map(s => `
-          <li>
-            <h3>${t(s.t)}</h3>
-            <p>${t(s.d)}</p>
-          </li>`).join('')}
-        </ol>
-        ${ind.assistant ? `
-        <div class="ind-note">
-          <span class="uppercase text-gold">${t(ind.assistant.tag)}</span>
-          <h3>${t(ind.assistant.title)}</h3>
-          <p>${t(ind.assistant.text)}</p>
-        </div>` : ''}
-      </div>
-    </section>
+    ${renderIndustryDemo(ind, lang)}
 
     <section class="of-section" id="pricing">
       <div class="container">
@@ -999,7 +961,8 @@ function buildIndustryPage(ind, lang) {
     </section>
     ${renderIndustryLinks(lang, ind.key)}
     ${renderRelatedServices('websites', lang)}
-    ${renderContactSection(lang)}`;
+    ${renderContactSection(lang)}
+    <a href="#contact" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
 
   const schemas = [
     {
@@ -1033,6 +996,7 @@ function buildIndustryPage(ind, lang) {
     ogImagePng: ind.heroBgPng,
     preloadImg: webpUrl(ind.heroBgPng),
     needsOfferJs: true,
+    extraHead: '<script src="/industry-motion.js?v=4" defer></script>',
     schemas,
     mainHtml
   });

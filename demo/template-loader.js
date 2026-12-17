@@ -1626,7 +1626,8 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
     document.querySelectorAll('[data-qcta]').forEach(b => b.addEventListener('click', () => { CTA?.open(); VISIT?.beacon('cta'); }));
     document.querySelectorAll('[data-qcta-offer]').forEach(b => b.addEventListener('click', () => { CTA?.openOffer(); VISIT?.beacon('offer'); }));
     // Visit of the prospect (not the team): opening and time spent — see /demo/track.js
-    if (!VISIT && !EXPORT && !PREVIEW) import('/demo/track.js?v=2').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
+    // A public showcase demo (demo.showcase, linked from solutionsquasar.ca) has no prospect: its visits are not tracked
+    if (!VISIT && !EXPORT && !PREVIEW && !raw.showcase) import('/demo/track.js?v=2').then(m => { VISIT = m.startVisit(raw.id, 'site'); m.trackTime(VISIT); }).catch(() => { });
     // The chat widget follows the design shown: light or dark, the site's font and corners (ERP › Marque › Widget)
     AGENT?.theme?.({ dark: D.style === 'immersive', font: 'var(--font-body)', radius: D.cardRadius });
     wire(d);
