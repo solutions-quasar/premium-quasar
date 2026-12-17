@@ -1719,3 +1719,391 @@ select:focus-visible {
         transition-duration: 0.01ms !important;
     }
 }
+/* Industry landing pages (/websites/<trade>.html) */
+.ind-section {
+    padding: var(--section-pad) 0;
+}
+
+.ind-alt {
+    background: var(--bg-card);
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.ind-head {
+    max-width: 760px;
+    margin: 0 0 2.5rem;
+    text-align: left;
+}
+
+/* the offer title on industry pages: offer.js centres .of-head, two classes win */
+.of-head.ind-head {
+    max-width: 760px;
+    margin: 0 0 2.5rem;
+    text-align: left;
+}
+
+.ind-head h2 {
+    font-size: var(--h2);
+    line-height: 1.2;
+    margin: 0.5rem 0 1rem;
+}
+
+.ind-head p {
+    color: var(--text-muted);
+    line-height: 1.6;
+}
+
+.service-overview-card h3,
+.ind-item h3,
+.ind-steps h3,
+.ind-note h3 {
+    font-size: 1.2rem;
+    line-height: 1.35;
+    margin: 0 0 0.6rem;
+    color: var(--text-main);
+}
+
+.ind-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 1.25rem;
+}
+
+.ind-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-left: 3px solid var(--gold);
+    border-radius: 12px;
+    padding: 1.5rem;
+}
+
+.ind-item p,
+.ind-steps p,
+.ind-note p {
+    color: var(--text-muted);
+    line-height: 1.6;
+    font-size: 0.95rem;
+}
+
+.ind-steps {
+    list-style: none;
+    counter-reset: ind-step;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1.25rem;
+    padding: 0;
+}
+
+.ind-steps li {
+    counter-increment: ind-step;
+    background: var(--bg-dark);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 1.5rem;
+}
+
+.ind-steps li::before {
+    content: counter(ind-step);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    margin-bottom: 0.9rem;
+    background: var(--gold-glow);
+    border: 1px solid var(--border-gold);
+    color: var(--gold-light);
+    font-weight: 700;
+}
+
+@media (max-width: 1024px) {
+    .ind-steps {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .ind-steps {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.ind-note {
+    max-width: 860px;
+    margin: 2.5rem 0 0;
+    padding: 1.75rem;
+    border: 1px solid var(--border-gold);
+    border-radius: 14px;
+    background: var(--bg-dark);
+}
+
+.ind-note h3 {
+    margin-top: 0.4rem;
+}
+
+.ind-faq details {
+    max-width: 860px;
+}
+
+.ind-faq details {
+    border-bottom: 1px solid var(--border-subtle);
+    padding: 1.1rem 0;
+}
+
+.ind-faq summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 1.05rem;
+    color: var(--text-main);
+}
+
+.ind-faq details p {
+    margin-top: 0.75rem;
+    color: var(--text-muted);
+    line-height: 1.65;
+}
+
+/* Cookie Consent (Loi 25 / PIPEDA / GDPR) */
+.cookie-manage-btn {
+    color: #C2C8D4;
+    font-size: 0.85rem;
+    padding: 0;
+    text-decoration: none;
+    transition: color 0.2s ease;
+}
+.cookie-manage-btn:hover {
+    color: var(--gold);
+}
+.cookie-banner {
+    position: fixed;
+    right: 1.25rem;
+    bottom: 1.25rem;
+    z-index: 1100;
+    width: min(440px, calc(100vw - 2rem));
+    background: rgba(18, 21, 27, 0.96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border-gold);
+    border-radius: 14px;
+    padding: 1.25rem 1.35rem;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    color: var(--text-main);
+}
+.cookie-banner[hidden],
+.cookie-modal-backdrop[hidden] {
+    display: none !important;
+}
+.cookie-banner-title {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--gold-light);
+    margin-bottom: 0.45rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.cookie-banner-text {
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: #C2C8D4;
+    margin-bottom: 1rem;
+}
+.cookie-banner-text a {
+    color: var(--gold-light);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+.cookie-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+.cookie-btn {
+    flex: 1 1 auto;
+    min-height: 38px;
+    padding: 0.55rem 0.9rem;
+    border-radius: 6px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-align: center;
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+.cookie-btn-accept {
+    background: var(--gold);
+    color: #0B0D10;
+    border: 1px solid var(--gold);
+}
+.cookie-btn-accept:hover {
+    background: var(--gold-light);
+}
+.cookie-btn-refuse {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-main);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.cookie-btn-refuse:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: var(--gold);
+}
+.cookie-btn-custom {
+    background: transparent;
+    color: #C2C8D4;
+    border: 1px solid var(--border-subtle);
+}
+.cookie-btn-custom:hover {
+    color: var(--gold-light);
+    border-color: var(--border-gold);
+}
+@media (max-width: 1200px) {
+    .cookie-banner {
+        right: 0.75rem;
+        left: 0.75rem;
+        width: auto;
+        bottom: calc(74px + var(--safe-bottom));
+    }
+}
+.cookie-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(5, 7, 10, 0.78);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+.cookie-modal {
+    width: min(520px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    background: #12151B;
+    border: 1px solid var(--border-gold);
+    border-radius: 16px;
+    padding: 1.5rem;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    color: var(--text-main);
+}
+.cookie-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+}
+.cookie-modal-head h2 {
+    font-size: 1.2rem;
+    color: var(--gold-light);
+    margin: 0;
+}
+.cookie-modal-close {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #C2C8D4;
+    border: 1px solid var(--border-subtle);
+    font-size: 1.25rem;
+    line-height: 1;
+}
+.cookie-modal-close:hover {
+    color: var(--gold-light);
+    border-color: var(--border-gold);
+}
+.cookie-cat {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 0;
+    border-top: 1px solid var(--border-subtle);
+}
+.cookie-cat strong {
+    display: block;
+    font-size: 0.92rem;
+    color: var(--text-main);
+    margin-bottom: 0.2rem;
+}
+.cookie-cat p {
+    font-size: 0.82rem;
+    color: #B4BAC6;
+    line-height: 1.5;
+    margin: 0;
+}
+.cookie-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 44px;
+    height: 24px;
+    margin-top: 2px;
+}
+.cookie-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+.cookie-slider {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+.cookie-slider::before {
+    content: "";
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    left: 3px;
+    top: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.2s ease;
+}
+.cookie-switch input:checked + .cookie-slider {
+    background: var(--gold);
+}
+.cookie-switch input:checked + .cookie-slider::before {
+    transform: translateX(20px);
+    background: #0B0D10;
+}
+.cookie-switch input:disabled + .cookie-slider {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+.cookie-switch input:focus-visible + .cookie-slider {
+    outline: 2px solid var(--gold-light);
+    outline-offset: 2px;
+}
+.cookie-modal-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 1.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-subtle);
+}
+
+/* Industry hero: the trade photo stays visible on the right, the text side (lower left) is darkened */
+.hero-service-bg.ind-hero {
+    background-position: 70% center;
+}
+
+.hero-service-bg.ind-hero::before {
+    background:
+        linear-gradient(to top, rgba(11, 13, 16, 0.92) 0%, rgba(11, 13, 16, 0.35) 45%, rgba(11, 13, 16, 0.2) 100%),
+        linear-gradient(to right, rgba(11, 13, 16, 0.85) 0%, rgba(11, 13, 16, 0.45) 50%, rgba(11, 13, 16, 0) 85%);
+}
+
+@media (max-width: 768px) {
+    .hero-service-bg.ind-hero::before {
+        background: linear-gradient(to top, rgba(11, 13, 16, 0.95) 0%, rgba(11, 13, 16, 0.7) 50%, rgba(11, 13, 16, 0.3) 100%);
+    }
+}

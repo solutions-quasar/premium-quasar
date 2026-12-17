@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { INDUSTRY_PAGES } from './industry-pages.mjs';
 
 const ROOT = path.resolve('d:/Antigravity projects/Premium-Quasar');
 const BASE_URL = 'https://solutionsquasar.ca';
@@ -31,7 +32,8 @@ const expectedFiles = [
   'index.html', 'websites.html', 'apps.html', 'ai.html', 'marketing.html', 'seo-growth.html',
   'mobile.html', 'pricing.html', 'about.html', 'clients.html', 'privacy.html', 'terms.html',
   'fr/index.html', 'fr/sites-web.html', 'fr/applications.html', 'fr/ia.html', 'fr/marketing.html', 'fr/refonte-seo.html',
-  'fr/mobile.html', 'fr/tarifs.html', 'fr/a-propos.html', 'fr/realisations.html', 'fr/confidentialite.html', 'fr/conditions.html'
+  'fr/mobile.html', 'fr/tarifs.html', 'fr/a-propos.html', 'fr/realisations.html', 'fr/confidentialite.html', 'fr/conditions.html',
+  ...INDUSTRY_PAGES.flatMap(i => [`websites/${i.slug.en}.html`, `fr/sites-web/${i.slug.fr}.html`])
 ];
 
 for (const rel of expectedFiles) {

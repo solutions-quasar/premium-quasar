@@ -331,5 +331,14 @@
     "smallWidth": 760,
     "origKB": 579.3,
     "webpKB": 50.4
+  },
+  "hero_bg_ind_plumbers.png": {
+    "webp": "/img/hero_bg_ind_plumbers.webp",
+    "webpSmall": "/img/hero_bg_ind_plumbers-800.webp",
+    "width": 1400,
+    "height": 934,
+    "smallWidth": 760,
+    "origKB": 1881.6,
+    "webpKB": 45.4
   }
 }

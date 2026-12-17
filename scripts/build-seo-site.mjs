@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { INDUSTRY_PAGES } from './industry-pages.mjs';
 
 const ROOT = path.resolve('d:/Antigravity projects/Premium-Quasar');
 const BASE_URL = 'https://solutionsquasar.ca';
@@ -68,6 +69,15 @@ const ROUTES = {
   privacy:   { en: '/privacy.html',   fr: '/fr/confidentialite.html',enFile: 'privacy.html',     frFile: 'fr/confidentialite.html', priority: '0.2', changefreq: 'yearly' },
   terms:     { en: '/terms.html',     fr: '/fr/conditions.html',     enFile: 'terms.html',       frFile: 'fr/conditions.html',      priority: '0.2', changefreq: 'yearly' },
 };
+
+// Industry landing pages: /websites/<trade>.html and /fr/sites-web/<métier>.html (data in industry-pages.mjs)
+for (const ind of INDUSTRY_PAGES) {
+  ROUTES[`ind_${ind.key}`] = {
+    en: `/websites/${ind.slug.en}.html`, fr: `/fr/sites-web/${ind.slug.fr}.html`,
+    enFile: `websites/${ind.slug.en}.html`, frFile: `fr/sites-web/${ind.slug.fr}.html`,
+    priority: '0.8', changefreq: 'monthly'
+  };
+}
 
 function imgTag(pngName, { alt, className = '', loading = 'lazy', fetchpriority = '', sizes = '(max-width:768px) 100vw, 600px' } = {}) {
   const info = IMG[pngName];
@@ -344,6 +354,7 @@ function renderFooter(routeKey, lang) {
           <div class="footer-links">
             <a href="${ROUTES.privacy[lang]}">${esc(CONFIG.footer.privacy[lang])}</a> &nbsp;&bull;&nbsp;
             <a href="${ROUTES.terms[lang]}">${esc(CONFIG.footer.terms[lang])}</a> &nbsp;&bull;&nbsp;
+            <button type="button" class="cookie-manage-btn" data-open-cookie-settings>${lang === 'fr' ? 'Gérer les cookies' : 'Cookie Settings'}</button> &nbsp;&bull;&nbsp;
             <a href="/erp/" style="text-decoration:none;font-size:0.85rem;" rel="nofollow">ERP Login</a> &nbsp;&bull;&nbsp;
             <span>${esc(CONFIG.footer.designedBy[lang])}</span>
           </div>
@@ -524,7 +535,7 @@ function renderLayout({ routeKey, lang, title, description, ogImagePng = 'hero-d
 
     <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })}</script>
     ${extraHead}
-    <script src="/site-runtime.min.js?v=1" defer></script>
+    <script src="/site-runtime.min.js?v=2" defer></script>
     ${needsOfferJs ? '<script src="/offer.js?v=11" defer></script>' : ''}
 </head>
 
@@ -837,6 +848,7 @@ function buildServicePage({ routeKey, lang, title, description, serviceName, ser
     ${renderServiceOverview(routeKey, lang)}
     ${featuresHtml}
     ${offerHtml}
+    ${routeKey === 'websites' ? renderIndustryLinks(lang) : ''}
     ${renderRelatedServices(routeKey, lang)}
     ${renderContactSection(lang)}`;
 
@@ -864,6 +876,163 @@ function buildServicePage({ routeKey, lang, title, description, serviceName, ser
     ogImagePng: heroBgPng,
     preloadImg: webpUrl(heroBgPng),
     needsOfferJs: Boolean(offerKeys),
+    schemas,
+    mainHtml
+  });
+}
+
+// Links from the websites service page to every industry page (internal linking for the industry pages)
+function renderIndustryLinks(lang, exceptKey = null) {
+  const list = INDUSTRY_PAGES.filter(i => i.key !== exceptKey);
+  if (!list.length) return '';
+  const isFr = lang === 'fr';
+  return `
+    <section class="related-services-section">
+      <div class="container">
+        <span class="uppercase text-gold">${isFr ? 'Par métier' : 'By industry'}</span>
+        <h2 style="margin-top:0.5rem;">${isFr ? 'Des sites pensés pour votre métier' : 'Websites built for your trade'}</h2>
+        <div class="related-services-grid">
+          ${list.map(i => `
+            <a href="${ROUTES[`ind_${i.key}`][lang]}" class="related-service-link">
+              <strong>${esc(isFr ? `Site web pour ${i.name.fr.toLowerCase()}` : `Websites for ${i.name.en.toLowerCase()}`)}</strong>
+              <span>${esc(tr(i.hero.h1, lang))}</span>
+              <em>${isFr ? 'Voir la page →' : 'See the page →'}</em>
+            </a>`).join('')}
+        </div>
+      </div>
+    </section>`;
+}
+
+function buildIndustryPage(ind, lang) {
+  const isFr = lang === 'fr';
+  const routeKey = `ind_${ind.key}`;
+  const t = (o) => esc(tr(o, lang));
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg ind-hero" style="background-image:url('${webpUrl(ind.heroBgPng)}');padding-top:var(--header-height);min-height:76vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <div class="container" style="flex:0 0 90%;">
+        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:20ch;">${t(ind.hero.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2.5rem;">${t(ind.hero.desc)}</p>
+        <a href="#contact" class="btn-primary">${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>
+      </div>
+    </section>
+
+    <section class="service-overview-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${t(ind.checks.tag)}</span>
+          <h2>${t(ind.checks.title)}</h2>
+        </div>
+        <div class="service-overview-grid">
+          ${ind.checks.items.map(i => `
+          <div class="service-overview-card">
+            <h3>${t(i.t)}</h3>
+            <p>${t(i.d)}</p>
+          </div>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${t(ind.build.tag)}</span>
+          <h2>${t(ind.build.title)}</h2>
+          <p>${t(ind.build.intro)}</p>
+        </div>
+        <div class="ind-grid">
+          ${ind.build.items.map(i => `
+          <div class="ind-item">
+            <h3>${t(i.t)}</h3>
+            <p>${t(i.d)}</p>
+          </div>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${t(ind.journey.tag)}</span>
+          <h2>${t(ind.journey.title)}</h2>
+        </div>
+        <ol class="ind-steps">
+          ${ind.journey.steps.map(s => `
+          <li>
+            <h3>${t(s.t)}</h3>
+            <p>${t(s.d)}</p>
+          </li>`).join('')}
+        </ol>
+        ${ind.assistant ? `
+        <div class="ind-note">
+          <span class="uppercase text-gold">${t(ind.assistant.tag)}</span>
+          <h3>${t(ind.assistant.title)}</h3>
+          <p>${t(ind.assistant.text)}</p>
+        </div>` : ''}
+      </div>
+    </section>
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${isFr ? 'Notre offre' : 'Our offer'}</span>
+          <h2>${t(ind.offerHead)}</h2>
+        </div>
+        <div data-offer="${ind.offerKeys.join(' ')}">${renderOfferCards(ind.offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently asked questions'}</h2>
+        </div>
+        ${ind.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${t(f.q)}</summary>
+          <p>${t(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+    ${renderIndustryLinks(lang, ind.key)}
+    ${renderRelatedServices('websites', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    {
+      '@type': 'Service',
+      name: tr(ind.hero.tag, lang),
+      serviceType: isFr ? `Création de site web pour ${tr(ind.name, 'fr').toLowerCase()}` : `Website design for ${tr(ind.name, 'en').toLowerCase()}`,
+      description: tr(ind.description, lang),
+      audience: { '@type': 'BusinessAudience', name: tr(ind.name, lang) },
+      provider: { '@id': `${BASE_URL}/#organization` },
+      areaServed: [
+        { '@type': 'Country', name: 'Canada' },
+        { '@type': 'Country', name: 'United States' }
+      ],
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: ind.faq.map(f => ({
+        '@type': 'Question',
+        name: tr(f.q, lang),
+        acceptedAnswer: { '@type': 'Answer', text: tr(f.a, lang) }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title: tr(ind.title, lang),
+    description: tr(ind.description, lang),
+    ogImagePng: ind.heroBgPng,
+    preloadImg: webpUrl(ind.heroBgPng),
+    needsOfferJs: true,
     schemas,
     mainHtml
   });
@@ -1151,7 +1320,7 @@ function build404Page() {
     <meta name="robots" content="noindex, follow">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <style>${INLINE_CSS}</style>
-    <script src="/site-runtime.min.js?v=1" defer></script>
+    <script src="/site-runtime.min.js?v=2" defer></script>
 </head>
 
 <body id="top">
@@ -1343,6 +1512,12 @@ function main() {
         offerHead: sp.offerHead
       }));
       count++;
+    }
+  }
+
+  for (const lang of ['en', 'fr']) {
+    for (const ind of INDUSTRY_PAGES) {
+      writeOut(ROUTES[`ind_${ind.key}`][lang === 'en' ? 'enFile' : 'frFile'], buildIndustryPage(ind, lang)); count++;
     }
   }
 
