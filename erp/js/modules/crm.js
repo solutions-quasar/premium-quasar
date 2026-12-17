@@ -200,7 +200,7 @@ function goThen(hash, ready, run) {
 async function openQuoteFor(client, quote) {
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261125a');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261203p');
     const reopen = () => window.openCRMDetail(encodeURIComponent(JSON.stringify(client)));
     const ctx = {
         host,

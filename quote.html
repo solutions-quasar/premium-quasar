@@ -117,6 +117,25 @@
             font-size: 1.3rem;
         }
 
+        .plans .line.plan {
+            align-items: baseline;
+            border-top: 1px solid var(--border);
+            padding-top: 8px;
+            margin-top: 6px;
+        }
+
+        .plans .line.plan small {
+            display: block;
+            color: var(--dim);
+            font-size: .76rem;
+            margin-top: 2px;
+        }
+
+        .plans .line.plan strong {
+            color: var(--gold);
+            white-space: nowrap;
+        }
+
         @media (max-width: 520px) {
             .print span:last-child {
                 display: none;
@@ -1460,6 +1479,9 @@
                 const savings = { once: saved(counted.filter(i => !i.monthly && !i.yearly)), monthly: saved(counted.filter(i => i.monthly)), yearly: saved(counted.filter(i => i.yearly)) };
                 return { subtotal, taxes, total, savings, deposit: r2(total * (q.depositPercent || 0) / 100), monthly: { subtotal: mSub, taxes: mTaxes, total: r2(mSub + mTaxes.reduce((n, t) => n + t.amount, 0)) }, yearly: { subtotal: ySub, taxes: yTaxes, total: r2(ySub + yTaxes.reduce((n, t) => n + t.amount, 0)) } };
             }
+            // Payment plans: terms come from the server (q.paymentPlans), amounts from this page's total (options included).
+            // Same rule as the ERP editor and the emails: simple interest on the total taxes included, no deposit.
+            const plansOf = (total) => total > 0 ? (q.paymentPlans || []).map(p => { const financed = r2(total * (1 + p.rate / 100)); return { ...p, financed, interest: r2(financed - total), monthly: r2(financed / p.months) }; }) : [];
             const perMonth = () => L('/ mois', '/ month');
             const perYear = () => L('/ an', '/ year');
             const per = (i) => i.monthly ? perMonth() : i.yearly ? perYear() : '';
@@ -1536,7 +1558,14 @@
                 <div class="line"><span>${L('Sous-total', 'Subtotal')}</span><span>${money(t.subtotal)}</span></div>
                 ${t.taxes.map(x => `<div class="line dim"><span>${rate(x)}</span><span>${money(x.amount)}</span></div>`).join('')}
                 <div class="total"><span>${L('Total', 'Total')}</span><strong>${money(t.total)}</strong></div>
-                ${t.deposit > 0 && q.status !== 'declined' ? `<div class="deposit"><span>${L(`Acompte (${q.depositPercent} %) à l'acceptation`, `Deposit (${q.depositPercent}%) on acceptance`)}</span><strong>${money(t.deposit)}</strong></div>` : ''}` : ''}
+                ${t.deposit > 0 && q.status !== 'declined' ? `<div class="deposit"><span>${L(`Acompte (${q.depositPercent} %) à l'acceptation`, `Deposit (${q.depositPercent}%) on acceptance`)}</span><strong>${money(t.deposit)}</strong></div>` : ''}
+                ${plansOf(t.total).length && q.status !== 'declined' ? `
+                <div class="monthly plans">
+                    <div class="sum-h" style="margin-top:0;">${L('Modes de paiement', 'Payment options')}</div>
+                    <div class="line"><span>${L('Comptant', 'Pay in full')}</span><span>${money(t.total)}</span></div>
+                    ${plansOf(t.total).map(p => `<div class="line plan"><span>${L(`${p.months} mensualités`, `${p.months} monthly payments`)}<small>${L(`${String(p.rate).replace('.', ',')} % d'intérêts · ${money(p.interest)}<br>Total ${money(p.financed)}`, `${p.rate}% interest · ${money(p.interest)}<br>Total ${money(p.financed)}`)}</small></span><strong>${money(p.monthly)}<span class="pm">${perMonth()}</span></strong></div>`).join('')}
+                    <div class="dim" style="font-size:.76rem; margin-top:6px;">${L('Intérêt simple sur le total taxes incluses, sans acompte. Services mensuels et annuels en sus.', 'Simple interest on the total including taxes, no deposit. Monthly and yearly services extra.')}</div>
+                </div>` : ''}` : ''}
                 ${t.monthly.subtotal ? `
                 <div class="monthly">
                     <div class="sum-h" style="margin-top:0;">${L('Services mensuels', 'Monthly services')}</div>

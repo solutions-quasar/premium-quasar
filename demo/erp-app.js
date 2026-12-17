@@ -148,6 +148,14 @@ function buildData(webLeads) {
         const start = new Date(today.getTime() + e.dayOffset * DAY); start.setHours(h, m, 0, 0);
         return { ...e, id: `e${i}`, contactId: `c${e.contact}`, start, end: new Date(start.getTime() + e.duration * 60000) };
     }).concat(LOCAL.events.map(e => ({ ...e, start: new Date(e.start), end: new Date(new Date(e.start).getTime() + e.duration * 60000) })));
+    // Slots booked on the demo website (automated booking): real appointments in the calendar
+    const bkLen = Math.max(15, Math.min(240, Number(DEMO.booking?.duration) || 60));
+    webLeads.forEach(l => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(l.slot || ''); if (!m) return;
+        const start = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+        const who = `${l.firstName || ''} ${l.lastName || ''}`.trim() || 'Web';
+        events.push({ id: `wb${l.id}`, title: `${l.service && l.service !== 'Other' ? l.service : T.from} – ${who}`, contactId: `w${l.id}`, start, end: new Date(start.getTime() + bkLen * 60000), duration: bkLen, type: 'appointment', owner: 0, live: true });
+    });
 
     const convs = CFG.conversations.map((c, i) => ({ id: `v${i}`, contactId: `c${c.contact}`, channel: c.channel, unread: c.unread && !LOCAL.read[`v${i}`], messages: c.messages.map(m => ({ ...m, at: new Date(now - m.minutesAgo * 60000) })) }));
     CALLS.forEach((c, i) => {
@@ -536,7 +544,7 @@ async function load() {
     // English unless the business is clearly francophone (or ?lang=…)
     // Order: ?lang= in the address (the site's ERP button sets it), the language chosen for the ERP demo in the ERP
     // editor (erpLang), English for Spanish sites, else the site's language
-    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : ['fr', 'en'].includes(DEMO.erpLang) ? DEMO.erpLang : DEMO.lang2 === 'es' ? 'en' : demoLang(DEMO);
+    LANG = ['fr', 'en'].includes(urlLang) ? urlLang : ['fr', 'en'].includes(DEMO.erpLang) ? DEMO.erpLang : (DEMO.lang2 === 'es' || DEMO.lang2 === 'ko') ? 'en' : demoLang(DEMO);
     T = TXT[LANG]; document.documentElement.lang = LANG;
     CFG = DEMO.erp?.contacts?.length ? { ...DEMO.erp } : defaultConfig(DEMO);
     CFG.events ||= []; CFG.conversations ||= []; CFG.terms ||= {};

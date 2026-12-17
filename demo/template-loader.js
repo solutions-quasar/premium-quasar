@@ -5,7 +5,7 @@ import { mountAgent } from '/demo/agent-chat.js?v=5';
 import { mountVoice } from '/demo/voice-call.js?v=8';
 import { loadOfferPrice } from '/demo/offer-price.js?v=1';
 import { mountQuasarCta } from '/demo/quasar-cta.js?v=5';
-import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { doc, getDoc, collection, addDoc, serverTimestamp, query, where, limit, getDocs, onSnapshot, writeBatch, documentId } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 const params = new URLSearchParams(location.search);
 // Exported site (ERP › Exporter): the client's own website. Data from /site.json, one design, no demo tools
@@ -18,21 +18,46 @@ const PREVIEW_FULL = PREVIEW && params.get('full') === '1';
 let PREVIEW_DESIGN = 0;
 let PREVIEW_LANG = null;
 // Language: ?lang=…, else the business's language (English unless clearly francophone)
-// LANG is the side shown: 'en', or 'fr' = the second language (the *_fr fields), which is Spanish when demo.lang2 is 'es'
+// LANG is the side shown: 'en', or 'fr' = the second language (the *_fr fields): French, or
+// Spanish / Korean when demo.lang2 is 'es' / 'ko'. ES = the second language is not French
+// (US-style demo: the Quasar side stays in English).
+let L2 = 'fr';
 let ES = false;
-const URL_LANG = { fr: 'fr', es: 'fr', en: 'en' }[params.get('lang')] || null;
-const ui = () => (LANG === 'fr' && ES ? 'es' : LANG);
-const langParam = (l = URL_LANG) => (l === 'fr' && ES ? 'es' : l);
+const URL_LANG = { fr: 'fr', es: 'fr', ko: 'fr', en: 'en' }[params.get('lang')] || null;
+const ui = () => (LANG === 'fr' ? L2 : LANG);
+const langParam = (l = URL_LANG) => (l === 'fr' ? L2 : l);
 let LANG = URL_LANG || 'en';
 const demoLang = (d) => (d.lang === 'fr' || d.lang === 'en' ? d.lang : (d.erp?.lang === 'fr' || /(QC|Québec|Quebec)/i.test(d.address || '') ? 'fr' : 'en'));
 
 const TT = {
+    ko: {
+        home: '홈', services: '서비스', about: '소개', gallery: '갤러리', reviews: '후기', contact: '문의',
+        call: '전화하기', write: '문의하기', seeServices: '서비스 보기', request: '상담 신청', menu: '메뉴',
+        svcEyebrow: '서비스', svcTitle: '저희가 도와드리는 일', svcSub: '첫 통화부터 마지막 결과까지 세심하게 함께합니다.', more: '자세히 보기',
+        aboutEyebrow: '소개', aboutTitle: (n) => `${n}을(를) 선택해야 하는 이유`,
+        galEyebrow: '갤러리', galTitle: '사진으로 보기',
+        team: '팀', teamEyebrow: '우리 팀', teamTitle: '함께하는 사람들',
+        revEyebrow: '고객 후기', revTitle: '고객님들의 이야기', reviewsN: (n) => `후기 ${n}개`, simReview: '예시 후기',
+        ctaTitle: '시작할 준비가 되셨나요?', ctaText: '메시지나 전화로 문의해 주세요. 빠르게 답변드리겠습니다.',
+        ctEyebrow: '문의', ctTitle: '프로젝트에 대해 이야기해요', ctSub: '질문, 견적, 예약 등 무엇이든 도와드리겠습니다.',
+        phone: '전화', email: '이메일', address: '주소', directions: '길찾기',
+        formTitle: '문의 보내기', formSub: '빠른 답변, 부담 없이 문의하세요.',
+        fname: '이름', lname: '성', fphone: '전화번호', femail: '이메일', fservice: '서비스', fchoose: '서비스를 선택하세요…', fother: '기타 / 잘 모르겠음', fmsg: '메시지', fmsgPh: '필요하신 내용을 간단히 적어 주세요',
+        send: '문의 보내기', sending: '보내는 중…', note: '고객님의 정보는 안전하게 보호됩니다.',
+        okTitle: '문의가 접수되었습니다!', okText: '감사합니다. 곧 연락드리겠습니다.', erpPrompt: '이 문의가 어디로 전달되는지 보시겠어요?', erpBtn: '업체 관리 화면에서 보기',
+        error: '오류가 발생했습니다. 다시 시도해 주세요.',
+        spIncluded: '포함 내용', spSteps: '진행 방식', spFaq: '자주 묻는 질문', spOthers: '다른 서비스',
+        rights: 'All rights reserved.', ftMap: '사이트맵', ftServices: '서비스', ftContact: '문의', ftHours: '영업시간', ftFollow: '팔로우', ftTop: '맨 위로', ftQuestion: '궁금한 점이 있으신가요? 편하게 문의하세요.', ftWrite: '문의하기', credit: 'Solutions Quasar가 디자인한 데모 사이트',
+        pickDesign: '디자인 선택', yourSoftware: '내 소프트웨어', recommended: '추천', notFound: '데모를 찾을 수 없습니다', notFoundText: '링크가 만료되었거나 존재하지 않습니다.',
+        emailSubject: (n) => `문의 접수 – ${n}`, hello: '안녕하세요', emailBody: (s, n) => `${n}에서 고객님의 문의${s ? `(<strong>${s}</strong>)` : ''}를 접수했습니다.`, emailNext: '담당자가 곧 연락드리겠습니다.', details: '상세 내용', back: '사이트로 돌아가기'
+    },
     es: {
         home: 'Inicio', services: 'Servicios', about: 'Nosotros', gallery: 'Galería', reviews: 'Reseñas', contact: 'Contacto',
         call: 'Llamar', write: 'Escribir', seeServices: 'Ver nuestros servicios', request: 'Solicitar información', menu: 'Menú',
         svcEyebrow: 'Nuestros servicios', svcTitle: 'Lo que hacemos por usted', svcSub: 'Un servicio atento, desde la primera llamada hasta el resultado final.', more: 'Más información',
         aboutEyebrow: 'Nosotros', aboutTitle: (n) => `Por qué elegir ${n}`,
         galEyebrow: 'Galería', galTitle: 'En imágenes',
+        team: 'Equipo', teamEyebrow: 'Nuestro equipo', teamTitle: 'Las personas detrás de su servicio',
         revEyebrow: 'Testimonios', revTitle: 'Lo que dicen nuestros clientes', reviewsN: (n) => `${n} reseña${n > 1 ? 's' : ''}`, simReview: 'Reseña simulada',
         ctaTitle: '¿Listo para empezar?', ctaText: 'Escríbanos o llámenos: le respondemos rápidamente.',
         ctEyebrow: 'Contacto', ctTitle: 'Hablemos de su proyecto', ctSub: '¿Una pregunta, un presupuesto, una cita? Estamos aquí.',
@@ -44,7 +69,7 @@ const TT = {
         error: 'Ocurrió un error. Inténtelo de nuevo.',
         spIncluded: 'Lo que incluye', spSteps: 'Cómo funciona', spFaq: 'Preguntas frecuentes', spOthers: 'Otros servicios',
         rights: 'Todos los derechos reservados.', ftMap: 'Mapa del sitio', ftServices: 'Servicios', ftContact: 'Contacto', ftHours: 'Horario', ftFollow: 'Síganos', ftTop: 'Volver arriba', ftQuestion: '¿Una pregunta? Hablemos.', ftWrite: 'Escríbanos', credit: 'Sitio de demostración diseñado por Solutions Quasar',
-        pickDesign: 'Elija su diseño', recommended: 'Recomendado', notFound: 'Demo no encontrada', notFoundText: 'Este enlace ha caducado o no existe.',
+        pickDesign: 'Elija su diseño', yourSoftware: 'Su software', recommended: 'Recomendado', notFound: 'Demo no encontrada', notFoundText: 'Este enlace ha caducado o no existe.',
         emailSubject: (n) => `Su solicitud – ${n}`, hello: 'Hola', emailBody: (s, n) => `Hemos recibido su solicitud${s ? ` para <strong>${s}</strong>` : ''} en ${n}.`, emailNext: 'Nuestro equipo se comunicará con usted en breve.', details: 'Detalles', back: 'Volver al sitio'
     },
     fr: {
@@ -54,6 +79,7 @@ const TT = {
         svcEyebrow: 'Nos services', svcTitle: 'Ce que nous faisons pour vous', svcSub: 'Un service attentionné, du premier appel jusqu\'au résultat.', more: 'En savoir plus',
         aboutEyebrow: 'À propos', aboutTitle: (n) => `Pourquoi choisir ${n}`,
         galEyebrow: 'Galerie', galTitle: 'En images',
+        team: 'Équipe', teamEyebrow: 'Notre équipe', teamTitle: 'Les personnes derrière votre service',
         revEyebrow: 'Témoignages', revTitle: 'Ce que disent nos clients', reviewsN: (n) => `${n} avis`, simReview: 'Avis simulé',
         ctaTitle: 'Prêt à passer à l\'action ?', ctaText: 'Écrivez-nous ou appelez-nous : nous vous répondons rapidement.',
         ctEyebrow: 'Contact', ctTitle: 'Parlons de votre projet', ctSub: 'Une question, une soumission, un rendez-vous ? Nous sommes là.',
@@ -64,7 +90,7 @@ const TT = {
         okTitle: 'Demande envoyée !', okText: 'Merci, nous vous répondons très bientôt.', erpPrompt: 'Curieux de voir où arrive cette demande ?', erpBtn: 'La voir dans le tableau de bord',
         error: 'Une erreur est survenue. Veuillez réessayer.',
         rights: 'Tous droits réservés.', ftMap: 'Plan du site', ftServices: 'Services', ftContact: 'Nous joindre', ftHours: 'Heures d’ouverture', ftFollow: 'Suivez-nous', ftTop: 'Haut de page', ftQuestion: 'Une question ? Parlons-en.', ftWrite: 'Écrivez-nous', credit: 'Site de démonstration conçu par Solutions Quasar',
-        pickDesign: 'Choisissez votre design', recommended: 'Recommandé', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.',
+        pickDesign: 'Choisissez votre design', yourSoftware: 'Votre logiciel', recommended: 'Recommandé', notFound: 'Démo introuvable', notFoundText: 'Ce lien de démo a expiré ou n\'existe pas.',
         emailSubject: (n) => `Confirmation de votre demande – ${n}`, hello: 'Bonjour', emailBody: (s, n) => `Nous avons bien reçu votre demande${s ? ` pour <strong>${s}</strong>` : ''} chez ${n}.`, emailNext: 'Notre équipe vous contactera sous peu.', details: 'Détails', back: 'Retour au site'
     },
     en: {
@@ -74,6 +100,7 @@ const TT = {
         svcEyebrow: 'Our services', svcTitle: 'What we do for you', svcSub: 'Attentive service, from the first call to the final result.', more: 'Learn more',
         aboutEyebrow: 'About us', aboutTitle: (n) => `Why choose ${n}`,
         galEyebrow: 'Gallery', galTitle: 'In pictures',
+        team: 'Team', teamEyebrow: 'Our team', teamTitle: 'The people behind your service',
         revEyebrow: 'Testimonials', revTitle: 'What our clients say', reviewsN: (n) => `${n} review${n > 1 ? 's' : ''}`, simReview: 'Simulated review',
         ctaTitle: 'Ready to get started?', ctaText: 'Message or call us — we get back to you quickly.',
         ctEyebrow: 'Contact', ctTitle: 'Let\'s talk about your project', ctSub: 'A question, a quote, an appointment? We\'re here.',
@@ -84,7 +111,7 @@ const TT = {
         okTitle: 'Request sent!', okText: 'Thank you, we\'ll get back to you shortly.', erpPrompt: 'Curious where this request went?', erpBtn: 'See it in the business dashboard',
         error: 'Something went wrong. Please try again.',
         rights: 'All rights reserved.', ftMap: 'Site map', ftServices: 'Services', ftContact: 'Contact us', ftHours: 'Opening hours', ftFollow: 'Follow us', ftTop: 'Back to top', ftQuestion: 'Have a question? Let’s talk.', ftWrite: 'Write to us', credit: 'Demo website designed by Solutions Quasar',
-        pickDesign: 'Pick your design', recommended: 'Recommended', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.',
+        pickDesign: 'Pick your design', yourSoftware: 'Your software', recommended: 'Recommended', notFound: 'Demo not found', notFoundText: 'This demo link has expired or never existed.',
         emailSubject: (n) => `Your request – ${n}`, hello: 'Hello', emailBody: (s, n) => `We have received your request${s ? ` for <strong>${s}</strong>` : ''} at ${n}.`, emailNext: 'Our team will contact you shortly.', details: 'Details', back: 'Back to the website'
     }
 };
@@ -95,6 +122,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const pick = (d, key) => (LANG === 'fr' ? (d[`${key}_fr`] || d[key]) : (d[key] || d[`${key}_fr`])) || '';
 const icon = (n) => `<span class="material-icons-round" aria-hidden="true">${n}</span>`;
 // Web images, or the exported site's own images (/assets/...)
+const PHONE = '(max-width: 680px)'; // the demo's phone breakpoint (site.css)
 const safeUrl = (u) => (/^https?:\/\/|^\/assets\/[\w./-]+$/i.test(u || '') ? u : '');
 const img = (u, alt = '', attrs = '') => (safeUrl(u) ? `<img src="${esc(u)}" alt="${esc(alt)}" loading="lazy" ${attrs} onerror="this.remove()">` : '');
 const vid = (u, poster = '', attrs = '') => (safeUrl(u) ? `<video src="${esc(u)}"${safeUrl(poster) ? ` poster="${esc(poster)}"` : ''} autoplay muted loop playsinline preload="metadata" ${attrs} onerror="this.remove()"></video>` : '');
@@ -121,14 +149,39 @@ const FONTS = {
     newsreader: { head: "'Newsreader'", body: "'Inter'", w: 500, ls: '-0.025em', scale: 1.05, q: 'family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Inter:wght@400;500;600' },
     bricolage: { head: "'Bricolage Grotesque'", body: "'Inter'", w: 700, ls: '-0.045em', q: 'family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600' },
     outfit: { head: "'Outfit'", body: "'Outfit'", w: 600, ls: '-0.035em', q: 'family=Outfit:wght@400;500;600;700' },
-    spacegrotesk: { head: "'Space Grotesk'", body: "'Inter'", w: 600, ls: '-0.045em', q: 'family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600' }
+    spacegrotesk: { head: "'Space Grotesk'", body: "'Inter'", w: 600, ls: '-0.045em', q: 'family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600' },
+    // 2026 display faces (free for commercial use: Google Fonts = OFL, Fontshare = ITF Free Font License); fs = Fontshare families
+    fraunces: { head: "'Fraunces'", body: "'Inter'", w: 500, ls: '-0.03em', scale: 1.04, q: 'family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Inter:wght@400;500;600' },
+    gloock: { head: "'Gloock'", body: "'Inter'", w: 400, ls: '-0.02em', scale: 1.02, q: 'family=Gloock&family=Inter:wght@400;500;600' },
+    youngserif: { head: "'Young Serif'", body: "'Hanken Grotesk'", w: 400, ls: '-0.03em', scale: .98, q: 'family=Young+Serif&family=Hanken+Grotesk:wght@400;500;600' },
+    gambetta: { head: "'Gambetta'", body: "'Satoshi'", w: 500, ls: '-0.03em', scale: 1.06, fs: ['gambetta@400,500,600', 'satoshi@400,500,700'] },
+    zodiak: { head: "'Zodiak'", body: "'General Sans'", w: 400, ls: '-0.025em', scale: 1.04, fs: ['zodiak@400,500,700', 'general-sans@400,500,600'] },
+    clash: { head: "'Clash Display'", body: "'Satoshi'", w: 600, ls: '-0.03em', scale: .96, fs: ['clash-display@500,600,700', 'satoshi@400,500,700'] },
+    cabinet: { head: "'Cabinet Grotesk'", body: "'Satoshi'", w: 800, ls: '-0.035em', fs: ['cabinet-grotesk@500,700,800', 'satoshi@400,500,700'] },
+    unbounded: { head: "'Unbounded'", body: "'Inter'", w: 600, ls: '-0.035em', scale: .84, q: 'family=Unbounded:wght@500;600;700&family=Inter:wght@400;500;600' },
+    funnel: { head: "'Funnel Display'", body: "'Funnel Sans'", w: 600, ls: '-0.035em', q: 'family=Funnel+Display:wght@500;600;700&family=Funnel+Sans:wght@400;500;600' },
+    bodoni: { head: "'Bodoni Moda'", body: "'Inter'", w: 500, ls: '-0.025em', scale: 1.02, q: 'family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,600;1,6..96,500&family=Inter:wght@400;500;600' },
+    cormorant: { head: "'Cormorant'", body: "'Inter'", w: 600, ls: '-0.015em', scale: 1.16, q: 'family=Cormorant:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600' },
+    dmserif: { head: "'DM Serif Display'", body: "'Plus Jakarta Sans'", w: 400, ls: '-0.02em', scale: 1.02, q: 'family=DM+Serif+Display:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600' },
+    bigshoulders: { head: "'Big Shoulders Display'", body: "'Inter'", w: 800, ls: '-0.01em', scale: 1.2, q: 'family=Big+Shoulders+Display:wght@700;800&family=Inter:wght@400;500;600' },
+    parkinsans: { head: "'Parkinsans'", body: "'Inter'", w: 600, ls: '-0.035em', q: 'family=Parkinsans:wght@500;600;700&family=Inter:wght@400;500;600' },
+    syne: { head: "'Syne'", body: "'Instrument Sans'", w: 700, ls: '-0.035em', scale: .94, q: 'family=Syne:wght@600;700&family=Instrument+Sans:wght@400;500;600' },
+    boska: { head: "'Boska'", body: "'Switzer'", w: 500, ls: '-0.025em', scale: 1.06, fs: ['boska@400,500,700', 'switzer@400,500,600'] },
+    melodrama: { head: "'Melodrama'", body: "'Switzer'", w: 600, ls: '-0.01em', scale: 1.22, fs: ['melodrama@500,600', 'switzer@400,500,600'] },
+    tanker: { head: "'Tanker'", body: "'Satoshi'", w: 400, ls: '0em', scale: 1.04, fs: ['tanker@400', 'satoshi@400,500,700'] },
+    chillax: { head: "'Chillax'", body: "'Satoshi'", w: 600, ls: '-0.03em', fs: ['chillax@500,600', 'satoshi@400,500,700'] },
+    panchang: { head: "'Panchang'", body: "'Satoshi'", w: 700, ls: '-0.02em', scale: .8, fs: ['panchang@600,700', 'satoshi@400,500,700'] },
+    sentient: { head: "'Sentient'", body: "'Switzer'", w: 500, ls: '-0.025em', scale: 1.04, fs: ['sentient@400,500', 'switzer@400,500,600'] }
 };
 const fontKey = (k, style) => (FONTS[k] ? k : k === 'serif' ? 'newsreader' : k === 'sans' ? 'intertight' : style === 'immersive' ? 'geist' : 'intertight');
 const loadedFonts = new Set();
 function loadFont(key) {
     if (loadedFonts.has(key)) return;
     loadedFonts.add(key);
-    document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${FONTS[key].q}&display=swap">`);
+    const F = FONTS[key];
+    // Fontshare mixes families up when several are asked in one request: one stylesheet per family
+    const hrefs = F.fs ? F.fs.map(f => `https://api.fontshare.com/v2/css?f[]=${f}&display=swap`) : [`https://fonts.googleapis.com/css2?${F.q}&display=swap`];
+    document.head.insertAdjacentHTML('beforeend', hrefs.map(h => `<link rel="stylesheet" href="${h}">`).join(''));
 }
 
 // Designs of a demo. Chosen by the team (raw.designs: hero sections of /demo/heroes/catalog.js with their settings,
@@ -142,9 +195,22 @@ const slot = (k) => (SECTIONS ? `<div data-cs-slot="${k}" hidden></div>` : "");
 let CATALOG = null, HERO = null;     // hero catalogue (loaded when the demo has designs) · the hero module shown
 // Industry vertical (demo.vertical, e.g. 'funeral' → /demo/verticals/funeral.js): extra sections pages can show (keys f_…)
 let VERT = null;
+// Automated booking (ERP › Démos Web › Réservation): /demo/booking.js, loaded only when demo.booking.enabled
+let BOOKING = null, BOOK = null, BOOKER = null;
+async function loadBooking(raw) {
+    if (EXPORT || raw?.booking?.enabled !== true) { BOOK = null; return; }
+    if (!BOOKING) BOOKING = await import('/demo/booking.js?v=2').catch(() => null);
+    BOOK = BOOKING ? BOOKING.bookingConfig(raw) : null;
+}
+// Slots already held, from today on
+async function takenSlots(id) {
+    const from = BOOKING.slotKey(new Date(new Date().setHours(0, 0, 0, 0)));
+    const s = await getDocs(query(collection(db, 'demos', id, 'booked_slots'), where(documentId(), '>=', from), limit(300)));
+    return new Set(s.docs.map(x => x.id));
+}
 async function loadVertical(raw) {
     if (raw?.vertical !== 'funeral') { VERT = null; return; }
-    if (!VERT) VERT = await import('/demo/verticals/funeral.js?v=1').catch((e) => { console.error('Vertical failed:', e); return null; });
+    if (!VERT) VERT = await import('/demo/verticals/funeral.js?v=2').catch((e) => { console.error('Vertical failed:', e); return null; });
 }
 // One design only since 2026-11-28: "Classique immersif" (full-width photo, text over its lower part), whatever the
 // demo had chosen before (the other heroes were dropped). Its settings (darkening, height, focus) are kept when set.
@@ -202,8 +268,10 @@ function applyBrand(d) {
     r.setProperty('--r-img', `${Math.max(image, 8)}px`);
     const F = FONTS[d.headingFont] || FONTS.intertight;
     loadFont(d.headingFont);
-    r.setProperty('--font-head', `${F.head}, system-ui, sans-serif`);
-    r.setProperty('--font-body', `${F.body}, system-ui, -apple-system, Segoe UI, sans-serif`);
+    // Korean: Latin letters keep the design font, Hangul falls back to Noto Sans KR
+    const KO = ui() === 'ko' ? `'Noto Sans KR', ` : '';
+    r.setProperty('--font-head', `${F.head}, ${KO}system-ui, sans-serif`);
+    r.setProperty('--font-body', `${F.body}, ${KO}system-ui, -apple-system, Segoe UI, sans-serif`);
     r.setProperty('--head-weight', String(F.w));
     r.setProperty('--head-spacing', F.ls);
     r.setProperty('--head-scale', String(F.scale || 1));
@@ -217,6 +285,7 @@ function dedupeImages(d) {
     const take = (u) => { if (!safeUrl(u) || used.has(u)) return ''; used.add(u); return u; };
     d.heroVideo = safeUrl(d.heroVideo);
     d.heroImage = take(d.heroImage);
+    d.heroImageMobile = safeUrl(d.heroImageMobile) && d.heroImageMobile !== d.heroImage ? d.heroImageMobile : '';
     d.services = d.services.map(s => ({ ...s, image: take(s.image) }));
     d.aboutImage = take(d.aboutImage);
     d.gallery = d.gallery.map(take).filter(Boolean);
@@ -227,7 +296,7 @@ const cta = (d) => pick(d, 'heroCta') || T.request;
 
 // Logo settings (ERP › Marque › Logo): background chip, colour, size (computer / phone), version for dark backgrounds,
 // name beside it. Applied with classes on <html> and CSS variables (site.css › "Logo").
-const LOGO_DEFAULTS = { bg: 'none', shape: 'rounded', pad: 6, color: 'auto', h: 64, hm: 48, darkUrl: '', show: 'logo' };
+const LOGO_DEFAULTS = { bg: 'none', shape: 'rounded', pad: 6, color: 'original', h: 64, hm: 48, darkUrl: '', show: 'logo' };
 let LOGO = { ...LOGO_DEFAULTS };
 function applyLogo(raw) {
     LOGO = { ...LOGO_DEFAULTS, ...(raw.logo || {}) };
@@ -247,7 +316,10 @@ function logoHtml(d, name, extra = '') {
     if (!ok) return `<span>${esc(name)}</span>`;
     const alt = safeUrl(LOGO.darkUrl);
     const opaque = /\.jpe?g(\?|$)/i.test(d.logoUrl) ? 'lg-opaque' : '';
-    return `<span class="lg ${alt ? 'lg-has-alt' : ''} ${opaque} ${extra}"><img class="lg-main" src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.closest('.lg').replaceWith(Object.assign(document.createElement('span'),{textContent:${fallback}}))">${alt ? `<img class="lg-alt" src="${esc(alt)}" alt="">` : ''}</span>${LOGO.show === 'logo-name' && !extra ? `<span class="lg-name">${esc(name)}</span>` : ''}`;
+    // Mobile logo (ERP › Marque › Logo mobile): the browser swaps it in below the phone breakpoint (site.css › "Logo mobile")
+    const mob = safeUrl(d.logoMobileUrl) && d.logoMobileUrl !== d.logoUrl ? d.logoMobileUrl : '';
+    const main = `<img class="lg-main" src="${esc(d.logoUrl)}" alt="${esc(name)}" onerror="this.closest('.lg').replaceWith(Object.assign(document.createElement('span'),{textContent:${fallback}}))">`;
+    return `<span class="lg ${alt ? 'lg-has-alt' : ''} ${mob ? 'lg-has-m' : ''} ${opaque} ${extra}">${mob ? `<picture class="lg-pic"><source media="(max-width: 680px)" srcset="${esc(mob)}">${main}</picture>` : main}${alt ? `<img class="lg-alt" src="${esc(alt)}" alt="">` : ''}</span>${LOGO.show === 'logo-name' && !extra ? `<span class="lg-name">${esc(name)}</span>` : ''}`;
 }
 
 const NAV_DEFAULTS = {
@@ -289,7 +361,11 @@ function applyNav(raw) {
  * border; shadow: none | soft | strong.
  */
 // Default since 2026-11-30: dark glass, floating pill
-const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' };
+const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };   // smart: default since 2026-12-04
+// layout: classic (Appeler · Écrire · ☰) | cta-icons (the hero's button, wide, + round call / write / menu icons) |
+// cta-menu (the hero's button + ☰, call and write in the menu) | smart (classic over the hero, cta-icons past it)
+const MBAR_LAYOUTS = ['classic', 'cta-icons', 'cta-menu', 'smart'];
+let MBAR_LAYOUT = 'smart';
 function applyMbar(raw) {
     const m = { ...MBAR_DEFAULTS, ...(raw.mbar || {}) };
     const html = document.documentElement, st = html.style;
@@ -307,6 +383,7 @@ function applyMbar(raw) {
     html.classList.add(`mb-st-${Object.keys({ light: 1, white: 1, dark: 1, brand: 1, 'glass-light': 1, 'glass-dark': 1, custom: 1 }).includes(m.style) ? m.style : 'light'}`);
     html.classList.add(`mb-${m.shape === 'float' ? 'float' : 'edge'}`, `mb-sh-${['soft', 'strong'].includes(m.shadow) ? m.shadow : 'none'}`);
     if (m.border !== false) html.classList.add('mb-border');
+    MBAR_LAYOUT = MBAR_LAYOUTS.includes(m.layout) ? m.layout : 'smart';
     if (onDark) html.classList.add('mb-on-dark');
 }
 
@@ -318,7 +395,8 @@ function applyMbar(raw) {
  * cta: soft animation of the main button (hero + menu bar): none | glow | shine | arrow | breathe | ring | tilt (3D, /demo/cta3d.js).
  */
 // Default since 2026-11-30: "Moderne verre"
-const HERO_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
+// chips: look of the selling points inside the hero: glass (pills) | inline (check + text) | dots (one line, · between) | rule (thin line above, columns) | caps (small capitals)
+const HERO_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule' };   // chips 'rule' default since 2026-12-01
 let HL = { ...HERO_DEFAULTS };
 function applyHeroLook(raw) {
     const h = { ...HERO_DEFAULTS, ...(raw.heroLook || {}) };
@@ -326,11 +404,12 @@ function applyHeroLook(raw) {
     HL = {
         frame: ok(h.frame, ['bleed', 'framed'], HERO_DEFAULTS.frame), align: ok(h.align, ['left', 'center'], HERO_DEFAULTS.align), proof: ok(h.proof, ['below', 'inside'], HERO_DEFAULTS.proof),
         second: ok(h.second, ['link', 'glass'], HERO_DEFAULTS.second), shade: ok(h.shade, ['light', 'normal', 'strong'], HERO_DEFAULTS.shade), height: ok(h.height, ['full', 'tall'], HERO_DEFAULTS.height), cue: !!h.cue,
-        cta: ok(h.cta, ['none', 'glow', 'shine', 'arrow', 'breathe', 'ring', 'tilt'], HERO_DEFAULTS.cta)
+        cta: ok(h.cta, ['none', 'glow', 'shine', 'arrow', 'breathe', 'ring', 'tilt'], HERO_DEFAULTS.cta),
+        chips: ok(h.chips, ['glass', 'inline', 'dots', 'rule', 'caps'], HERO_DEFAULTS.chips)
     };
     const html = document.documentElement;
     [...html.classList].filter(c => /^(hl|cta)-/.test(c)).forEach(c => html.classList.remove(c));
-    html.classList.add(`hl-${HL.frame}`, `hl-${HL.align}`, `hl-proof-${HL.proof}`, `hl-2nd-${HL.second}`, `hl-shade-${HL.shade}`, `hl-h-${HL.height}`, `cta-${HL.cta}`);
+    html.classList.add(`hl-${HL.frame}`, `hl-${HL.align}`, `hl-proof-${HL.proof}`, `hl-2nd-${HL.second}`, `hl-shade-${HL.shade}`, `hl-h-${HL.height}`, `cta-${HL.cta}`, `hl-chips-${HL.chips}`);
     // Less motion asked by the device (unless ?motion=1, used to preview the animations)
     html.classList.toggle('rm', !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && params.get('motion') !== '1');
 }
@@ -463,6 +542,7 @@ function renderInnerPage(page, d, name) {
 
     if (secs.includes('services')) out += services(d);
     if (secs.includes('about')) out += about(d, name, false);
+    if (teamAuto(secs)) out += team(d);
     if (secs.includes('gallery')) out += gallery(d);
     if (secs.includes('reviews')) out += reviews(d);
 
@@ -488,7 +568,8 @@ function orderedSections(keys, d, name, home) {
     for (const k of keys) {
         if (k === 'hero') { if (home) out += hero(d, name) + proof(d) + slot('hero'); }
         else if (k === 'services') out += services(d) + (home ? slot('services') : '');
-        else if (k === 'about') out += about(d, name, proofShown) + (home ? slot('about') : '');
+        else if (k === 'about') out += about(d, name, proofShown) + (home ? slot('about') : '') + (keys.includes('team') ? '' : team(d));
+        else if (k === 'team') out += team(d);
         else if (k === 'gallery') out += gallery(d) + (home ? slot('gallery') : '');
         else if (k === 'reviews') out += reviews(d) + (home ? slot('reviews') : '');
         else if (k === 'contact') out += contact(d);
@@ -551,13 +632,13 @@ function header(d, name, activePage = null) {
             const homeHref = links.find(l => l[4])?.[0] || '';
             const onHome = !curPage || !!curPage.isHome || curPage.slug === '';
             const to = (hash) => (onHome ? hash : homeHref + hash);   // the #section always goes at the end of the address
-            links.push(...[d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]]
+            links.push(...[d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._team && ['#team', T.team], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]]
                 .filter(Boolean).map(([h, l]) => [to(h), l]));
         }
     } else {
-        links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean);
+        links = [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._team && ['#team', T.team], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean);
     }
-    const lang = `<div class="lang" role="group" aria-label="Langue"><button data-lang="fr" class="${LANG === 'fr' ? 'on' : ''}">${ES ? 'ES' : 'FR'}</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}">EN</button></div>`;
+    const lang = `<div class="lang" role="group" aria-label="Langue"><button data-lang="fr" class="${LANG === 'fr' ? 'on' : ''}" lang="${L2}">${L2 === 'ko' ? '한국어' : L2.toUpperCase()}</button><button data-lang="en" class="${LANG === 'en' ? 'on' : ''}">EN</button></div>`;
     // Top bar: no "Accueil" (the logo goes home) and 5 links at most; every page stays in the ☰ menu and the footer
     const barLinks = links.filter(l => !l[4]).slice(0, 5);
     return `
@@ -633,12 +714,16 @@ function hero(d, name) {
     const sub = pick(d, 'heroSubhead');
     // One primary action + the business's phone (a real second action; on phones the bottom bar already calls)
     const actions = `<div class="hero-actions">
-        <a href="#contact" class="btn btn-primary">${esc(cta(d))} ${icon('arrow_forward')}</a>
+        <a href="#contact" class="btn btn-primary">${esc(cta(d))}</a>
         ${d.phone ? `<a href="tel:${esc(telOf(d.phone))}" class="link-arrow hero-call" data-call>${icon('call')} ${esc(prettyPhone(d.phone))}</a>` : ''}
     </div>`;
     const text = `${badge(d)}<h1>${esc(headline)}</h1>${sub ? `<p class="hero-sub">${esc(sub)}</p>` : ''}${VERT ? VERT.heroActions() : actions}`;
     const hasVid = !!safeUrl(d.heroVideo);
-    const media = hasVid ? vid(d.heroVideo, d.heroImage) : img(d.heroImage, name, 'fetchpriority="high" loading="eager"');
+    // Phones show the portrait photo (ERP › Contenu › Image mobile) instead of the hero image; none → the hero image
+    const mob = d.heroImageMobile && matchMedia(PHONE).matches ? d.heroImageMobile : '';
+    const media = hasVid ? vid(d.heroVideo, mob || d.heroImage, mob ? 'data-mob' : '')
+        : d.heroImageMobile ? `<picture class="hero-pic"><source media="${PHONE}" srcset="${esc(d.heroImageMobile)}">${img(d.heroImage || d.heroImageMobile, name, 'fetchpriority="high" loading="eager"')}</picture>`
+        : img(d.heroImage, name, 'fetchpriority="high" loading="eager"');
     if (D.style === 'immersive') { // always full width; no photo → the dark background of the section
         const inside = HL.proof === 'inside' ? proofItems(d) : [];
         const chips = inside.length ? `<ul class="hero-proof">${inside.map(h => `<li>${icon('check_circle')}<span>${esc(h)}</span></li>`).join('')}</ul>` : '';
@@ -647,7 +732,7 @@ function hero(d, name) {
     }
     return `<section class="hero hero-split" id="top"><div class="wrap">
         <div class="reveal">${text}</div>
-        <div class="hero-photo reveal ${d.heroImage || hasVid ? '' : 'empty'}">${media}</div>
+        <div class="hero-photo reveal ${d.heroImage || d.heroImageMobile || hasVid ? '' : 'empty'}">${media}</div>
     </div></section>`;
 }
 
@@ -730,6 +815,25 @@ function about(d, name, proofShown) {
     </div></section>`;
 }
 
+/** "Our team": the real people of the business (photo, name, role, short bio), entered in the ERP; hidden when empty. */
+function team(d) {
+    if (!d._team) return '';
+    const n = d.team.length;
+    return `<section class="section team ${d._about ? '' : 'tinted'}" id="team"><div class="wrap">
+        <div class="sec-head center reveal"><span class="eyebrow">${esc(C('teamEyebrow'))}</span><h2>${esc(C('teamTitle'))}</h2></div>
+        <div class="team-grid${n < 3 ? ' team-few' : ''}">${d.team.map((m, i) => {
+        const role = pick(m, 'role'), bio = pick(m, 'bio');
+        const initials = String(m.name).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w.charAt(0).toUpperCase()).join('');
+        return `<figure class="team-card reveal" style="transition-delay:${(i % 4) * 70}ms">
+                <div class="team-photo"><span class="team-initials" aria-hidden="true">${esc(initials)}</span>${img(m.photo, m.name)}</div>
+                <figcaption><b>${esc(m.name)}</b>${role ? `<small>${esc(role)}</small>` : ''}${bio ? `<p>${esc(bio)}</p>` : ''}</figcaption>
+            </figure>`;
+    }).join('')}</div>
+    </div></section>`;
+}
+/** Where the team section goes when a page does not place it: right after "About" (or on its own when listed). */
+const teamAuto = (secs) => !secs || secs.includes('team') || secs.includes('about');
+
 function gallery(d) {
     if (d.gallery.length < 3) return '';
     const items = d.gallery.slice(0, 7);
@@ -809,6 +913,7 @@ function contact(d) {
                 <div class="field"><label for="f-ph">${esc(T.fphone)}</label><input id="f-ph" name="phone" type="tel" required autocomplete="tel"></div>
                 <div class="field"><label for="f-em">${esc(T.femail)}</label><input id="f-em" name="email" type="email" required autocomplete="email"></div>
                 ${options ? `<div class="field full"><label for="f-sv">${esc(T.fservice)}</label><select id="f-sv" name="service"><option value="">${esc(T.fchoose)}</option>${options}<option value="Other">${esc(T.fother)}</option></select></div>` : ''}
+                ${BOOK ? BOOKING.bookingFieldHtml(ui()) : ''}
                 <div class="field full"><label for="f-msg">${esc(T.fmsg)}</label><textarea id="f-msg" name="message" rows="3" placeholder="${esc(T.fmsgPh)}"></textarea></div>
                 <div class="field full"><button class="btn btn-primary" type="submit">${esc(T.send)} ${icon('arrow_forward')}</button><p class="form-note">${icon('lock')} ${esc(T.note)}</p></div>
             </form>
@@ -839,7 +944,7 @@ function footer(d, name) {
     const label = (p) => (LANG === 'fr' ? (p.navLabel_fr || p.title_fr || p.title) : (p.navLabel || p.title || p.title_fr)) || (p.isHome || p.slug === '' ? T.home : p.slug);
     const map = pages.length > 1
         ? pages.filter(p => p.showInNav !== false).map(p => `<a href="${href(p)}" data-page-id="${p.id}">${esc(label(p))}</a>`).join('')
-        : [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean).map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join('');
+        : [d.services.length && ['#services', T.services], d._about && ['#about', T.about], d._team && ['#team', T.team], d._reviews && ['#reviews', T.reviews], ...customLinks(d), ['#contact', T.contact]].filter(Boolean).map(([h, l]) => `<a href="${h}">${esc(l)}</a>`).join('');
     const services = d.services.slice(0, 6).map(s => { const p = pageOfService(d, s); return p ? `<a href="${esc(href(p))}" data-page-id="${esc(p.id)}">${esc(pick(s, 'title'))}</a>` : `<a href="#services">${esc(pick(s, 'title'))}</a>`; }).join('');
     const about = String(pick(d, 'heroSubhead') || pick(d, 'aboutText') || '').split('\n')[0];
     const blurb = about.length > 170 ? `${about.slice(0, 167).replace(/\s+\S*$/, '')}…` : about;
@@ -871,16 +976,19 @@ function footer(d, name) {
         </div>
         <div class="bottom"><span>© ${year} ${esc(name)}. ${esc(T.rights)}</span><a href="#top" class="ft-top">${esc(T.ftTop)} ${icon('arrow_upward')}</a><a href="https://solutionsquasar.ca" target="_blank" rel="noopener">${esc(T.credit)}</a></div>
     </div></footer>
-    <div class="mbar">
-        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn ${VERT ? 'btn-primary' : 'btn-light'}" data-call>${icon('call')} ${esc(T.call)}</a>
-        <a href="#contact" class="btn ${VERT ? 'btn-light' : 'btn-primary'}" data-chat>${icon('chat')} ${esc(T.write)}</a>
-        <button type="button" class="btn btn-light mbar-menu" id="mbar-menu" aria-label="${T.menu}" aria-controls="drawer" aria-expanded="false">${icon('menu')}</button>
-    </div>`;
+    <!-- Bottom bar: Call / Write stay neutral, only the main button (hero CTA) has the brand colour -->
+    <div class="mbar" data-mode="${mbarMode(MBAR_LAYOUT === 'smart' ? 'classic' : MBAR_LAYOUT)}">
+        <a ${VERT ? VERT.targets().help : 'href="#contact"'} class="btn btn-primary mb-cta"><span class="mb-tx">${esc(cta(d))}</span></a>
+        <a href="${d.phone ? `tel:${esc(telOf(d.phone))}` : '#contact'}" class="btn btn-light" data-call aria-label="${esc(T.call)}">${icon('call')} <span class="mb-tx">${esc(T.call)}</span></a>
+        <a href="#contact" class="btn btn-light" data-chat aria-label="${esc(T.write)}">${icon('chat')} <span class="mb-tx">${esc(T.write)}</span></a>
+        </div>
+    <div class="mbar mbar-side"><button type="button" class="btn btn-light mbar-menu" id="mbar-menu" aria-label="${T.menu}" aria-controls="drawer" aria-expanded="false">${icon('menu')}</button></div>`;
 }
 
 // ---------- behaviour ----------
 // Live AI agent (chat bubble), mounted once per page
 let AGENT = null, VOICE = null, CTA = null;
+let MBAR_IN = 0;
 
 // The logo is never squeezed: when the links do not fit on one line beside the logo and the buttons (long labels,
 // mid-size screens), the last links are hidden one by one and the menu button appears beside the bar for them
@@ -1002,18 +1110,76 @@ function wirePageLinks(root, d) {
 }
 
 let lastY = 0;
+// Bottom bar layout shown: 'contact' (call · write · ☰), 'cta' (hero button + icons) or 'cta-min' (hero button + ☰)
+function mbarMode(layout) { return { 'cta-icons': 'cta', 'cta-menu': 'cta-min' }[layout] || 'contact'; }
+function setMbarMode() {
+    const bar = document.querySelector('.mbar');
+    if (!bar) return;
+    let mode = mbarMode(MBAR_LAYOUT);
+    // Smart: never two copies of the main button on screen. The bar shows it as soon as the hero's own button is
+    // out of view — hidden under the top bar, scrolled past, or behind the bottom bar (no hero: right away)
+    if (MBAR_LAYOUT === 'smart') {
+        const h = document.querySelector('.hero'), b = h?.querySelector('.btn-primary') || h;
+        if (!b) mode = 'cta';
+        else {
+            // The hero's text moves on scroll and the hero clips it: only the part inside the hero counts
+            const r = b.getBoundingClientRect(), hr = h.getBoundingClientRect(), hdr = document.getElementById('hdr');
+            const top = Math.max(0, hr.top, hdr ? hdr.getBoundingClientRect().bottom : 0), bottom = Math.min(innerHeight - bar.offsetHeight, hr.bottom);
+            mode = r.bottom > top && r.top < bottom ? 'contact' : 'cta';
+        }
+    }
+    if (bar.dataset.mode !== mode) bar.dataset.mode = mode;
+}
+let mbarRecheck = 0;
 const onScroll = () => {
+    setMbarMode();
+    // …and once the hero's scroll effect has settled
+    clearTimeout(mbarRecheck); mbarRecheck = setTimeout(setMbarMode, 450);
     document.getElementById('hdr')?.classList.toggle('solid', scrollY > 30 || !document.body.classList.contains('hero-full'));
-    // Mobile: the design switcher hides while scrolling down, comes back when scrolling up
-    const sw = document.querySelector('.dswitch');
-    if (sw) sw.classList.toggle('away', scrollY > 200 && scrollY > lastY + 2);
     // Phone: the top bar goes away too while scrolling down (the bottom bar has the actions), back when scrolling up
     const hdr = document.getElementById('hdr');
     if (hdr && Math.abs(scrollY - lastY) > 2) hdr.classList.toggle('away', innerWidth <= 680 && scrollY > 200 && scrollY > lastY && !document.getElementById('drawer')?.classList.contains('open'));
+    // Mobile: the design switcher hides while scrolling down, comes back when scrolling up
+    const sw = document.querySelector('.dswitch');
+    if (sw) {
+        // Phone: the Quasar bar sits at the top and only shows once the prospect has scrolled past the hero
+        // (never between the hero's buttons and the site's bottom bar); it slides under the header when the header is shown
+        const phone = innerWidth <= 680;
+        const pastHero = scrollY > innerHeight * 0.75;
+        sw.classList.toggle('ds-hidden', phone && !pastHero);
+        if (phone) {
+            const hdrEl = document.getElementById('hdr');
+            const hdrShown = hdrEl && !hdrEl.classList.contains('away');
+            sw.style.setProperty('--ds-top', hdrShown ? `${hdrEl.offsetHeight}px` : '0px');
+            sw.classList.remove('away');
+        } else {
+            sw.style.removeProperty('--ds-top');
+            sw.classList.toggle('away', scrollY > 200 && scrollY > lastY + 2);
+        }
+    }
     if (Math.abs(scrollY - lastY) > 2) lastY = scrollY;
 };
 let closeDrawer = () => { };
 addEventListener('scroll', onScroll, { passive: true });
+// A refresh always starts at the top of the page: the browser does not put back the old scroll position, and links
+// to a section of the page (#contact, #services…) scroll there without leaving the #… in the address
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest?.('a[href^="#"]');
+    if (!a || a.dataset.pageId || a.target === '_blank') return;
+    const id = a.getAttribute('href').slice(1);
+    // Buttons toward the contact section (Prendre rendez-vous…) open straight on the form, not on the section's
+    // heading, details and map above it; plain menu links still go to the section
+    const form = id === 'contact' && a.classList.contains('btn') && document.getElementById('form-card');
+    const el = form || (id === 'top' ? document.body : id && document.getElementById(id));
+    if (!el) return;
+    e.preventDefault();
+    const smooth = !document.documentElement.classList.contains('rm');
+    if (id === 'top') scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    else el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+    if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+});
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { document.getElementById('lightbox').hidden = true; closeDrawer(); } });
 
 let ERP_LANG = null;   // demo.erpLang (ERP editor › Langue de la démo ERP): the ERP demo's language, else the site's
@@ -1024,7 +1190,7 @@ function switcher(designs, current, d) {
     return `<div class="dswitch" role="group" aria-label="${esc(T.pickDesign)}">
         ${designs.length > 1 ? `<span class="lbl">${esc(T.pickDesign)}</span>` : ''}
         ${designs.length < 2 ? '' : designs.map((x, i) => `<button type="button" data-design="${i}" class="${i === current ? 'on' : ''}" aria-pressed="${i === current}" ${x.name ? `title="${esc(x.name)}"` : ''}>${designs.length > 3 ? `${i + 1}` : `<span class="ds-word">Design </span>${i + 1}`}${i === 0 ? ` <em>★${designs.length > 3 ? '' : ` ${esc(T.recommended)}`}</em>` : ''}</button>`).join('')}
-        <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')} ERP</a>
+        <a class="erp-link" href="${erpUrl(d, current)}">${icon('dashboard')}<span class="erp-lbl">${esc(T.yourSoftware || 'Your software')}</span></a>
         ${priceBadge ? `<button type="button" class="ds-price-btn" data-qcta-offer title="${esc(ui() === 'fr' ? 'Voir l’offre et les bénéfices' : 'See offer and outcomes')}"><span class="ds-price-tag">${esc(priceBadge)}</span><span class="ds-price-short">${esc(priceBadge.replace(/^À partir de /, 'Dès ').replace(/^Starting from /, 'From '))}</span><span class="ds-price-hint">${esc(LANG === 'fr' ? 'Sur mesure' : 'Custom')}</span><span class="material-icons-round">arrow_forward</span></button>` : ''}
         ${CTA ? CTA.buttonHtml('ds-cta') : ''}
     </div>`;
@@ -1033,14 +1199,19 @@ function switcher(designs, current, d) {
 function setupForm(d) {
     const form = document.getElementById('lead-form');
     if (!form) return;
+    // Booking on: free slots of the next days, held when the request is sent (preview: no slot is held)
+    BOOKER = BOOK ? BOOKING.mountBooking({ cfg: BOOK, lang: ui(), loadTaken: () => (PREVIEW || !d.id ? Promise.resolve(new Set()) : takenSlots(d.id)) }) : null;
+    const booked = (slot) => (slot ? `<p class="bk-ok">${icon('event_available')} ${esc(BOOKING.bookingText(ui()).ok)} — ${esc(BOOKING.formatSlot(slot, ui()))}</p>` : '');
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         const bad = [...form.querySelectorAll('[required]')].find(i => !i.value.trim() || (i.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(i.value)));
         if (bad) { bad.focus(); bad.style.borderColor = '#ef4444'; return; }
+        if (BOOKER && !BOOKER.require()) return;
+        const slot = BOOKER?.value() || '';
         const btn = form.querySelector('[type=submit]');
         // ERP preview: the real answer, but no request is created
         if (PREVIEW) {
-            document.getElementById('form-card').innerHTML = `<div class="success"><div class="ok">${icon('check')}</div><h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p></div>`;
+            document.getElementById('form-card').innerHTML = `<div class="success"><div class="ok">${icon('check')}</div><h3>${esc(T.okTitle)}</h3>${booked(slot)}<p>${esc(T.okText)}</p></div>`;
             return;
         }
         btn.disabled = true; btn.textContent = T.sending;
@@ -1055,13 +1226,26 @@ function setupForm(d) {
             return;
         }
         const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang: ES ? 'en' : LANG, status: 'NEW', createdAt: serverTimestamp() };
+        if (slot) lead.slot = slot;
         try {
-            const added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
+            let added;
+            if (slot) {
+                // The request and the slot's hold in one write: refused if someone took the slot meanwhile
+                added = doc(collection(db, 'demos', d.id, 'mockup_appointments'));
+                const batch = writeBatch(db);
+                batch.set(added, lead);
+                batch.set(doc(db, 'demos', d.id, 'booked_slots', slot), { createdAt: serverTimestamp() });
+                try { await batch.commit(); } catch (err) {
+                    if (err?.code !== 'permission-denied') throw err;
+                    btn.disabled = false; btn.innerHTML = `${esc(T.send)} ${icon('arrow_forward')}`;
+                    return BOOKER.taken();
+                }
+            } else added = await addDoc(collection(db, 'demos', d.id, 'mockup_appointments'), lead);
             fetch(`/api/demos/${encodeURIComponent(d.id)}/mockup-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: added.id }) }).catch(e => console.warn('Mockup email failed:', e));
             const erp = erpUrl(d, (Number(new URLSearchParams(location.search).get('design')) || 1) - 1);
             document.getElementById('form-card').innerHTML = `<div class="success">
                 <div class="ok">${icon('check')}</div>
-                <h3>${esc(T.okTitle)}</h3><p>${esc(T.okText)}</p>
+                <h3>${esc(T.okTitle)}</h3>${booked(slot)}<p>${esc(T.okText)}</p>
                 <div class="erp-box"><p>${esc(T.erpPrompt)}</p><a class="btn btn-dark" href="${erp}" target="_blank">${icon('dashboard')} ${esc(T.erpBtn)}</a></div>
             </div>`;
         } catch (err) {
@@ -1080,6 +1264,33 @@ function notFound() {
     document.getElementById('app').innerHTML = `<div class="notfound"><div><h1>${esc(T.notFound)}</h1><p>${esc(T.notFoundText)}</p></div></div>`;
     hideLoader();
 }
+// As soon as the demo is known: the loader takes its colours, logo and name (and remembers them for the next visit)
+function brandLoader(raw, slug) {
+    const l = document.getElementById('demo-loader');
+    if (!l || !raw) return;
+    try { applyBrand(classicDesigns(raw)[0]); } catch (_) { return; }
+    const name = String(raw.clinicName || '').trim();
+    // Dark background: the logo's light version, a pale logo as is, any other logo on a white chip
+    const darkUrl = safeUrl(raw.logo?.darkUrl);
+    const pale = ['light', 'mixed'].includes(raw.logoTone?.tone) && raw.logoTone.url === raw.logoUrl;
+    const mobUrl = safeUrl(raw.logoUrl) && matchMedia('(max-width: 680px)').matches ? safeUrl(raw.logoMobileUrl) : '';
+    const logo = raw.logo?.show === 'name' ? '' : mobUrl || darkUrl || safeUrl(raw.logoUrl);
+    const chip = !!logo && logo !== darkUrl && !pale;
+    l.querySelector('.ld-name').textContent = name;
+    const img = l.querySelector('.ld-logo img');
+    if (logo && img.getAttribute('src') !== logo) { img.onerror = () => l.classList.remove('has-logo'); img.src = logo; }
+    l.classList.toggle('has-logo', !!logo);
+    l.classList.toggle('ld-chip', chip);
+    l.classList.add('branded');
+    // Tab: the business's name and icon while the rest loads (render() then adds the headline)
+    const fav = safeUrl(raw.faviconUrl) || safeUrl(raw.logoUrl) || '';
+    if (name) document.title = name;
+    if (fav) document.getElementById('demo-favicon').href = fav;
+    if (slug) {
+        const cs = document.documentElement.style;
+        try { localStorage.setItem(`qd-brand:${slug.toLowerCase()}`, JSON.stringify({ dark: cs.getPropertyValue('--dark'), accent: cs.getPropertyValue('--accent'), name, logo, chip, fav })); } catch (_) { }
+    }
+}
 function hideLoader() {
     const l = document.getElementById('demo-loader');
     if (!l) return;
@@ -1090,10 +1301,10 @@ function hideLoader() {
 function ensureShell() {
     if (document.getElementById('app')) return;
     document.querySelectorAll('link[rel=stylesheet][href*="/demo/style.css"]').forEach(l => l.remove());
-    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=21"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="/demo/site.css?v=37"><link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">');
     if (!document.querySelector('meta[name=description]')) document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
     if (!document.getElementById('demo-favicon')) document.head.insertAdjacentHTML('beforeend', '<link rel="icon" id="demo-favicon" href="/demo/assets/images/logo.png">');
-    document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="loader-ring"></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
+    document.body.innerHTML = '<div id="app"></div><div id="demo-loader"><div class="ld-brand"><span class="ld-logo"><img alt=""></span><div class="ld-name"></div></div><div class="ld-bar"><i></i></div></div><div id="lightbox" hidden><button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button><img alt=""></div>';
 }
 
 /** Draft sent by the ERP editor: { type: 'quasar-demo-preview', demo, focus: section id, lang, page: page id }. */
@@ -1126,6 +1337,7 @@ function previewMode() {
         if (PREVIEW_FULL && demo.pricing?.enabled) await loadOfferPrice();
         await loadSections(demo);
         await loadVertical(demo);
+        await loadBooking(demo);
         PREVIEW_LANG = lang === 'fr' || lang === 'en' ? lang : null;
         const y = restore ? Number(restore.y) || 0 : scrollY;
         render(demo, PREVIEW_DESIGN, page || restore?.page);
@@ -1145,6 +1357,7 @@ async function load() {
     if (EXPORT) {
         try {
             const raw = await (await fetch(EXPORT.data || '/site.json', { cache: 'no-cache' })).json();
+            brandLoader(raw);
             if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
             TT.fr.credit = 'Site Web conçu par Solutions Quasar'; TT.en.credit = 'Website by Solutions Quasar';
             await loadSections(raw);
@@ -1184,8 +1397,27 @@ async function load() {
     }
 
     if (!raw) return notFound();
+    // Site template chosen by hand in the ERP (Design › Modèle de site): the med spa page, which puts /d/<slug> back
+    if (raw.siteDesign === 'medspa' && (id || raw.id)) {
+        const u = new URLSearchParams(location.search); u.set('id', id || raw.id); if (slug) u.set('slug', slug.toLowerCase());
+        return location.replace(`/demo/medspa/?${u}`);
+    }
+    brandLoader(raw, slug);
 
     try {
+        await prepare(raw);
+        render(raw);
+    } catch (e) {
+        console.error('Demo load failed:', e);
+        return notFound();
+    }
+    if (id || raw.id) liveUpdates(id || raw.id);
+}
+
+// Settings not saved yet, carried in the address, then what the demo needs before it is drawn
+async function prepare(raw, fromUrl = true) {
+    // Live updates (saved data, editor draft) win over the settings carried in the address
+    if (fromUrl) {
         // Preview of a selection not saved yet (ERP editor › "Voir sur le site"): ?designs=<JSON in base64url>
         // Widget settings not saved yet (ERP › Marque › Widget › "Voir sur le site"): ?widget=<JSON in base64url>
         if (params.get('logo')) { try { raw.logo = JSON.parse(decodeURIComponent(escape(atob(params.get('logo').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
@@ -1196,15 +1428,71 @@ async function load() {
         if (params.get('mbar')) { try { raw.mbar = JSON.parse(decodeURIComponent(escape(atob(params.get('mbar').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('nav')) { try { raw.nav = JSON.parse(decodeURIComponent(escape(atob(params.get('nav').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
         if (params.get('widget')) { try { raw.widget = JSON.parse(decodeURIComponent(escape(atob(params.get('widget').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
+        // Heading font not saved yet (font comparison page, ERP preview): ?font=<FONTS key>
+        if (FONTS[params.get('font')]) raw.headingFont = params.get('font');
         if (params.get('designs')) { try { raw.designs = JSON.parse(decodeURIComponent(escape(atob(params.get('designs').replace(/-/g, '+').replace(/_/g, '/'))))); } catch (_) { } }
-        if (Array.isArray(raw.designs) && raw.designs.length) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
-        if (raw.pricing && raw.pricing.enabled !== false) await loadOfferPrice();
-        await loadSections(raw);
-        await loadVertical(raw);
-        render(raw);
-    } catch (e) {
-        console.error('Demo load failed:', e);
-        notFound();
+    }
+    if (Array.isArray(raw.designs) && raw.designs.length && !CATALOG) CATALOG = await import('/demo/heroes/catalog.js').catch(() => null);
+    if (raw.pricing && raw.pricing.enabled !== false) await loadOfferPrice();
+    await loadSections(raw);
+    await loadVertical(raw);
+    await loadBooking(raw);
+}
+
+// Saved in the ERP → the open demo redraws itself (same page, same design, same scroll), no reload needed.
+// Fields the server writes on its own (visits, video, presence…) are ignored, so a visit never redraws the page.
+const VOLATILE = new Set(['tracking', 'video', 'presence', 'discovery', 'erp', 'voice', 'lastExport', 'leadId', 'lead_id', 'demo_id', 'status', 'failed', 'leadsCreated', 'updatedAt', 'updated_at', 'lastSavedAt', 'logoTone']);
+const contentKey = (data) => JSON.stringify(Object.keys(data).filter(k => !VOLATILE.has(k)).sort().map(k => [k, data[k]]));
+// The ERP editor open in another tab of this browser also sends its draft (not saved yet) on 'quasar-demo-live':
+// the page shows it at once, with a small "draft" tag, and goes back to the saved demo when the editor closes.
+function liveUpdates(id) {
+    let key = null, busy = Promise.resolve(), saved = null, draftOn = false, pending = null;
+    const redraw = (data, fade) => {
+        pending = data;   // only the latest one is drawn
+        busy = busy.then(async () => {
+            if (pending !== data) return;
+            const raw = JSON.parse(JSON.stringify({ ...data, id }));
+            await prepare(raw, false);
+            if (pending !== data) return;
+            const y = scrollY, app = document.getElementById('app');
+            if (fade) { app.style.transition = 'opacity .18s ease'; app.style.opacity = '0'; await new Promise(r => setTimeout(r, 180)); }
+            render(raw, (Number(new URL(location.href).searchParams.get('design')) || 1) - 1, ACTIVE_PAGE_ID);
+            scrollTo({ top: y, behavior: 'instant' });
+            document.querySelectorAll('.reveal').forEach(el => { const r = el.getBoundingClientRect(); if (r.top < innerHeight) el.classList.add('in'); });
+            app.style.opacity = '1';
+        }).catch(e => console.warn('Live demo update failed:', e));
+    };
+    const tag = (on) => {
+        let t = document.getElementById('qd-draft-tag');
+        if (!on) return t?.remove();
+        if (t) return;
+        t = document.createElement('div');
+        t.id = 'qd-draft-tag';
+        t.textContent = LANG === 'fr' ? 'Aperçu de l’éditeur · non enregistré' : 'Editor preview · not saved';
+        t.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147483000;background:rgba(17,17,17,.85);color:#fff;font:600 12px/1 system-ui,sans-serif;padding:7px 12px;border-radius:999px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.3)';
+        document.body.appendChild(t);
+    };
+    try {
+        onSnapshot(doc(db, 'demos', id), (snap) => {
+            if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+            const data = snap.data();
+            const k = contentKey(data);
+            saved = data;
+            // The template was switched to the med spa page and saved: reloading lands there (see load())
+            if (data.siteDesign === 'medspa') return location.reload();
+            if (key === null) { key = k; return; }   // first answer = what is already on screen
+            if (k === key) return;
+            key = k;
+            if (!draftOn) redraw(data, true);       // while the editor is open, its draft is what is shown
+        }, (e) => console.warn('Live demo updates unavailable:', e));
+    } catch (e) { console.warn('Live demo updates unavailable:', e); }
+    if ('BroadcastChannel' in window) {
+        new BroadcastChannel('quasar-demo-live').addEventListener('message', (e) => {
+            const m = e.data;
+            if (!m || m.id !== id) return;
+            if (m.type === 'draft' && m.demo) { draftOn = true; tag(true); redraw(m.demo, false); }
+            if (m.type === 'end' && draftOn) { draftOn = false; tag(false); if (saved) redraw(saved, true); }
+        });
     }
 }
 
@@ -1226,10 +1514,20 @@ function switchDesign(i) {
 }
 
 function setLanguage(raw) {
-    ES = raw.lang2 === 'es';
+    L2 = ['es', 'ko'].includes(raw.lang2) ? raw.lang2 : 'fr';
+    ES = L2 !== 'fr';
     LANG = PREVIEW_LANG || URL_LANG || demoLang(raw);
     T = TT[ui()];
     document.documentElement.lang = ui();
+    if (ui() === 'ko' && !document.getElementById('ko-font')) {
+        // Many heading fonts have no Hangul: Noto Sans KR fills in the missing glyphs
+        const l = document.createElement('link'); l.id = 'ko-font'; l.rel = 'stylesheet';
+        l.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap';
+        document.head.appendChild(l);
+        const st = document.createElement('style'); st.id = 'ko-font-fallback';
+        st.textContent = `html[lang="ko"] body { word-break: keep-all; }`;
+        document.head.appendChild(st);
+    }
 }
 
 function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targetPageId = null) {
@@ -1249,6 +1547,8 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
     HERO?.destroy?.(); HERO = null;
     const d = { ...raw, services: (raw.services || []).filter(s => s && (s.title || s.title_fr)), reviews: (raw.reviews || []).filter(r => r && r.quote && r.author), gallery: (raw.gallery || []).filter(safeUrl) };
     d._reviews = d.reviews.length > 0;
+    d.team = (Array.isArray(raw.team) ? raw.team : []).filter(m => m && String(m.name || '').trim()).slice(0, 12);
+    d._team = d.team.length > 0;
     d._gallery = d.gallery.length > 0;
     d._about = !!pick(d, 'aboutText');
     const name = d.clinicName || 'Demo';
@@ -1305,6 +1605,7 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
         let homeParts = VERT ? mainContent : hero(d, name) + proof(d) + slot('hero');
         if (VERT) { /* drawn above */ } else if (!homeSecs || homeSecs.includes('services')) homeParts += services(d) + slot('services');
         if (!VERT && (!homeSecs || homeSecs.includes('about'))) homeParts += about(d, name, !!proof(d)) + slot('about');
+        if (!VERT && teamAuto(homeSecs)) homeParts += team(d);
         if (!VERT && (!homeSecs || homeSecs.includes('gallery'))) homeParts += gallery(d) + slot('gallery');
         if (!VERT && (!homeSecs || homeSecs.includes('reviews'))) homeParts += reviews(d) + slot('reviews');
         if (!VERT && (!homeSecs || homeSecs.includes('contact'))) homeParts += contact(d);
@@ -1329,6 +1630,10 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
     // The chat widget follows the design shown: light or dark, the site's font and corners (ERP › Marque › Widget)
     AGENT?.theme?.({ dark: D.style === 'immersive', font: 'var(--font-body)', radius: D.cardRadius });
     wire(d);
+    // Mobile bottom bar: rises from the bottom a few seconds after arrival, once per visit (redraws keep it shown)
+    // The top bar sliding in or out can cover or uncover the hero's button without a scroll: check again then
+    document.getElementById('hdr')?.addEventListener('transitionend', setMbarMode);
+    if (!MBAR_IN) MBAR_IN = setTimeout(() => document.documentElement.classList.add('mbar-in'), document.documentElement.classList.contains('rm') ? 0 : 2500);
     onScroll();
     // Arriving with #section in the address (menu link from another page): the page is built after loading, so
     // the browser could not scroll there itself — once, after the first render
@@ -1336,10 +1641,14 @@ function render(raw, designIndex = (Number(params.get('design')) || 1) - 1, targ
         hashDone = true;
         const el = document.getElementById(location.hash.slice(1));
         if (el) setTimeout(() => el.scrollIntoView({ block: 'start' }), 60);
+        // Gone from the address once used: a refresh starts at the top of the page
+        history.replaceState(history.state, '', location.pathname + location.search);
     }
     // Classic hero: its photo keeps the chosen focal point in view when cropped (phones)
     const f = D.params?.focus;
-    if (f) document.querySelectorAll('.hero .bg img, .hero .bg video, .hero-photo img, .hero-photo video').forEach(i => { i.style.objectPosition = `${f.x}% ${f.y}%`; });
+    // (not the portrait mobile photo: it is made for the phone, so it stays centred there)
+    const mobPhoto = matchMedia(PHONE).matches;
+    if (f) document.querySelectorAll('.hero .bg img, .hero .bg video, .hero-photo img, .hero-photo video').forEach(i => { if (!(mobPhoto && (i.closest('.hero-pic') || i.hasAttribute('data-mob')))) i.style.objectPosition = `${f.x}% ${f.y}%`; });
     hideLoader();
 }
 

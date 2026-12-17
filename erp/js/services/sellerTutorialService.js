@@ -7,6 +7,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'rocket_launch',
         color: '#DFA53A',
+        en: {"badge": "Welcome", "title": "Your Quasar Seller Portal", "desc": "Your goal is simple: contact businesses that already received a custom web demo and book them a <strong>discovery call</strong> with the Quasar team.", "bullets": ["Works on <strong>phone and computer</strong>, synced <strong>live</strong>.", "Each time a prospect is assigned to you, you get an <strong>SMS</strong> with a direct link to their card."]},
         badge: 'Bienvenue',
         title: 'Votre Espace Vendeur Quasar',
         desc: 'Votre objectif est simple : contacter les entreprises qui ont déjà reçu une démo web personnalisée et leur fixer un <strong>appel de découverte</strong> avec l\'équipe Quasar.',
@@ -18,6 +19,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'view_list',
         color: '#38BDF8',
+        en: {"badge": "Organization", "title": "Your follow-up tabs", "desc": "Only your assigned prospects, sorted by what to do next:", "bullets": ["<strong>To call</strong>: your new prospects to contact first.", "<strong>Call back / No answer</strong>: prospects you are following up with.", "<strong>📅 Calendar</strong>: all your scheduled follow-up calls and booked meetings."]},
         badge: 'Organisation',
         title: 'Vos onglets de suivi',
         desc: 'Retrouvez uniquement vos prospects attribués, classés par priorité d\'action :',
@@ -30,6 +32,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'call',
         color: '#4ADE80',
+        en: {"badge": "The call", "title": "Call with the built-in script", "desc": "On each prospect card, the script adapts to the client's language (FR or EN):", "bullets": ["Opener: <em>“Hi, I sent you a web demo for [Business], did you get a chance to see it?”</em>", "Click <strong>Call from the ERP</strong> (or the green <strong>Call</strong> button at the bottom on mobile) to start the call right away."]},
         badge: 'L\'appel',
         title: 'Appelez avec le script intégré',
         desc: 'Sur chaque fiche prospect, le script s\'adapte automatiquement à la langue du client (FR ou EN) :',
@@ -41,6 +44,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'textsms',
         color: '#A78BFA',
+        en: {"badge": "Context & SMS", "title": "SMS history & resending the demo", "desc": "Before calling, check past exchanges with the prospect to tailor your pitch:", "bullets": ["<strong>💬 SMS</strong> (bottom button on mobile, floating widget bottom-right on computer): read the history and text the prospect directly.", "<strong>🌐 Demo</strong>: open the prospect's demo or <strong>resend the link by SMS in 1 click</strong> if they can't find it."]},
         badge: 'Contexte & SMS',
         title: 'Historique SMS & renvoi de démo',
         desc: 'Avant d\'appeler, consultez les échanges déjà eus avec le prospect pour adapter votre discours :',
@@ -52,6 +56,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'event_available',
         color: '#FB923C',
+        en: {"badge": "Conversion & Follow-up", "title": "Book the meeting or schedule a follow-up", "desc": "At the end of each call, record the outcome right on the card:", "bullets": ["<strong>Interested prospect → 📅 Book</strong>: pick a free slot in Quasar's calendar and confirm the discovery meeting in 10 seconds.", "<strong>No answer / Call back</strong>: write a quick note and click <strong>+2 h</strong> or <strong>Tomorrow 10am</strong> → <em>Add to calendar</em>."]},
         badge: 'Conversion & Relance',
         title: 'Booker le RDV ou planifier une relance',
         desc: 'À la fin de chaque appel, enregistrez le résultat directement sur la fiche :',
@@ -63,6 +68,7 @@ const TUTORIAL_STEPS = [
     {
         icon: 'phone_in_talk',
         color: '#22D3EE',
+        en: {"badge": "Pro tip", "title": "Get callbacks on your cell phone", "desc": "When one of your prospects calls back the Quasar number that texted them (Canada or USA), the call is automatically forwarded to your cell:", "bullets": ["While your phone rings, you get an <strong>instant SMS with the prospect's name and card</strong>.", "When you pick up, a voice message says <em>“Quasar prospect call: [Name]”</em> before connecting you (and if you miss the call, you get an SMS alert)."]},
         badge: 'Astuce Pro',
         title: 'Recevez les rappels sur votre cellulaire',
         desc: 'Lorsqu\'un de vos prospects rappelle le numéro Quasar qui lui a envoyé son SMS (Canada ou USA), l\'appel est automatiquement redirigé vers votre GSM :',
@@ -72,6 +78,11 @@ const TUTORIAL_STEPS = [
         ]
     }
 ];
+
+const tutLang = () => {
+    try { const s = localStorage.getItem('erp_lang'); if (s === 'fr' || s === 'en') return s; } catch (_) { }
+    return /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+};
 
 function storageKey(sellerId) {
     return `quasar_seller_tutorial_done_${sellerId || 'default'}`;
@@ -122,7 +133,7 @@ export function openSellerTutorialModal(me = null) {
     const bg = document.createElement('div');
     bg.id = 'sp-tutorial-modal';
     bg.className = 'spt-bg';
-    bg.innerHTML = `<div class="spt-card" role="dialog" aria-modal="true" aria-label="Guide de démarrage Vendeur Quasar"></div>`;
+    bg.innerHTML = `<div class="spt-card" role="dialog" aria-modal="true" aria-label="${tutLang() === 'en' ? 'Quasar seller getting started guide' : 'Guide de démarrage Vendeur Quasar'}"></div>`;
 
     const card = bg.querySelector('.spt-card');
 
@@ -132,7 +143,8 @@ export function openSellerTutorialModal(me = null) {
     };
 
     const render = () => {
-        const s = TUTORIAL_STEPS[step];
+        const en = tutLang() === 'en';
+        const s = en ? { ...TUTORIAL_STEPS[step], ...TUTORIAL_STEPS[step].en } : TUTORIAL_STEPS[step];
         const isFirst = step === 0;
         const isLast = step === TUTORIAL_STEPS.length - 1;
         card.innerHTML = `
@@ -140,7 +152,7 @@ export function openSellerTutorialModal(me = null) {
                 <div class="spt-ico" style="color:${s.color};background:${s.color}1F;border-color:${s.color}55;">
                     <span class="material-icons">${s.icon}</span>
                 </div>
-                <span class="spt-badge">Étape ${step + 1} / ${TUTORIAL_STEPS.length} · ${s.badge}</span>
+                <span class="spt-badge">${en ? 'Step' : 'Étape'} ${step + 1} / ${TUTORIAL_STEPS.length} · ${s.badge}</span>
                 <h2 class="spt-title">${s.title}</h2>
                 <p class="spt-desc">${s.desc}</p>
             </div>
@@ -151,10 +163,10 @@ export function openSellerTutorialModal(me = null) {
                 ${TUTORIAL_STEPS.map((_, i) => `<span class="spt-dot ${i === step ? 'on' : ''}" data-dot="${i}"></span>`).join('')}
             </div>
             <div class="spt-foot">
-                <button type="button" class="spt-btn ghost" id="spt-skip">${isLast ? '' : 'Passer'}</button>
+                <button type="button" class="spt-btn ghost" id="spt-skip">${isLast ? '' : (en ? 'Skip' : 'Passer')}</button>
                 <div style="display:flex;gap:8px;">
-                    ${!isFirst ? `<button type="button" class="spt-btn" id="spt-prev">← Précédent</button>` : ''}
-                    <button type="button" class="spt-btn gold" id="spt-next">${isLast ? 'C\'est parti ! ✓' : 'Suivant →'}</button>
+                    ${!isFirst ? `<button type="button" class="spt-btn" id="spt-prev">${en ? '← Back' : '← Précédent'}</button>` : ''}
+                    <button type="button" class="spt-btn gold" id="spt-next">${isLast ? (en ? 'Let\'s go! ✓' : 'C\'est parti ! ✓') : (en ? 'Next →' : 'Suivant →')}</button>
                 </div>
             </div>
         `;

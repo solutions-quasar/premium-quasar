@@ -560,6 +560,38 @@ button {
 }
 
 /* Services */
+#explainer {
+    padding: var(--section-pad) 0 0;
+}
+
+.explainer-head {
+    text-align: center;
+    max-width: 760px;
+    margin: 0 auto 2.5rem;
+}
+
+.explainer-sub {
+    color: var(--text-muted);
+    margin-top: 1rem;
+}
+
+.explainer-frame {
+    max-width: 1100px;
+    margin: 0 auto;
+    border-radius: 18px;
+    overflow: hidden;
+    border: 1px solid rgba(223, 165, 58, 0.35);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), 0 0 60px rgba(223, 165, 58, 0.08);
+    background: #000;
+}
+
+.explainer-frame video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+}
+
 #services {
     padding: var(--section-pad) 0;
 }
@@ -949,16 +981,12 @@ footer {
     flex-wrap: wrap;
     gap: 1rem;
     font-size: 0.85rem;
-    color: var(--text-muted);
-    opacity: 0.7;
+    color: #B4BAC6;
+    opacity: 1;
 }
 
 .footer-bottom a {
-    color: var(--text-muted);
-}
-
-.footer-bottom a:hover {
-    color: var(--gold);
+    color: #C2C8D4;
 }
 
 .footer-bottom a:hover {
@@ -1489,4 +1517,205 @@ footer {
     border: none !important;
     background: none !important;
     content: none !important;
+}
+
+/* ==========================================================================
+   SEO, BREADCRUMBS, RELATED SERVICES, ACCESSIBILITY & PERFORMANCE
+   ========================================================================== */
+
+.breadcrumb-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+    margin-bottom: 1.25rem;
+}
+
+.breadcrumb-nav a {
+    color: var(--text-muted);
+    text-decoration: none;
+}
+
+.breadcrumb-nav a:hover {
+    color: var(--gold);
+}
+
+.breadcrumb-nav .crumb-sep {
+    opacity: 0.5;
+}
+
+.breadcrumb-nav .crumb-current {
+    color: var(--gold-light);
+    font-weight: 500;
+}
+
+/* Service Value Prop / Problems / Benefits Band */
+.service-overview-section {
+    padding: clamp(3rem, 6vh, 5rem) 0;
+    background: var(--bg-card);
+    border-top: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.service-overview-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+}
+
+@media (max-width: 900px) {
+    .service-overview-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.service-overview-card {
+    background: var(--bg-dark);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 1.75rem;
+    transition: border-color 0.25s ease, transform 0.25s ease;
+}
+
+.service-overview-card:hover {
+    border-color: var(--border-gold);
+    transform: translateY(-3px);
+}
+
+.service-overview-card h2 {
+    font-size: 1.25rem;
+    margin: 0.5rem 0 0.85rem;
+    color: var(--text-main);
+}
+
+.service-overview-card p {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    line-height: 1.6;
+}
+
+.service-overview-card ul {
+    margin-top: 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.service-overview-card li {
+    color: var(--text-muted);
+    font-size: 0.93rem;
+    padding-left: 1.25rem;
+    position: relative;
+}
+
+.service-overview-card li::before {
+    content: "✓";
+    position: absolute;
+    left: 0;
+    color: var(--gold);
+    font-weight: 700;
+}
+
+/* Related Services Internal Linking Band */
+.related-services-section {
+    padding: clamp(3rem, 6vh, 4.5rem) 0;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.related-services-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 1.25rem;
+    margin-top: 2rem;
+}
+
+.related-service-link {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1.4rem 1.5rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    transition: border-color 0.25s ease, transform 0.25s ease, background 0.25s ease;
+}
+
+.related-service-link:hover {
+    border-color: var(--border-gold);
+    background: var(--bg-card-hover);
+    transform: translateY(-3px);
+}
+
+.related-service-link strong {
+    color: var(--text-main);
+    font-size: 1.05rem;
+}
+
+.related-service-link span {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.related-service-link em {
+    font-style: normal;
+    color: var(--gold);
+    font-size: 0.82rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: auto;
+    padding-top: 0.5rem;
+}
+
+/* Language Toggle Links (Crawlable Reciprocal Hreflang Links) */
+.lang-toggle a.lang-opt,
+.lang-toggle-mobile a.lang-opt {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    border-bottom: none;
+}
+
+/* Image Aspect Stability & Performance */
+.service-image-header img,
+.why-image-header img,
+.feature-image-wrapper img {
+    height: auto;
+}
+
+.service-image-header img,
+.why-image-header img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Focus-visible Accessibility */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+}
+
+/* Respect Reduced Motion Preference */
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

@@ -194,7 +194,12 @@
         }
     };
 
-    var lang = function () { try { return localStorage.getItem('lang') === 'fr' ? 'fr' : 'en'; } catch (_) { return 'en'; } };
+    var lang = function () {
+        var htmlLang = (document.documentElement.lang || '').toLowerCase();
+        if (htmlLang.indexOf('fr') === 0) return 'fr';
+        if (htmlLang.indexOf('en') === 0 && document.documentElement.dataset.ssr === '1') return 'en';
+        try { return localStorage.getItem('lang') === 'fr' ? 'fr' : 'en'; } catch (_) { return 'en'; }
+    };
     var money = function (n, l) {
         var v = Number(n).toLocaleString(l === 'fr' ? 'fr-CA' : 'en-CA', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
         return l === 'fr' ? v + ' $ CAD' : '$' + v + ' CAD';
@@ -238,7 +243,7 @@
         var more = (o.more || []).filter(function (m) { return PRICES[m[1]]; }).map(function (m) { return m[0].replace('{' + m[1] + '}', amount(m[1], l)); });
         var hosting = o.more && PRICES[o.more[0][1]] && /^(host_site|erp_hosting)$/.test(o.more[0][1]);
         return '<article class="of-card' + (wide ? ' of-wide' + (o.list ? '' : ' of-opt') : '') + '" id="' + k + '">' +
-            (images ? '<div class="of-cover' + (OFFER[k].noImg ? ' of-noimg' : '') + '">' + (OFFER[k].noImg ? '<div class="of-img"></div>' : '<img class="of-img" src="/offer-img/' + k + '-800.webp" srcset="/offer-img/' + k + '-800.webp 800w, /offer-img/' + k + '.webp 1600w" sizes="' + '(max-width:700px) 100vw, (max-width:1050px) 50vw, 480px' + '" width="1600" height="628" alt=""' + (n ? ' loading="lazy"' : '') + '>') + '<div class="of-cover-text">' : '') +
+            (images ? '<div class="of-cover' + (OFFER[k].noImg ? ' of-noimg' : '') + '">' + (OFFER[k].noImg ? '<div class="of-img"></div>' : '<img class="of-img" src="/offer-img/' + k + '-800.webp" srcset="/offer-img/' + k + '-800.webp 800w, /offer-img/' + k + '.webp 1600w" sizes="(max-width:700px) 100vw, (max-width:1050px) 50vw, 480px" width="1600" height="628" alt="' + o.title.replace(/"/g, '&quot;') + '"' + (n ? ' loading="lazy" decoding="async"' : ' fetchpriority="high" decoding="async"') + '>') + '<div class="of-cover-text">' : '') +
             (o.tag ? '<span class="of-tag">' + o.tag + '</span>' : '') + '<h3>' + o.title + '</h3>' + (images ? '</div></div>' : '') +
             '<div class="of-price">' + price + (o.unit ? '<small>' + o.unit + '</small>' : '') + '</div>' +
             (o.intro ? '<p>' + o.intro + '</p>' : '') + (o.text ? '<p class="of-soft">' + o.text + '</p>' : '') +
@@ -264,11 +269,21 @@
     // Re-render when the site language changes
     var originalSetLanguage = window.setLanguage;
     if (typeof originalSetLanguage === 'function') window.setLanguage = function (l) { originalSetLanguage(l); render(); };
-    render();
+    // Only render on load if containers are not already statically pre-rendered
+    var hasPrerendered = document.querySelector('[data-offer] .of-grid');
+    if (!hasPrerendered) {
+        render();
+    }
 
     var isLocal = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
     fetch((isLocal ? 'http://localhost:5000' : '') + '/api/quotes/catalog/offer')
         .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (d) { if (d.success && d.prices && Object.keys(d.prices).length) { PRICES = d.prices; render(); } })
-        .catch(function () { /* keep the fallback prices */ });
+        .then(function (d) {
+            if (d.success && d.prices && Object.keys(d.prices).length) {
+                var changed = JSON.stringify(d.prices) !== JSON.stringify(PRICES);
+                PRICES = d.prices;
+                if (changed || !hasPrerendered) render();
+            }
+        })
+        .catch(function () { /* keep the fallback/pre-rendered prices */ });
 })();

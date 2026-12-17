@@ -76,6 +76,12 @@ const CSS = `
 export function designsSection(secHead) {
     return `<section class="dm-sec" id="dm-designs">
         ${secHead('auto_awesome_mosaic', L('Design', 'Design'), L('Toutes les démos utilisent « Classique immersif » : photo pleine largeur, texte sur le bas de la photo. Réglez l’assombrissement, la hauteur et le point de la photo qui reste visible sur téléphone. Enregistré sur la démo aussitôt.', 'Every demo uses "Classic immersive": full-width photo, text over its lower part. Adjust the darkening, the height and the point of the photo kept visible on phones. Saved on the demo right away.'))}
+        <div class="dm-f" style="margin:0 0 14px;max-width:420px"><label for="demo-site-design">${L('Modèle de site', 'Site template')}</label>
+            <select id="demo-site-design" class="form-input">
+                <option value="">${L('Classique immersif (par défaut)', 'Classic immersive (default)')}</option>
+                <option value="medspa">${L('Médecine esthétique (option en test)', 'Aesthetic medicine (option in testing)')}</option>
+            </select>
+            <small class="text-muted" style="display:block;margin-top:6px">${L('Option manuelle : la démo s’ouvre sur la page med spa (/demo/medspa). Les réglages ci-dessous ne s’y appliquent pas.', 'Manual option: the demo opens on the med spa page (/demo/medspa). The settings below do not apply to it.')}</small></div>
         <div id="dd-root"><div class="dd-empty">${L('Chargement du catalogue…', 'Loading the catalogue…')}</div></div>
     </section>`;
 }

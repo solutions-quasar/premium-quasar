@@ -6,7 +6,7 @@
 const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-export const LOGO_DEFAULTS = { bg: 'none', shape: 'rounded', pad: 6, color: 'auto', h: 64, hm: 48, darkUrl: '', show: 'logo' };
+export const LOGO_DEFAULTS = { bg: 'none', shape: 'rounded', pad: 6, color: 'original', h: 64, hm: 48, darkUrl: '', show: 'logo' };
 
 const CSS = `
 .dl{margin-top:18px;border-top:1px solid var(--border);padding-top:16px}
@@ -477,7 +477,7 @@ export function mountLogo(root, { state, demo, persist, setLogoUrl, upload, getT
                     const url = await upload(blob, `logo-crop-${Date.now()}.png`);
                     setLogoUrl(url); before = orig;
                     if (removedBg) {
-                        state.set({ ...G(), bg: G().bg === 'auto' ? 'none' : G().bg, color: G().color === 'original' ? 'auto' : G().color });
+                        state.set({ ...G(), bg: G().bg === 'auto' ? 'none' : G().bg });
                         save();
                     }
                     busy = false; status = L('✓ Logo recadré : vérifiez l’aperçu, puis enregistrez la démo.', '✓ Logo cropped: check the preview, then save the demo.'); cls = 'ok';
@@ -508,8 +508,8 @@ export function mountLogo(root, { state, demo, persist, setLogoUrl, upload, getT
                 const url = await upload(blob, `logo-cutout-${Date.now()}.png`);
                 setLogoUrl(url); before = orig;
                 busy = false; status = L('✓ Logo détouré : vérifiez l’aperçu, puis enregistrez la démo.', '✓ Logo cut out: check the preview, then save the demo.'); cls = 'ok';
-                // A transparent logo usually looks best without a chip, white on dark designs
-                state.set({ ...G(), bg: G().bg === 'auto' ? 'none' : G().bg, color: G().color === 'original' ? 'auto' : G().color }); save();
+                // A transparent logo usually looks best without a chip (colours stay original)
+                state.set({ ...G(), bg: G().bg === 'auto' ? 'none' : G().bg }); save();
             } catch (x) { busy = false; status = x.message; cls = 'bad'; }
             paint();
         }
@@ -518,6 +518,25 @@ export function mountLogo(root, { state, demo, persist, setLogoUrl, upload, getT
         if (!document.contains(root)) return;
         if (!demo().logoUrl) { window.showToast?.(L('Ajoutez d’abord un logo.', 'Add a logo first.'), 'error'); return; }
         runCrop();
+    };
+    // Mobile logo (ERP › Marque › Logo mobile): same crop, written back to its own field
+    window.openDemoMobileLogoCrop = () => {
+        if (!document.contains(root)) return;
+        const input = document.getElementById('demo-logo-mobile');
+        const orig = (input?.value || '').trim();
+        if (!orig) { window.showToast?.(L('Ajoutez d’abord un logo mobile.', 'Add a mobile logo first.'), 'error'); return; }
+        openCropModal({
+            url: orig, getToken, apiBase,
+            onApply: async (blob) => {
+                try {
+                    const url = await upload(blob, `logo-mobile-crop-${Date.now()}.png`);
+                    input.value = url;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                    input.dispatchEvent(new Event('change', { bubbles: true }));
+                    window.showToast?.(L('Logo mobile recadré : vérifiez l’aperçu Mobile, puis enregistrez.', 'Mobile logo cropped: check the Mobile preview, then save.'), 'success');
+                } catch (x) { window.showToast?.(x.message, 'error'); }
+            }
+        });
     };
     paint();
     // Tone of the logo, measured once per logo URL (on opening the demo and after a crop / cut-out / new logo)

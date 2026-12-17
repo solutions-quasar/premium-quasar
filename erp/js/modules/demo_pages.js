@@ -227,6 +227,7 @@ export function mountPagesEditor(root, { state, demo, upload, onCount, generate 
         ['hero', L('Accueil / Bannière principale', 'Main Hero')],
         ['services', L('Grille des services', 'Services Grid')],
         ['about', L('Section À propos / Histoire', 'About Section')],
+        ['team', L('Équipe (après À propos si non cochée)', 'Team (after About when unticked)')],
         ['gallery', L('Galerie photos', 'Photo Gallery')],
         ['reviews', L('Avis clients / Témoignages', 'Client Reviews')],
         ['contact', L('Formulaire & Coordonnées (Contact)', 'Contact Form & Details')]
@@ -453,7 +454,7 @@ export function mountPagesEditor(root, { state, demo, upload, onCount, generate 
             html += `</div>`;
         }
 
-        root.innerHTML = demo().lang2 === 'es' ? html.replace(/\(FR\)/g, '(ES)') : html;
+        root.innerHTML = ['es', 'ko'].includes(demo().lang2) ? html.replace(/\(FR\)/g, `(${demo().lang2.toUpperCase()})`) : html;
         attachEvents();
     };
 

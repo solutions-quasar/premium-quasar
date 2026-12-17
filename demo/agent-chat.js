@@ -10,6 +10,13 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 export const loadChat = (id) => read(chatKey(id), { messages: [], bookings: [] });
 
 const TXT = {
+    ko: {
+        role: 'AI 상담원 · 즉시 답변', open: '문의하기', teaser: (n) => `안녕하세요! ${n}입니다 👋 궁금한 점이 있으신가요? 바로 답변드려요.`,
+        hello: (n, b) => `안녕하세요! ${b}의 가상 상담원 ${n}입니다. 무엇을 도와드릴까요?`, ph: '메시지를 입력하세요…', send: '보내기', close: '닫기',
+        chips: ['가격이 어떻게 되나요?', '예약하기', '위치가 어디인가요?'], chipService: (s) => `${s}에 대해 알려 주세요`,
+        booked: '예약 완료', seeErp: 'ERP에서 보기 →', foot: '라이브 데모 · Solutions Quasar AI', reset: '새 대화',
+        error: '죄송합니다. 답변하지 못했습니다. 다시 시도해 주세요.', daily_limit: '이 데모는 오늘 메시지 한도에 도달했습니다.', rate_limit: '짧은 시간에 메시지가 너무 많습니다. 몇 분 후 다시 시도해 주세요.'
+    },
     es: {
         role: 'Asistente IA · responde al instante', open: 'Escríbanos', teaser: (n) => `¡Hola! Soy ${n} 👋 ¿Alguna pregunta? Respondo al instante.`,
         hello: (n, b) => `¡Hola! Soy ${n}, el asistente virtual de ${b}. ¿En qué puedo ayudarle?`, ph: 'Escriba un mensaje…', send: 'Enviar', close: 'Cerrar',
@@ -35,6 +42,12 @@ const TXT = {
 
 // Website (customers): one entry point to write or call, no demo wording
 const SITE = {
+    ko: {
+        launch: '궁금하신가요?', launchSub: '채팅 또는 전화 문의', call: '전화', write: '채팅',
+        teaser: (n) => `안녕하세요! ${n}입니다 👋 메시지나 전화 주세요. 24시간 바로 답변드려요.`,
+        foot: '24시간 즉시 답변', role: '온라인 · 즉시 답변',
+        daily_limit: '지금은 상담원을 이용할 수 없습니다. 전화 또는 문의 양식을 이용해 주세요.'
+    },
     es: {
         launch: '¿Preguntas?', launchSub: 'Escríbanos o llámenos', call: 'Llamar', write: 'Escribir',
         teaser: (n) => `¡Hola! Soy ${n} 👋 Escríbame o llámeme, respondo al instante, 24/7.`,
@@ -75,7 +88,7 @@ export function freeSlots(demo, lang) {
             const s = new Date(day); s.setHours(h, 0, 0, 0);
             const e = new Date(s.getTime() + 3600e3);
             if (busy.some(([a, b]) => s < b && e > a)) continue;
-            out.push({ id: localIso(s), label: s.toLocaleString(lang === 'fr' ? 'fr-CA' : lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
+            out.push({ id: localIso(s), label: s.toLocaleString(lang === 'fr' ? 'fr-CA' : lang === 'es' ? 'es-US' : lang === 'ko' ? 'ko-KR' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) });
             if (++perDay >= 3) break;
         }
         if (day - today > 20 * 86400e3) break;
@@ -168,7 +181,8 @@ function injectStyle() {
     .qa-pav.img,.qa-av.img,.qa-bav.img{background-color:#fff;background-position:center;background-size:cover;background-repeat:no-repeat}
     .qa-pav.logo,.qa-av.logo,.qa-bav.logo{background-size:74%}
     /* Glass: translucent over the photo */
-    .qa-launch.qa-s-glass{background:rgba(255,255,255,.14);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.3);color:#fff;box-shadow:0 18px 40px -16px rgba(0,0,0,.5)}
+    /* Dark tint, not white: the pill stays fixed while the page scrolls under it, and a white glass vanished on white sections */
+    .qa-launch.qa-s-glass{background:rgba(14,16,21,.62);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.22);color:#fff;box-shadow:0 18px 40px -14px rgba(0,0,0,.55)}
     html:not(.qa-dark) .qa-launch.qa-s-glass{background:rgba(255,255,255,.72);color:#111;border-color:rgba(0,0,0,.08)}
     html:not(.qa-dark) .qa-launch.qa-s-glass .qa-pic span:not(.c){background:rgba(0,0,0,.07)}
     .qa-launch.qa-s-glass .qa-pav::after{border-color:transparent}

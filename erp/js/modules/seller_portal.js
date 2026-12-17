@@ -6,19 +6,44 @@
  * - Demo preview link, timestamped notes, call outcomes, and inline Discovery Call booking
  */
 import { auth } from '../firebase-config.js';
-import { startWebRtcCall, hangupCall, toggleMute, sendDtmf } from '../services/twilioDialerService.js?v=1';
-import { shouldAutoShowSellerTutorial, openSellerTutorialModal } from '../services/sellerTutorialService.js?v=2';
+import { startWebRtcCall, hangupCall, toggleMute, sendDtmf } from '../services/twilioDialerService.js?v=4';
+import { shouldAutoShowSellerTutorial, openSellerTutorialModal } from '../services/sellerTutorialService.js?v=3';
+import { renderDemoHistoryHtml } from '../services/demoHistoryRenderer.js?v=1';
 
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const toast = (m, type = 'success') => (window.showToast ? window.showToast(m, type) : console.log('[Seller]', m));
 
+// Language (FR / EN): follows the ERP choice (erp_lang), otherwise the browser language
+const spLang = () => {
+    try { const s = localStorage.getItem('erp_lang'); if (s === 'fr' || s === 'en') return s; } catch (_) { }
+    return /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+};
+const L = (fr, en) => (spLang() === 'en' ? en : fr);
+const spLocale = () => (spLang() === 'en' ? "en-CA" : "fr-CA");
+function setSellerLang(lang) {
+    if (typeof window.erpSetLanguage === 'function') window.erpSetLanguage(lang); // fires 'languageChanged'
+    else { try { localStorage.setItem('erp_lang', lang); } catch (_) { } renderSellerView(); }
+}
+// Dialer status labels come in French from the shared dialer service
+function trCallLabel(lbl) {
+    if (!lbl || spLang() !== 'en') return lbl;
+    return String(lbl)
+        .replace(/^Appel terminé$/, 'Call ended')
+        .replace(/^Appel non répondu$/, 'No answer')
+        .replace(/^Appel annulé$/, 'Call cancelled')
+        .replace(/^Erreur audio$/, 'Audio error')
+        .replace(/^Sonnerie en cours/, 'Ringing')
+        .replace(/^En ligne/, 'Connected')
+        .replace(/^Connexion (.+?) sécurisée…$/, 'Secure $1 connection…');
+}
+
 const CALL_STATUS_META = {
-    TO_CALL: { label: 'À appeler', color: '#38BDF8', bg: 'rgba(56,189,248,.13)', bd: 'rgba(56,189,248,.38)' },
-    NO_ANSWER: { label: 'Sans réponse', color: '#FBBF24', bg: 'rgba(251,191,36,.13)', bd: 'rgba(251,191,36,.38)' },
-    CALLBACK: { label: 'À rappeler', color: '#FB923C', bg: 'rgba(251,146,60,.14)', bd: 'rgba(251,146,60,.4)' },
-    BOOKED: { label: 'RDV fixé', color: '#4ADE80', bg: 'rgba(74,222,128,.13)', bd: 'rgba(74,222,128,.38)' },
-    NOT_INTERESTED: { label: 'Pas intéressé', color: '#94A3B8', bg: 'rgba(148,163,184,.12)', bd: 'rgba(148,163,184,.3)' }
+    TO_CALL: { label: 'À appeler', en: 'To call', color: '#38BDF8', bg: 'rgba(56,189,248,.13)', bd: 'rgba(56,189,248,.38)' },
+    NO_ANSWER: { label: 'Sans réponse', en: 'No answer', color: '#FBBF24', bg: 'rgba(251,191,36,.13)', bd: 'rgba(251,191,36,.38)' },
+    CALLBACK: { label: 'À rappeler', en: 'Call back', color: '#FB923C', bg: 'rgba(251,146,60,.14)', bd: 'rgba(251,146,60,.4)' },
+    BOOKED: { label: 'RDV fixé', en: 'Meeting booked', color: '#4ADE80', bg: 'rgba(74,222,128,.13)', bd: 'rgba(74,222,128,.38)' },
+    NOT_INTERESTED: { label: 'Pas intéressé', en: 'Not interested', color: '#94A3B8', bg: 'rgba(148,163,184,.12)', bd: 'rgba(148,163,184,.3)' }
 };
 
 let spState = {
@@ -101,6 +126,13 @@ function injectSellerStyles() {
     .sp-cal-wrap .fc .fc-button-primary.fc-button-active, .sp-cal-wrap .fc .fc-button-primary:hover { background:var(--gold); border-color:var(--gold); color:#0A0C10; }
     .sp-cal-wrap .fc-toolbar-title { font-size:1rem !important; color:var(--gold); font-weight:700; text-transform:capitalize; }
     .sp-cb-bar { display:flex; gap:7px; flex-wrap:wrap; align-items:center; padding:10px 12px; border-radius:10px; background:rgba(251,146,60,.08); border:1px solid rgba(251,146,60,.28); }
+    .sp-views-list { display:flex; flex-direction:column; gap:7px; max-height:240px; overflow:auto; }
+    .sp-view-item { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 11px; border-radius:10px; background:#0D1017; border:1px solid rgba(255,255,255,.06); font-size:.79rem; color:#CBD5E1; flex-wrap:wrap; }
+    .sp-kpis4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; }
+    .sp-kpi-mini { background:#0F131A; border:1px solid rgba(255,255,255,.07); border-radius:11px; padding:10px 12px; }
+    .sp-kpi-mini small { display:block; font-size:.67rem; text-transform:uppercase; letter-spacing:.04em; color:#94A3B8; font-weight:700; }
+    .sp-kpi-mini b { display:block; font-size:1.3rem; font-weight:800; margin-top:3px; }
+    @media (max-width:640px) { .sp-kpis4 { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
     .sp-sheet-bg { position:fixed; inset:0; z-index:2600; background:rgba(5,7,11,.74); backdrop-filter:blur(5px); display:flex; align-items:flex-end; justify-content:center; padding:12px; }
     .sp-sheet { width:100%; max-width:480px; background:#13171F; border:1px solid rgba(255,255,255,.12); border-radius:18px; padding:18px; display:flex; flex-direction:column; gap:10px; }
     @media (min-width:769px) { .sp-dock, .sp-mobile-only { display:none !important; } .sp.has-dock { padding-bottom:40px; } }
@@ -127,7 +159,7 @@ let spLastSig = '';
 let spFocusBound = false;
 let spHistoryBound = false;
 
-const VALID_SP_TABS = new Set(['TO_CALL', 'FOLLOWUP', 'CALENDAR', 'BOOKED', 'NOT_INTERESTED', 'ALL']);
+const VALID_SP_TABS = new Set(['TO_CALL', 'FOLLOWUP', 'CALENDAR', 'VIEWS', 'BOOKED', 'NOT_INTERESTED', 'ALL']);
 
 function readSellerHashState() {
     const hashQ = window.location.hash.split('?')[1] || '';
@@ -181,6 +213,9 @@ function bindSellerHistoryEvents() {
         }
     };
     window.addEventListener('popstate', onUrlChange);
+    window.addEventListener('languageChanged', () => {
+        if (window.location.hash.startsWith('#seller') && spState.me) renderSellerView();
+    });
     window.addEventListener('hashchange', onUrlChange);
 }
 
@@ -201,6 +236,9 @@ async function syncSellerLeadsLive() {
         if (sig !== spLastSig) {
             spLastSig = sig;
             spState.leads = nextLeads;
+            renderSellerView();
+        } else if (!spState.selectedId && spState.tab !== 'CALENDAR' && dueCallbacksSig() !== spDueSig) {
+            // A reminder just came due (or went overdue): refresh the "Relances à faire" block
             renderSellerView();
         }
     } catch (_) { }
@@ -238,21 +276,21 @@ function mountDesktopSmsWidget(l) {
             <div class="sp-sms-pop-h">
                 <div>
                     <strong style="font-size:.84rem;color:#38BDF8;">💬 SMS · ${esc(l.business_name)}</strong>
-                    <div id="sp-sms-w-sub" style="font-size:.69rem;color:#94A3B8;">Conversation IA / Prospect</div>
+                    <div id="sp-sms-w-sub" style="font-size:.69rem;color:#94A3B8;">${L('Conversation IA / Prospect', 'AI / prospect conversation')}</div>
                 </div>
                 <button type="button" class="sp-btn" id="sp-sms-pop-close" style="height:28px;padding:0 9px;font-size:.75rem;">✕</button>
             </div>
             <div class="sp-sms-pop-b" id="sp-sms-w-log">
-                <div style="font-size:.78rem;color:#64748B;">Chargement…</div>
+                <div style="font-size:.78rem;color:#64748B;">${L('Chargement…', 'Loading…')}</div>
             </div>
             <form id="sp-sms-w-form" style="display:flex;gap:6px;align-items:flex-end;padding:8px 10px;border-top:1px solid rgba(255,255,255,.08);background:#0F131A;">
-                <textarea id="sp-sms-w-input" rows="3" class="form-input" placeholder="${l.phone ? 'Écrire un SMS au prospect…' : 'Aucun numéro'}" ${l.phone ? '' : 'disabled'} style="flex:1;min-height:92px;padding:9px 10px;font-size:.84rem;line-height:1.4;background:#0A0D12;color:#fff;border-radius:10px;resize:none;"></textarea>
-                <button type="submit" id="sp-sms-w-send" class="sp-btn gold" ${l.phone ? '' : 'disabled'} style="height:40px;padding:0 13px;font-size:.8rem;flex-shrink:0;">Envoyer</button>
+                <textarea id="sp-sms-w-input" rows="3" class="form-input" placeholder="${l.phone ? L('Écrire un SMS au prospect…', 'Write an SMS to the prospect…') : L('Aucun numéro', 'No number')}" ${l.phone ? '' : 'disabled'} style="flex:1;min-height:92px;padding:9px 10px;font-size:.84rem;line-height:1.4;background:#0A0D12;color:#fff;border-radius:10px;resize:none;"></textarea>
+                <button type="submit" id="sp-sms-w-send" class="sp-btn gold" ${l.phone ? '' : 'disabled'} style="height:40px;padding:0 13px;font-size:.8rem;flex-shrink:0;">${L('Envoyer', 'Send')}</button>
             </form>
         </div>
         <button type="button" class="sp-sms-fab" id="sp-sms-fab">
             <span class="material-icons" style="font-size:19px;color:#38BDF8;">textsms</span>
-            <span>Conversation SMS</span>
+            <span>${L('Conversation SMS', 'SMS conversation')}</span>
             <span id="sp-sms-fab-cnt" style="font-size:.72rem;padding:1px 7px;border-radius:999px;background:rgba(56,189,248,.16);color:#7DD3FC;">…</span>
         </button>
     `;
@@ -292,12 +330,12 @@ async function sendSellerSmsMessage(l, inputEl, btnEl) {
             : [res.message];
         lastLeadSmsCache = { leadId: l.id, messages: list };
         paintSmsLogs(list);
-        toast('✓ SMS envoyé au prospect !');
+        toast(L('✓ SMS envoyé au prospect !', '✓ SMS sent to the prospect!'));
     } catch (err) {
-        toast(`Erreur SMS : ${err.message}`, 'error');
+        toast(`${L('Erreur SMS :', 'SMS error:')} ${err.message}`, 'error');
     } finally {
         inputEl.disabled = false;
-        if (btnEl) { btnEl.disabled = false; btnEl.textContent = 'Envoyer'; }
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = L('Envoyer', 'Send'); }
         inputEl.focus();
     }
 }
@@ -310,10 +348,10 @@ function paintSmsLogs(msgs) {
     if (wCntEl) wCntEl.textContent = String(msgs.length);
     if (dockSmsLbl) dockSmsLbl.textContent = msgs.length ? `SMS (${msgs.length})` : 'SMS';
     const html = !msgs.length
-        ? `<div style="font-size:.78rem;color:#64748B;">Aucun échange SMS trouvé pour ce prospect.</div>`
+        ? `<div style="font-size:.78rem;color:#64748B;">${L('Aucun échange SMS trouvé pour ce prospect.', 'No SMS exchange found for this prospect.')}</div>`
         : msgs.map(m => {
-            const dt = m.timestamp ? new Date(m.timestamp).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' }) : '';
-            return `<div class="sp-sms-b ${m.role === 'prospect' ? 'prospect' : 'quasar'}"><div class="sp-sms-meta">${m.role === 'prospect' ? 'Prospect' : 'Quasar / IA'}${dt ? ` · ${esc(dt)}` : ''}</div><div>${esc(m.text)}</div></div>`;
+            const dt = m.timestamp ? new Date(m.timestamp).toLocaleString(spLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '';
+            return `<div class="sp-sms-b ${m.role === 'prospect' ? 'prospect' : 'quasar'}"><div class="sp-sms-meta">${m.role === 'prospect' ? 'Prospect' : L('Quasar / IA', 'Quasar / AI')}${dt ? ` · ${esc(dt)}` : ''}</div><div>${esc(m.text)}</div></div>`;
         }).join('');
     if (wLogEl) { wLogEl.innerHTML = html; wLogEl.scrollTop = wLogEl.scrollHeight; }
     if (sheetLogEl) { sheetLogEl.innerHTML = html; sheetLogEl.scrollTop = sheetLogEl.scrollHeight; }
@@ -325,13 +363,69 @@ function mountFloatingDock(l) {
     wrap.id = 'sp-floating-dock';
     wrap.className = 'sp-dock';
     wrap.setAttribute('role', 'toolbar');
-    wrap.setAttribute('aria-label', 'Actions rapides');
+    wrap.setAttribute('aria-label', L('Actions rapides', 'Quick actions'));
     wrap.innerHTML = renderFloatingDockInnerHtml(l);
     document.body.appendChild(wrap);
 }
 
 function stopSellerLiveSync() {
     if (spLiveTimer) { clearInterval(spLiveTimer); spLiveTimer = null; }
+}
+
+// Reminders ("Relance") that are overdue or due before the end of today, soonest first
+function dueCallbacks() {
+    const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
+    return spState.leads
+        .filter(l => l.sellerCallbackAt && Date.parse(l.sellerCallbackAt) <= endOfDay.getTime())
+        .sort((a, b) => Date.parse(a.sellerCallbackAt) - Date.parse(b.sellerCallbackAt));
+}
+let spDueSig = '';
+const dueCallbacksSig = () => dueCallbacks().map(l => `${l.id}@${Date.parse(l.sellerCallbackAt) <= Date.now() ? 'late' : 'today'}`).join('|');
+
+function renderDueCallbacksHtml() {
+    const due = dueCallbacks();
+    spDueSig = dueCallbacksSig();
+    const endOfDay = new Date(); endOfDay.setHours(23, 59, 59, 999);
+    const upcoming = spState.leads.filter(l => l.sellerCallbackAt && Date.parse(l.sellerCallbackAt) > endOfDay.getTime()).length;
+    if (!due.length) {
+        return upcoming ? `<div style="font-size:.78rem;color:#94A3B8;">⏰ ${L("Aucune relance aujourd'hui", 'No follow-ups today')} · ${upcoming} ${L('à venir', 'upcoming')} <button type="button" class="sp-btn" data-sp-tab="CALENDAR" style="height:26px;padding:0 8px;font-size:.72rem;margin-left:4px;">${L('Voir le calendrier', 'View calendar')}</button></div>` : '';
+    }
+    const now = Date.now();
+    const late = due.filter(l => Date.parse(l.sellerCallbackAt) <= now).length;
+    return `<div class="sp-card" id="sp-due-callbacks" style="display:flex;flex-direction:column;gap:8px;border-color:${late ? 'rgba(239,68,68,.45)' : 'rgba(251,146,60,.45)'};background:${late ? 'rgba(239,68,68,.06)' : 'rgba(251,146,60,.06)'};">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:${late ? '#FCA5A5' : '#FB923C'};">⏰ ${L('Relances à faire', 'Follow-ups due')} (${due.length})${late ? ` · ${late} ${L('en retard', 'overdue')}` : ''}</div>
+            ${upcoming ? `<button type="button" class="sp-btn" data-sp-tab="CALENDAR" style="height:28px;padding:0 9px;font-size:.74rem;">${upcoming} ${L('à venir · Calendrier', 'upcoming · Calendar')}</button>` : ''}
+        </div>
+        ${due.map(l => {
+            const ts = Date.parse(l.sellerCallbackAt);
+            const overdue = ts <= now;
+            const sameDay = new Date(ts).toDateString() === new Date().toDateString();
+            const fmt = new Date(ts).toLocaleString(spLocale(), sameDay ? { hour: '2-digit', minute: '2-digit' } : { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+            return `<div class="sp-row" data-due-open="${esc(l.id)}">
+                <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <strong style="color:#F8FAFC;">${esc(l.business_name)}</strong>
+                        <span class="sp-pill" style="color:${overdue ? '#FCA5A5' : '#FB923C'};background:${overdue ? 'rgba(239,68,68,.15)' : 'rgba(251,146,60,.14)'};border-color:${overdue ? 'rgba(239,68,68,.4)' : 'rgba(251,146,60,.4)'};">${overdue ? L('⚠ En retard · ', '⚠ Overdue · ') : L("Aujourd'hui · ", 'Today · ')}${esc(fmt)}</span>
+                    </div>
+                    <div style="font-size:.78rem;color:#94A3B8;margin-top:3px;">${l.phone ? `<span style="font-family:monospace;color:#E2E8F0;">${esc(l.phone)}</span>` : ''}${l.city ? ` · ${esc(l.city)}` : ''}</div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" class="sp-btn gold" style="height:34px;" data-due-open="${esc(l.id)}">${L('Appeler →', 'Call →')}</button>
+                    <button type="button" class="sp-btn" style="height:34px;" data-due-done="${esc(l.id)}" title="${L('Relance faite : la retirer', 'Follow-up done: remove it')}">✓ ${L('Fait', 'Done')}</button>
+                </div>
+            </div>`;
+        }).join('')}
+    </div>`;
+}
+
+// Quasar staff (not isolated external sellers) can switch back to the ERP
+function canSwitchToErp() {
+    return Boolean(spState.me?.isStaff) || window.__isExternalSeller === false;
+}
+
+function erpSwitchBtnHtml() {
+    return `<a href="#dashboard" class="sp-btn" id="sp-to-erp" title="${L("Retour à l'ERP", 'Back to the ERP')}" style="height:36px;padding:0 12px;font-size:.8rem;font-weight:700;gap:6px;color:var(--gold);border-color:rgba(223,165,58,.45);background:rgba(223,165,58,.08);text-decoration:none;"><span class="material-icons" style="font-size:18px;">dashboard</span>${L("Retour à l'ERP", 'Back to the ERP')}</a>`;
 }
 
 export async function initSellerPortal() {
@@ -349,7 +443,7 @@ export async function initSellerPortal() {
         history.replaceState({ seller: true, tab: spState.tab, leadId: spState.selectedId, subView: spState.subView }, '', canonical);
     }
 
-    root.innerHTML = `<div class="sp"><div class="sp-card"><p style="margin:0;color:#94A3B8;">Chargement de votre Espace Vendeur…</p></div></div>`;
+    root.innerHTML = `<div class="sp"><div class="sp-card"><p style="margin:0;color:#94A3B8;">${L('Chargement de votre Espace Vendeur…', 'Loading your Seller Portal…')}</p></div></div>`;
 
     try {
         const [me, leadsRes] = await Promise.all([
@@ -365,7 +459,7 @@ export async function initSellerPortal() {
             openSellerTutorialModal(me);
         }
     } catch (e) {
-        root.innerHTML = `<div class="sp"><div class="sp-card" style="color:#FCA5A5;">Erreur Espace Vendeur : ${esc(e.message)}</div></div>`;
+        root.innerHTML = `<div class="sp">${canSwitchToErp() ? `<div class="sp-top" style="justify-content:flex-end;">${erpSwitchBtnHtml()}</div>` : ''}<div class="sp-card" style="color:#FCA5A5;">${L('Erreur Espace Vendeur :', 'Seller Portal error:')} ${esc(e.message)}</div></div>`;
     }
 }
 
@@ -387,17 +481,18 @@ function renderSellerView() {
                 <img src="logo.png" alt="" style="width:32px;height:32px;border-radius:8px;">
                 <div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                        <h1>Espace Vendeur Quasar</h1>
-                        <span class="sp-live-dot" title="Mise à jour automatique en temps réel">En direct</span>
+                        <h1>${L('Espace Vendeur Quasar', 'Quasar Seller Portal')}</h1>
+                        <span class="sp-live-dot" title="${L('Mise à jour automatique en temps réel', 'Live automatic updates')}">${L('En direct', 'Live')}</span>
                     </div>
-                    <div style="font-size:.76rem;color:#94A3B8;">${esc(spState.me?.name || spState.me?.email || '')} · Mes démos attribuées</div>
+                    <div style="font-size:.76rem;color:#94A3B8;">${esc(spState.me?.name || spState.me?.email || '')} · ${L('Mes démos attribuées', 'My assigned demos')}</div>
                 </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;">
-                ${spState.me?.isStaff ? `<a href="#leads" class="sp-btn" style="height:36px;padding:0 10px;font-size:.78rem;">← ERP</a>` : ''}
-                <button type="button" class="sp-btn" id="sp-help" title="Guide de démarrage" aria-label="Guide de démarrage" style="width:36px;height:36px;padding:0;color:var(--gold);border-color:rgba(223,165,58,.38);"><span class="material-icons" style="font-size:19px;">help_outline</span></button>
-                <button type="button" class="sp-btn" id="sp-refresh" title="Actualiser" aria-label="Actualiser" style="width:36px;height:36px;padding:0;"><span class="material-icons" style="font-size:19px;">refresh</span></button>
-                <button type="button" class="sp-btn" onclick="performLogout()" title="Déconnexion" aria-label="Déconnexion" style="width:36px;height:36px;padding:0;color:#FCA5A5;border-color:rgba(248,113,113,.3);"><span class="material-icons" style="font-size:19px;">logout</span></button>
+                ${canSwitchToErp() ? erpSwitchBtnHtml() : ''}
+                <button type="button" class="sp-btn" id="sp-lang" title="${L('Switch to English', 'Passer en français')}" aria-label="${L('Switch to English', 'Passer en français')}" style="height:36px;padding:0 10px;gap:4px;font-size:.78rem;font-weight:800;"><span class="material-icons" style="font-size:17px;">translate</span>${spLang() === 'en' ? 'FR' : 'EN'}</button>
+                <button type="button" class="sp-btn" id="sp-help" title="${L('Guide de démarrage', 'Getting started guide')}" aria-label="${L('Guide de démarrage', 'Getting started guide')}" style="width:36px;height:36px;padding:0;color:var(--gold);border-color:rgba(223,165,58,.38);"><span class="material-icons" style="font-size:19px;">help_outline</span></button>
+                <button type="button" class="sp-btn" id="sp-refresh" title="${L('Actualiser', 'Refresh')}" aria-label="${L('Actualiser', 'Refresh')}" style="width:36px;height:36px;padding:0;"><span class="material-icons" style="font-size:19px;">refresh</span></button>
+                <button type="button" class="sp-btn" onclick="performLogout()" title="${L('Déconnexion', 'Log out')}" aria-label="${L('Déconnexion', 'Log out')}" style="width:36px;height:36px;padding:0;color:#FCA5A5;border-color:rgba(248,113,113,.3);"><span class="material-icons" style="font-size:19px;">logout</span></button>
             </div>
         </div>
     `;
@@ -422,7 +517,7 @@ function renderSellerView() {
     removeFloatingDock();
 
     // Counts per tab
-    const counts = { TO_CALL: 0, FOLLOWUP: 0, BOOKED: 0, NOT_INTERESTED: 0, ALL: spState.leads.length, CALENDAR: 0 };
+    const counts = { TO_CALL: 0, FOLLOWUP: 0, BOOKED: 0, NOT_INTERESTED: 0, ALL: spState.leads.length, CALENDAR: 0, VIEWS: 0 };
     spState.leads.forEach(l => {
         const st = l.sellerCallStatus || 'TO_CALL';
         if (st === 'TO_CALL') counts.TO_CALL++;
@@ -430,16 +525,32 @@ function renderSellerView() {
         else if (st === 'BOOKED') counts.BOOKED++;
         else if (st === 'NOT_INTERESTED') counts.NOT_INTERESTED++;
         if (l.sellerCallbackAt || l.sellerBookedAt) counts.CALENDAR++;
+        counts.VIEWS += Number(l.demo?.views || 0);
     });
 
     const tabs = [
-        ['TO_CALL', 'À appeler'],
-        ['FOLLOWUP', 'À rappeler / Sans rép.'],
-        ['CALENDAR', '📅 Calendrier'],
-        ['BOOKED', 'RDV fixé'],
-        ['NOT_INTERESTED', 'Pas intéressé'],
-        ['ALL', 'Tous']
+        ['TO_CALL', L('À appeler', 'To call')],
+        ['FOLLOWUP', L('À rappeler / Sans rép.', 'Call back / No answer')],
+        ['CALENDAR', L('📅 Calendrier', '📅 Calendar')],
+        ['VIEWS', L('👀 Visionnages', '👀 Views')],
+        ['BOOKED', L('RDV fixé', 'Meeting booked')],
+        ['NOT_INTERESTED', L('Pas intéressé', 'Not interested')],
+        ['ALL', L('Tous', 'All')]
     ];
+
+    if (spState.tab === 'VIEWS') {
+        root.innerHTML = `<div class="sp">
+            ${headerHtml}
+            <div class="sp-tabs">
+                ${tabs.map(([k, lbl]) => `<button type="button" class="sp-tab ${spState.tab === k ? 'active' : ''}" data-sp-tab="${k}"><span>${lbl}</span><span class="sp-cnt">${counts[k]}</span></button>`).join('')}
+            </div>
+            <div id="sp-views-history-host" class="sp-card"><div style="font-size:.82rem;color:#94A3B8;">${L('Chargement de l\'historique des visionnages…', 'Loading viewing history…')}</div></div>
+        </div>`;
+        bindHeaderActions();
+        root.querySelectorAll('[data-sp-tab]').forEach(b => b.onclick = () => { spState.page = 1; navigateSellerState({ tab: b.dataset.spTab, leadId: null, push: true }); });
+        loadAndRenderSellerViewsHistory();
+        return;
+    }
 
     if (spState.tab === 'CALENDAR') {
         root.innerHTML = `<div class="sp">
@@ -478,33 +589,34 @@ function renderSellerView() {
         <div class="sp-tabs">
             ${tabs.map(([k, lbl]) => `<button type="button" class="sp-tab ${spState.tab === k ? 'active' : ''}" data-sp-tab="${k}"><span>${lbl}</span><span class="sp-cnt">${counts[k]}</span></button>`).join('')}
         </div>
-        <input type="text" id="sp-search" class="form-input" value="${esc(spState.search)}" placeholder="Rechercher entreprise, ville, téléphone…" style="height:40px;background:#13171F;">
+        ${renderDueCallbacksHtml()}
+        <input type="text" id="sp-search" class="form-input" value="${esc(spState.search)}" placeholder="${L('Rechercher entreprise, ville, téléphone…', 'Search business, city, phone…')}" style="height:40px;background:#13171F;">
         <div style="display:flex;flex-direction:column;gap:9px;">
             ${paged.length ? paged.map(l => {
         const st = CALL_STATUS_META[l.sellerCallStatus || 'TO_CALL'] || CALL_STATUS_META.TO_CALL;
         const demoBadge = l.demo
-            ? `<span class="sp-pill" style="color:${l.demo.views ? '#4ADE80' : '#A78BFA'};background:${l.demo.views ? 'rgba(74,222,128,.12)' : 'rgba(167,139,250,.12)'};border-color:${l.demo.views ? 'rgba(74,222,128,.35)' : 'rgba(167,139,250,.35)'};">${l.demo.views ? `Démo vue ${l.demo.views}×` : 'Démo envoyée'}</span>`
+            ? `<span class="sp-pill" style="color:${l.demo.views ? '#4ADE80' : '#A78BFA'};background:${l.demo.views ? 'rgba(74,222,128,.12)' : 'rgba(167,139,250,.12)'};border-color:${l.demo.views ? 'rgba(74,222,128,.35)' : 'rgba(167,139,250,.35)'};">${l.demo.views ? `${L('Démo vue', 'Demo viewed')} ${l.demo.views}×` : L('Démo envoyée', 'Demo sent')}</span>`
             : '';
         return `<div class="sp-row" data-open-lead="${esc(l.id)}">
                     <div style="min-width:0;flex:1;">
                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <strong style="font-size:.96rem;color:#F8FAFC;">${esc(l.business_name)}</strong>
-                            <span class="sp-pill" style="color:${st.color};background:${st.bg};border-color:${st.bd};">${st.label}</span>
+                            <span class="sp-pill" style="color:${st.color};background:${st.bg};border-color:${st.bd};">${L(st.label, st.en)}</span>
                             ${demoBadge}
                         </div>
                         <div style="font-size:.8rem;color:#94A3B8;margin-top:4px;">
-                            ${esc(l.city || 'Ville non précisée')} ${l.phone ? `· <span style="font-family:monospace;color:#E2E8F0;">${esc(l.phone)}</span>` : ''} · ${(l.lang || 'en').toUpperCase()}
+                            ${esc(l.city || L('Ville non précisée', 'City not specified'))} ${l.phone ? `· <span style="font-family:monospace;color:#E2E8F0;">${esc(l.phone)}</span>` : ''} · ${(l.lang || 'en').toUpperCase()}
                         </div>
                     </div>
-                    <button type="button" class="sp-btn gold" style="height:36px;">Ouvrir &amp; Appeler →</button>
+                    <button type="button" class="sp-btn gold" style="height:36px;">${L('Ouvrir &amp; Appeler →', 'Open &amp; Call →')}</button>
                 </div>`;
-    }).join('') : `<div class="sp-card" style="text-align:center;color:#94A3B8;padding:32px;">Aucun prospect attribué dans cet onglet.</div>`}
+    }).join('') : `<div class="sp-card" style="text-align:center;color:#94A3B8;padding:32px;">${spState.me?.unlinked ? L("Votre compte n'est relié à aucune fiche Équipe (même courriel) : aucun prospect ne peut vous être montré. Demandez à l'administrateur de vérifier votre fiche dans Équipe.", "Your account isn't linked to any Team record (same email), so no prospects can be shown. Ask the administrator to check your record in Team.") : L('Aucun prospect attribué dans cet onglet.', 'No prospects assigned in this tab.')}</div>`}
         </div>
         ${filtered.length > spState.pageSize ? `<div style="display:flex;justify-content:space-between;align-items:center;font-size:.8rem;color:#94A3B8;">
             <span>Page ${spState.page} / ${totalPages} (${filtered.length} prospects)</span>
             <div style="display:flex;gap:6px;">
-                <button type="button" class="sp-btn" id="sp-prev" ${spState.page <= 1 ? 'disabled' : ''}>‹ Précédent</button>
-                <button type="button" class="sp-btn" id="sp-next" ${spState.page >= totalPages ? 'disabled' : ''}>Suivant ›</button>
+                <button type="button" class="sp-btn" id="sp-prev" ${spState.page <= 1 ? 'disabled' : ''}>${L('‹ Précédent', '‹ Previous')}</button>
+                <button type="button" class="sp-btn" id="sp-next" ${spState.page >= totalPages ? 'disabled' : ''}>${L('Suivant ›', 'Next ›')}</button>
             </div>
         </div>` : ''}
     </div>`;
@@ -513,6 +625,20 @@ function renderSellerView() {
     root.querySelectorAll('[data-sp-tab]').forEach(b => b.onclick = () => { spState.page = 1; navigateSellerState({ tab: b.dataset.spTab, leadId: null, push: true }); });
     root.querySelector('#sp-search')?.addEventListener('input', (e) => { spState.search = e.target.value || ''; spState.page = 1; renderSellerView(); });
     root.querySelectorAll('[data-open-lead]').forEach(r => r.onclick = () => navigateSellerState({ leadId: r.dataset.openLead, push: true }));
+    root.querySelectorAll('[data-due-open]').forEach(r => r.onclick = (e) => { e.stopPropagation(); navigateSellerState({ leadId: r.dataset.dueOpen, push: true }); });
+    root.querySelectorAll('[data-due-done]').forEach(btn => btn.onclick = async (e) => {
+        e.stopPropagation();
+        const lid = btn.dataset.dueDone;
+        btn.disabled = true;
+        try {
+            await sellerApi(`/leads/${encodeURIComponent(lid)}/note`, { callbackAt: null });
+            const lead = spState.leads.find(x => x.id === lid);
+            if (lead) lead.sellerCallbackAt = null;
+            spLastSig = JSON.stringify(spState.leads);
+            toast(L('Relance marquée comme faite.', 'Follow-up marked as done.'));
+            renderSellerView();
+        } catch (err) { btn.disabled = false; toast(err.message, 'error'); }
+    });
     root.querySelector('#sp-prev')?.addEventListener('click', () => { if (spState.page > 1) { spState.page--; renderSellerView(); } });
     root.querySelector('#sp-next')?.addEventListener('click', () => { if (spState.page < totalPages) { spState.page++; renderSellerView(); } });
 }
@@ -534,15 +660,15 @@ function renderSellerCalendarHtml() {
 
     return `
         <div class="sp-card" style="display:flex;flex-direction:column;gap:10px;">
-            <div style="font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--gold);">+ Planifier un appel de relance</div>
+            <div style="font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--gold);">${L('+ Planifier un appel de relance', '+ Schedule a follow-up call')}</div>
             <div style="display:grid;grid-template-columns:minmax(180px,1.5fr) minmax(170px,1fr) auto;gap:8px;align-items:center;">
                 <select id="sp-cal-lead" class="form-input" style="background:#0C0F15;color:#fff;height:38px;">
                     ${spState.leads.length
             ? spState.leads.map(l => `<option value="${esc(l.id)}">${esc(l.business_name)}${l.city ? ` (${esc(l.city)})` : ''}</option>`).join('')
-            : `<option value="">Aucun prospect attribué</option>`}
+            : `<option value="">${L('Aucun prospect attribué', 'No assigned prospects')}</option>`}
                 </select>
                 <input type="datetime-local" id="sp-cal-dt" class="form-input" value="${esc(defaultDt)}" style="background:#0C0F15;color:#fff;height:38px;">
-                <button type="button" class="sp-btn gold" id="sp-cal-add" ${spState.leads.length ? '' : 'disabled'}>Ajouter</button>
+                <button type="button" class="sp-btn gold" id="sp-cal-add" ${spState.leads.length ? '' : 'disabled'}>${L('Ajouter', 'Add')}</button>
             </div>
         </div>
 
@@ -551,25 +677,25 @@ function renderSellerCalendarHtml() {
         </div>
 
         <div class="sp-card" style="display:flex;flex-direction:column;gap:8px;">
-            <div style="font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#FB923C;">Appels de relance planifiés (${callbacks.length})</div>
+            <div style="font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#FB923C;">${L('Appels de relance planifiés', 'Scheduled follow-up calls')} (${callbacks.length})</div>
             ${callbacks.length ? callbacks.map(l => {
                 const ts = Date.parse(l.sellerCallbackAt);
                 const overdue = ts && ts < now;
-                const fmt = ts ? new Date(ts).toLocaleString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : l.sellerCallbackAt;
+                const fmt = ts ? new Date(ts).toLocaleString(spLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : l.sellerCallbackAt;
                 return `<div class="sp-row" data-cal-open="${esc(l.id)}">
                     <div>
                         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <strong style="color:#F8FAFC;">${esc(l.business_name)}</strong>
-                            <span class="sp-pill" style="color:${overdue ? '#FCA5A5' : '#FB923C'};background:${overdue ? 'rgba(239,68,68,.15)' : 'rgba(251,146,60,.14)'};border-color:${overdue ? 'rgba(239,68,68,.4)' : 'rgba(251,146,60,.4)'};">${overdue ? '⚠ En retard · ' : '⏰ '}${esc(fmt)}</span>
+                            <span class="sp-pill" style="color:${overdue ? '#FCA5A5' : '#FB923C'};background:${overdue ? 'rgba(239,68,68,.15)' : 'rgba(251,146,60,.14)'};border-color:${overdue ? 'rgba(239,68,68,.4)' : 'rgba(251,146,60,.4)'};">${overdue ? L('⚠ En retard · ', '⚠ Overdue · ') : '⏰ '}${esc(fmt)}</span>
                         </div>
                         <div style="font-size:.78rem;color:#94A3B8;margin-top:3px;">${esc(l.phone || '')} ${l.city ? `· ${esc(l.city)}` : ''}</div>
                     </div>
                     <div style="display:flex;gap:6px;" onclick="event.stopPropagation()">
-                        <button type="button" class="sp-btn gold" style="height:34px;" data-cal-open="${esc(l.id)}">Appeler →</button>
-                        <button type="button" class="sp-btn" style="height:34px;" data-cal-clear="${esc(l.id)}" title="Retirer du calendrier">✓</button>
+                        <button type="button" class="sp-btn gold" style="height:34px;" data-cal-open="${esc(l.id)}">${L('Appeler →', 'Call →')}</button>
+                        <button type="button" class="sp-btn" style="height:34px;" data-cal-clear="${esc(l.id)}" title="${L('Retirer du calendrier', 'Remove from calendar')}">✓</button>
                     </div>
                 </div>`;
-            }).join('') : `<div style="font-size:.8rem;color:#64748B;">Aucun appel de relance planifié. Ajoutez-en un ci-dessus ou depuis la fiche d'un prospect.</div>`}
+            }).join('') : `<div style="font-size:.8rem;color:#64748B;">${L("Aucun appel de relance planifié. Ajoutez-en un ci-dessus ou depuis la fiche d'un prospect.", 'No follow-up calls scheduled. Add one above or from a prospect card.')}</div>`}
         </div>
     `;
 }
@@ -584,7 +710,7 @@ function mountSellerCalendar() {
             if (l.sellerCallbackAt) {
                 events.push({
                     id: `cb_${l.id}`,
-                    title: `📞 Relance : ${l.business_name}`,
+                    title: `📞 ${L('Relance :', 'Follow-up:')} ${l.business_name}`,
                     start: l.sellerCallbackAt,
                     backgroundColor: '#FB923C',
                     borderColor: '#FB923C',
@@ -595,7 +721,7 @@ function mountSellerCalendar() {
             if (l.sellerBookedAt) {
                 events.push({
                     id: `bk_${l.id}`,
-                    title: `✓ RDV : ${l.business_name}`,
+                    title: `✓ ${L('RDV :', 'Meeting:')} ${l.business_name}`,
                     start: l.sellerBookedAt,
                     backgroundColor: '#22C55E',
                     borderColor: '#22C55E',
@@ -606,7 +732,7 @@ function mountSellerCalendar() {
         });
         const isMobile = window.innerWidth < 700;
         sellerCalendarInst = new window.FullCalendar.Calendar(calEl, {
-            locale: 'fr',
+            locale: spLang(),
             initialView: isMobile ? 'listWeek' : 'dayGridMonth',
             height: 'auto',
             headerToolbar: {
@@ -626,13 +752,13 @@ function mountSellerCalendar() {
     document.getElementById('sp-cal-add')?.addEventListener('click', async () => {
         const lid = document.getElementById('sp-cal-lead')?.value;
         const dtVal = document.getElementById('sp-cal-dt')?.value;
-        if (!lid || !dtVal) return toast('Choisissez un prospect et une date/heure.', 'warning');
+        if (!lid || !dtVal) return toast(L('Choisissez un prospect et une date/heure.', 'Pick a prospect and a date/time.'), 'warning');
         const iso = new Date(dtVal).toISOString();
         try {
             const res = await sellerApi(`/leads/${encodeURIComponent(lid)}/note`, {
                 callStatus: 'CALLBACK',
                 callbackAt: iso,
-                note: `Appel de relance planifié pour le ${new Date(iso).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })}.`
+                note: `${L('Appel de relance planifié pour le', 'Follow-up call scheduled for')} ${new Date(iso).toLocaleString(spLocale(), { dateStyle: 'short', timeStyle: 'short' })}.`
             });
             const lead = spState.leads.find(x => x.id === lid);
             if (lead) {
@@ -641,7 +767,7 @@ function mountSellerCalendar() {
                 lead.sellerNotes = res.sellerNotes || lead.sellerNotes;
             }
             spLastSig = JSON.stringify(spState.leads);
-            toast('✓ Appel de relance ajouté au calendrier !');
+            toast(L('✓ Appel de relance ajouté au calendrier !', '✓ Follow-up call added to the calendar!'));
             renderSellerView();
         } catch (e) { toast(e.message, 'error'); }
     });
@@ -657,16 +783,48 @@ function mountSellerCalendar() {
                 const lead = spState.leads.find(x => x.id === lid);
                 if (lead) lead.sellerCallbackAt = null;
                 spLastSig = JSON.stringify(spState.leads);
-                toast('Relance marquée comme terminée.');
+                toast(L('Relance marquée comme terminée.', 'Follow-up marked as completed.'));
                 renderSellerView();
             } catch (e) { toast(e.message, 'error'); }
         };
     });
 }
 
+async function loadAndRenderSellerViewsHistory(selectedDemoId = '') {
+    const host = document.getElementById('sp-views-history-host');
+    if (!host) return;
+    const isEn = L('fr', 'en') === 'en';
+    host.innerHTML = `<div style="font-size:.82rem;color:#94A3B8;text-align:center;padding:24px;">${L('Chargement de l\'historique des démos…', 'Loading demo history…')}</div>`;
+    try {
+        const qs = selectedDemoId ? `?demo=${encodeURIComponent(selectedDemoId)}` : '';
+        const res = await sellerApi(`/views-history${qs}`);
+        const items = res.items || [];
+        const demos = res.demos || [];
+        host.innerHTML = `
+            <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+                <select id="sp-vh-demo-sel" class="form-input" style="width:auto;flex:1;min-width:190px;height:36px;margin:0;background:#0C0F15;color:#fff;">
+                    <option value="">${L('Toutes mes démos attribuées', 'All my assigned demos')}</option>
+                    ${demos.map(d => `<option value="${esc(d.id)}" ${d.id === selectedDemoId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
+                </select>
+                <button type="button" class="sp-btn" id="sp-vh-reload" style="height:36px;"><span class="material-icons" style="font-size:16px;">refresh</span>${L('Actualiser', 'Refresh')}</button>
+            </div>
+            <div id="sp-vh-list">${renderDemoHistoryHtml(items, { singleDemo: Boolean(selectedDemoId), isEn, clickableLead: true })}</div>
+        `;
+        host.querySelector('#sp-vh-demo-sel')?.addEventListener('change', (e) => loadAndRenderSellerViewsHistory(e.target.value));
+        host.querySelector('#sp-vh-reload')?.addEventListener('click', () => loadAndRenderSellerViewsHistory(selectedDemoId));
+        host.querySelectorAll('[data-vh-open]').forEach(el => {
+            el.onclick = () => navigateSellerState({ leadId: el.dataset.vhOpen, push: true });
+        });
+    } catch (e) {
+        host.innerHTML = `<div style="color:#FCA5A5;font-size:.82rem;">${esc(e.message)}</div>`;
+    }
+}
+
 function bindHeaderActions() {
     const refBtn = document.getElementById('sp-refresh');
     if (refBtn) refBtn.onclick = () => initSellerPortal();
+    const langBtn = document.getElementById('sp-lang');
+    if (langBtn) langBtn.onclick = () => setSellerLang(spLang() === 'en' ? 'fr' : 'en');
     const helpBtn = document.getElementById('sp-help');
     if (helpBtn) helpBtn.onclick = () => openSellerTutorialModal(spState.me);
 }
@@ -681,7 +839,7 @@ function renderLeadCardHtml(l) {
 
     return `
         <div>
-            <button type="button" class="sp-btn" id="sp-back">← Retour à mes démos attribuées</button>
+            <button type="button" class="sp-btn" id="sp-back">← ${L('Retour à mes démos attribuées', 'Back to my assigned demos')}</button>
         </div>
 
         <!-- Bloc 1: Infos essentielles + Dialer ERP -->
@@ -690,24 +848,24 @@ function renderLeadCardHtml(l) {
                 <div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                         <h2 style="margin:0;font-size:1.25rem;color:#F8FAFC;">${esc(l.business_name)}</h2>
-                        <span class="sp-pill" style="color:${st.color};background:${st.bg};border-color:${st.bd};">${st.label}</span>
+                        <span class="sp-pill" style="color:${st.color};background:${st.bg};border-color:${st.bd};">${L(st.label, st.en)}</span>
                         <span class="sp-pill" style="color:#CBD5E1;background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.15);">${(l.lang || 'en').toUpperCase()}</span>
                     </div>
                     <div style="font-size:.85rem;color:#94A3B8;margin-top:5px;">
-                        ${l.dm_name ? `Contact : <strong style="color:#E2E8F0;">${esc(l.dm_name)}</strong> · ` : ''}
-                        ${esc([l.city, l.state].filter(Boolean).join(', ') || 'Ville non précisée')}
+                        ${l.dm_name ? `${L('Contact :', 'Contact:')} <strong style="color:#E2E8F0;">${esc(l.dm_name)}</strong> · ` : ''}
+                        ${esc([l.city, l.state].filter(Boolean).join(', ') || L('Ville non précisée', 'City not specified'))}
                         ${l.email ? ` · ${esc(l.email)}` : ''}
                     </div>
                     <div style="font-size:1.1rem;font-weight:800;font-family:monospace;color:var(--gold);margin-top:6px;">
-                        ${esc(l.phone || 'Aucun téléphone')}
+                        ${esc(l.phone || L('Aucun téléphone', 'No phone'))}
                     </div>
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                     ${l.phone ? (isCalling ? `
-                        <button type="button" class="sp-btn hangup" id="sp-hangup"><span class="material-icons">call_end</span> Raccrocher</button>
+                        <button type="button" class="sp-btn hangup" id="sp-hangup"><span class="material-icons">call_end</span> ${L('Raccrocher', 'Hang up')}</button>
                     ` : `
-                        <button type="button" class="sp-btn call" id="sp-call-webrtc"><span class="material-icons">call</span> Appeler depuis l'ERP</button>
-                        ${!spState.me?.voiceReady ? `<a href="tel:${esc(l.phone)}" class="sp-btn" title="Appel téléphonique natif (si WebRTC non configuré)">📱 Appel GSM</a>` : ''}
+                        <button type="button" class="sp-btn call" id="sp-call-webrtc"><span class="material-icons">call</span> ${L("Appeler depuis l'ERP", 'Call from the ERP')}</button>
+                        ${!spState.me?.voiceReady ? `<a href="tel:${esc(l.phone)}" class="sp-btn" title="${L('Appel téléphonique natif (si WebRTC non configuré)', 'Native phone call (if WebRTC is not set up)')}">📱 ${L('Appel GSM', 'Mobile call')}</a>` : ''}
                     `) : ''}
                 </div>
             </div>
@@ -715,12 +873,12 @@ function renderLeadCardHtml(l) {
             ${isCalling ? `
                 <div class="sp-dialer-bar">
                     <div>
-                        <strong style="color:#4ADE80;">● ${esc(spState.callLabel || 'Appel en cours')}</strong>
+                        <strong style="color:#4ADE80;">● ${esc(spState.callLabel || L('Appel en cours', 'Call in progress'))}</strong>
                         <span id="sp-call-timer" style="font-family:monospace;margin-left:10px;color:#F8FAFC;font-weight:700;">${fmtTimer(spState.callTimerSec)}</span>
                     </div>
                     <div style="display:flex;gap:6px;">
-                        <button type="button" class="sp-btn" id="sp-mute" style="height:34px;">${spState.callMuted ? '🔇 Micro coupé' : '🎙️ Muet'}</button>
-                        <button type="button" class="sp-btn" id="sp-toggle-pad" style="height:34px;">⌨️ Clavier</button>
+                        <button type="button" class="sp-btn" id="sp-mute" style="height:34px;">${spState.callMuted ? L('🔇 Micro coupé', '🔇 Muted') : L('🎙️ Muet', '🎙️ Mute')}</button>
+                        <button type="button" class="sp-btn" id="sp-toggle-pad" style="height:34px;">⌨️ ${L('Clavier', 'Keypad')}</button>
                     </div>
                 </div>
                 ${spState.showKeypad ? `<div class="sp-keypad">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'].map(d => `<button type="button" data-dtmf="${d}">${d}</button>`).join('')}</div>` : ''}
@@ -729,28 +887,39 @@ function renderLeadCardHtml(l) {
 
         <!-- Bloc 2: Script d'appel -->
         <div class="sp-card" style="background:rgba(223,165,58,.06);border-color:rgba(223,165,58,.28);">
-            <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--gold);margin-bottom:6px;">Script d'accroche (${isFr ? 'Français' : 'English'})</div>
+            <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--gold);margin-bottom:6px;">${L("Script d'accroche", 'Opening script')} (${isFr ? 'Français' : 'English'})</div>
             <div style="font-size:.98rem;font-weight:600;color:#FEF3C7;line-height:1.45;">${esc(scriptText)}</div>
-            <div style="font-size:.78rem;color:#CBD5E1;margin-top:6px;">Objectif : confirmer la réception de la démo → proposer un appel de découverte de 15 min et réserver directement le créneau ci-dessous.</div>
+            <div style="font-size:.78rem;color:#CBD5E1;margin-top:6px;">${L('Objectif : confirmer la réception de la démo → proposer un appel de découverte de 15 min et réserver directement le créneau ci-dessous.', 'Goal: confirm the demo was received → offer a 15-min discovery call and book the slot right below.')}</div>
         </div>
 
         <!-- Bloc 3: Démo Web (desktop uniquement — sur mobile, accessible via Quick Action Démo) -->
         <div class="sp-card sp-desktop-only" id="sp-demo-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                 <div>
-                    <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94A3B8;">Démo Web du prospect</div>
+                    <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94A3B8;">${L('Démo Web du prospect', "Prospect's web demo")}</div>
                     <div style="font-size:.86rem;color:#E2E8F0;margin-top:4px;">
                         ${l.demo
-            ? (l.demo.views > 0 ? `👀 Déjà visionnée <strong>${l.demo.views}×</strong>${l.demo.bestPct ? ` (vidéo vue à ${l.demo.bestPct} %)` : ''}` : 'Démo prête / envoyée (pas encore visionnée)')
-            : 'Aucune démo web liée pour ce prospect.'}
+            ? (l.demo.views > 0 ? `👀 ${L('Déjà visionnée', 'Already viewed')} <strong>${l.demo.views}×</strong>${l.demo.bestPct ? ` (${L('vidéo vue à', 'video watched')} ${l.demo.bestPct} %)` : ''}` : L('Démo prête / envoyée (pas encore visionnée)', 'Demo ready / sent (not viewed yet)'))
+            : L('Aucune démo web liée pour ce prospect.', 'No web demo linked to this prospect.')}
                     </div>
                 </div>
                 ${l.demo ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <a href="${esc(l.demo.url)}" target="_blank" class="sp-btn gold"><span class="material-icons" style="font-size:17px;">open_in_new</span> Ouvrir la démo</a>
-                    <button type="button" class="sp-btn" id="sp-send-demo-desktop" ${l.phone ? '' : 'disabled'}><span class="material-icons" style="font-size:17px;">send</span> Envoyer par SMS</button>
-                    ${l.demo.videoUrl ? `<a href="${esc(l.demo.videoUrl)}" target="_blank" class="sp-btn"><span class="material-icons" style="font-size:17px;">movie</span> Vidéo</a>` : ''}
-                    <button type="button" class="sp-btn" id="sp-copy-demo">Copier lien</button>
+                    <a href="${esc(l.demo.url)}" target="_blank" class="sp-btn gold"><span class="material-icons" style="font-size:17px;">open_in_new</span> ${L('Ouvrir la démo', 'Open demo')}</a>
+                    <button type="button" class="sp-btn" id="sp-send-demo-desktop" ${l.phone ? '' : 'disabled'}><span class="material-icons" style="font-size:17px;">send</span> ${L('Envoyer par SMS', 'Send by SMS')}</button>
+                    ${l.demo.videoUrl ? `<a href="${esc(l.demo.videoUrl)}" target="_blank" class="sp-btn"><span class="material-icons" style="font-size:17px;">movie</span> ${L('Vidéo', 'Video')}</a>` : ''}
+                    <button type="button" class="sp-btn" id="sp-copy-demo">${L('Copier lien', 'Copy link')}</button>
                 </div>` : ''}
+            </div>
+        </div>
+
+        <!-- Bloc 3C: Historique de visionnage du prospect (Desktop & Mobile) -->
+        <div class="sp-card" id="sp-views-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+                <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#4ADE80;">👀 ${L('Historique de visionnage', 'Viewing history')}</div>
+                <span id="sp-views-summary" style="font-size:.72rem;color:#94A3B8;">${L('Chargement…', 'Loading…')}</span>
+            </div>
+            <div id="sp-views-list" class="sp-views-list">
+                <div style="font-size:.78rem;color:#64748B;">${L('Chargement des visionnages du prospect…', 'Loading prospect views…')}</div>
             </div>
         </div>
 
@@ -758,43 +927,43 @@ function renderLeadCardHtml(l) {
         <div class="sp-card sp-desktop-only" id="sp-booking-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
                 <div>
-                    <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#4ADE80;">Booking — Appel de découverte</div>
-                    ${l.sellerBookedAt ? `<div style="font-size:.84rem;color:#4ADE80;font-weight:700;margin-top:3px;">✓ RDV déjà fixé : ${esc(new Date(l.sellerBookedAt).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>` : `<div style="font-size:.8rem;color:#94A3B8;margin-top:2px;">Choisissez un créneau libre dans l'agenda Quasar pour booker le prospect immédiatement.</div>`}
+                    <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#4ADE80;">${L('Booking — Appel de découverte', 'Booking — Discovery call')}</div>
+                    ${l.sellerBookedAt ? `<div style="font-size:.84rem;color:#4ADE80;font-weight:700;margin-top:3px;">✓ ${L('RDV déjà fixé :', 'Meeting already booked:')} ${esc(new Date(l.sellerBookedAt).toLocaleString(spLocale(), { dateStyle: 'medium', timeStyle: 'short' }))}</div>` : `<div style="font-size:.8rem;color:#94A3B8;margin-top:2px;">${L("Choisissez un créneau libre dans l'agenda Quasar pour booker le prospect immédiatement.", "Pick a free slot in Quasar's calendar to book the prospect right away.")}</div>`}
                 </div>
-                <button type="button" class="sp-btn" id="sp-load-slots">📅 Charger les créneaux disponibles</button>
+                <button type="button" class="sp-btn" id="sp-load-slots">📅 ${L('Charger les créneaux disponibles', 'Load available slots')}</button>
             </div>
             <div id="sp-booking-box" style="display:none;margin-top:10px;border-top:1px solid rgba(255,255,255,.07);padding-top:12px;"></div>
         </div>
 
         <!-- Bloc 5: Résultat d'appel & Notes -->
         <div class="sp-card" id="sp-notes-card" style="display:flex;flex-direction:column;gap:12px;">
-            <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94A3B8;">Résultat d'appel &amp; Notes</div>
+            <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#94A3B8;">${L("Résultat d'appel &amp; Notes", 'Call outcome &amp; Notes')}</div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;">
-                ${[['TO_CALL', 'À appeler'], ['NO_ANSWER', 'Sans réponse'], ['CALLBACK', 'À rappeler'], ['NOT_INTERESTED', 'Pas intéressé']].map(([k, lbl]) => `
+                ${['TO_CALL', 'NO_ANSWER', 'CALLBACK', 'NOT_INTERESTED'].map(k => [k, L(CALL_STATUS_META[k].label, CALL_STATUS_META[k].en)]).map(([k, lbl]) => `
                     <button type="button" class="sp-tab ${l.sellerCallStatus === k ? 'active' : ''}" data-set-status="${k}">${lbl}</button>
                 `).join('')}
             </div>
             <div class="sp-cb-bar">
-                <span style="font-size:.78rem;font-weight:700;color:#FB923C;">⏰ Relance :</span>
+                <span style="font-size:.78rem;font-weight:700;color:#FB923C;">⏰ ${L('Relance :', 'Follow-up:')}</span>
                 <input type="datetime-local" id="sp-cb-dt" class="form-input" value="${esc(toLocalDatetimeValue(l.sellerCallbackAt || new Date(Date.now() + 2 * 3600e3).toISOString()))}" style="background:#0C0F15;color:#fff;height:34px;flex:1;min-width:170px;font-size:.8rem;">
                 <button type="button" class="sp-btn" data-cb-quick="2h" style="height:32px;padding:0 9px;font-size:.75rem;">+2 h</button>
-                <button type="button" class="sp-btn" data-cb-quick="tomorrow" style="height:32px;padding:0 9px;font-size:.75rem;">Demain 10h</button>
-                <button type="button" class="sp-btn gold" id="sp-cb-save" style="height:34px;font-size:.78rem;">Inscrire au calendrier</button>
-                ${l.sellerCallbackAt ? `<button type="button" class="sp-btn" id="sp-cb-clear" style="height:34px;padding:0 9px;font-size:.75rem;" title="Effacer la relance">✕</button>` : ''}
+                <button type="button" class="sp-btn" data-cb-quick="tomorrow" style="height:32px;padding:0 9px;font-size:.75rem;">${L('Demain 10h', 'Tomorrow 10am')}</button>
+                <button type="button" class="sp-btn gold" id="sp-cb-save" style="height:34px;font-size:.78rem;">${L('Inscrire au calendrier', 'Add to calendar')}</button>
+                ${l.sellerCallbackAt ? `<button type="button" class="sp-btn" id="sp-cb-clear" style="height:34px;padding:0 9px;font-size:.75rem;" title="${L('Effacer la relance', 'Clear follow-up')}">✕</button>` : ''}
             </div>
-            ${l.sellerCallbackAt ? `<div style="font-size:.78rem;color:#FB923C;font-weight:600;">✓ Appel de relance inscrit pour le ${esc(new Date(l.sellerCallbackAt).toLocaleString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}
+            ${l.sellerCallbackAt ? `<div style="font-size:.78rem;color:#FB923C;font-weight:600;">✓ ${L('Appel de relance inscrit pour le', 'Follow-up call set for')} ${esc(new Date(l.sellerCallbackAt).toLocaleString(spLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</div>` : ''}
             <div style="display:flex;gap:8px;flex-direction:column;">
-                <textarea id="sp-note-input" class="form-input" rows="3" placeholder="Prendre des notes pendant ou après l'appel…" style="background:#0C0F15;color:#F8FAFC;"></textarea>
+                <textarea id="sp-note-input" class="form-input" rows="3" placeholder="${L("Prendre des notes pendant ou après l'appel…", 'Take notes during or after the call…')}" style="background:#0C0F15;color:#F8FAFC;"></textarea>
                 <div style="display:flex;justify-content:flex-end;">
-                    <button type="button" class="sp-btn gold" id="sp-save-note">Enregistrer la note</button>
+                    <button type="button" class="sp-btn gold" id="sp-save-note">${L('Enregistrer la note', 'Save note')}</button>
                 </div>
             </div>
             ${(l.sellerNotes || []).length ? `<div style="display:flex;flex-direction:column;gap:6px;margin-top:4px;">
                 ${[...l.sellerNotes].reverse().map(n => `<div class="sp-note">
-                    <div style="font-size:.7rem;color:#64748B;margin-bottom:3px;">${esc(n.author || 'Vendeur')} · ${esc(n.createdAt ? new Date(n.createdAt).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' }) : '')}</div>
+                    <div style="font-size:.7rem;color:#64748B;margin-bottom:3px;">${esc(n.author || L('Vendeur', 'Seller'))} · ${esc(n.createdAt ? new Date(n.createdAt).toLocaleString(spLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '')}</div>
                     <div>${esc(n.text)}</div>
                 </div>`).join('')}
-            </div>` : `<div style="font-size:.78rem;color:#64748B;">Aucune note enregistrée pour ce prospect.</div>`}
+            </div>` : `<div style="font-size:.78rem;color:#64748B;">${L('Aucune note enregistrée pour ce prospect.', 'No notes saved for this prospect.')}</div>`}
         </div>
     `;
 }
@@ -803,11 +972,11 @@ function renderFloatingDockInnerHtml(l) {
     const isCalling = ['connecting', 'ringing', 'connected'].includes(spState.callState);
     return `<div class="sp-dock-in">
             ${isCalling
-            ? `<button type="button" class="sp-dock-btn hangup" id="sp-dock-hangup"><span class="material-icons">call_end</span><span>Raccrocher</span></button>`
-            : `<button type="button" class="sp-dock-btn call" id="sp-dock-call" ${l.phone ? '' : 'disabled'}><span class="material-icons">call</span><span>Appeler</span></button>`}
+            ? `<button type="button" class="sp-dock-btn hangup" id="sp-dock-hangup"><span class="material-icons">call_end</span><span>${L('Raccrocher', 'Hang up')}</span></button>`
+            : `<button type="button" class="sp-dock-btn call" id="sp-dock-call" ${l.phone ? '' : 'disabled'}><span class="material-icons">call</span><span>${L('Appeler', 'Call')}</span></button>`}
             <button type="button" class="sp-dock-btn" id="sp-dock-sms" style="border-color:rgba(56,189,248,.35);color:#7DD3FC;"><span class="material-icons">textsms</span><span id="sp-dock-sms-lbl">SMS</span></button>
-            <button type="button" class="sp-dock-btn ${l.demo ? 'gold' : ''}" id="sp-dock-demo" ${l.demo ? '' : 'disabled'}><span class="material-icons">${l.demo ? 'web' : 'web_asset_off'}</span><span>Démo</span></button>
-            <button type="button" class="sp-dock-btn" id="sp-dock-book"><span class="material-icons">event_available</span><span>Booker</span></button>
+            <button type="button" class="sp-dock-btn ${l.demo ? 'gold' : ''}" id="sp-dock-demo" ${l.demo ? '' : 'disabled'}><span class="material-icons">${l.demo ? 'web' : 'web_asset_off'}</span><span>${L('Démo', 'Demo')}</span></button>
+            <button type="button" class="sp-dock-btn" id="sp-dock-book"><span class="material-icons">event_available</span><span>${L('Booker', 'Book')}</span></button>
             <button type="button" class="sp-dock-btn" id="sp-dock-note"><span class="material-icons">edit_note</span><span>Note</span></button>
         </div>`;
 }
@@ -824,18 +993,18 @@ function openSmsSheet(l) {
     bg.style.cssText = 'position:fixed;inset:0;z-index:2600;background:#0B0E14;display:flex;flex-direction:column;width:100vw;height:100dvh;overflow:hidden;';
     bg.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;padding:max(12px, env(safe-area-inset-top)) 12px 12px;background:#11151D;border-bottom:1px solid rgba(255,255,255,.09);flex-shrink:0;">
-            <button type="button" class="sp-btn" data-close style="height:36px;width:36px;padding:0;" aria-label="Retour"><span class="material-icons">arrow_back</span></button>
+            <button type="button" class="sp-btn" data-close style="height:36px;width:36px;padding:0;" aria-label="${L('Retour', 'Back')}"><span class="material-icons">arrow_back</span></button>
             <div style="min-width:0;flex:1;">
                 <div style="color:#F8FAFC;font-size:.96rem;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(l.business_name)}</div>
                 <div style="font-size:.72rem;color:#94A3B8;font-family:monospace;">${esc(l.phone || 'SMS')}</div>
             </div>
         </div>
         <div id="sp-sms-sheet-log" class="sp-sms-log" style="flex:1;max-height:none;padding:12px 10px;-webkit-overflow-scrolling:touch;">
-            <div style="font-size:.82rem;color:#94A3B8;">Chargement…</div>
+            <div style="font-size:.82rem;color:#94A3B8;">${L('Chargement…', 'Loading…')}</div>
         </div>
         <form id="sp-sms-sheet-form" style="display:flex;gap:8px;align-items:flex-end;padding:10px 10px max(12px, env(safe-area-inset-bottom));border-top:1px solid rgba(255,255,255,.09);background:#11151D;flex-shrink:0;">
-            <textarea id="sp-sms-sheet-input" rows="3" class="form-input" placeholder="${l.phone ? 'Écrire un SMS au prospect…' : 'Aucun numéro'}" ${l.phone ? '' : 'disabled'} style="flex:1;min-height:112px;padding:10px 12px;font-size:.9rem;line-height:1.42;background:#0A0D12;color:#fff;border-radius:11px;resize:none;"></textarea>
-            <button type="submit" id="sp-sms-sheet-send" class="sp-btn gold" ${l.phone ? '' : 'disabled'} style="height:44px;padding:0 16px;flex-shrink:0;">Envoyer</button>
+            <textarea id="sp-sms-sheet-input" rows="3" class="form-input" placeholder="${l.phone ? L('Écrire un SMS au prospect…', 'Write an SMS to the prospect…') : L('Aucun numéro', 'No number')}" ${l.phone ? '' : 'disabled'} style="flex:1;min-height:112px;padding:10px 12px;font-size:.9rem;line-height:1.42;background:#0A0D12;color:#fff;border-radius:11px;resize:none;"></textarea>
+            <button type="submit" id="sp-sms-sheet-send" class="sp-btn gold" ${l.phone ? '' : 'disabled'} style="height:44px;padding:0 16px;flex-shrink:0;">${L('Envoyer', 'Send')}</button>
         </form>
     `;
     bg.addEventListener('click', (e) => {
@@ -875,38 +1044,38 @@ function openDemoActionSheet(l) {
     bg.innerHTML = `<div class="sp-sheet" role="dialog" aria-modal="true">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <div>
-                <strong style="color:var(--gold);font-size:1rem;">Démo Web · ${esc(l.business_name)}</strong>
-                <div style="font-size:.76rem;color:#94A3B8;margin-top:2px;">${l.demo.views > 0 ? `👀 Déjà visionnée ${l.demo.views}×${l.demo.bestPct ? ` · vidéo ${l.demo.bestPct}%` : ''}` : 'Pas encore visionnée'}</div>
+                <strong style="color:var(--gold);font-size:1rem;">${L('Démo Web', 'Web demo')} · ${esc(l.business_name)}</strong>
+                <div style="font-size:.76rem;color:#94A3B8;margin-top:2px;">${l.demo.views > 0 ? `👀 ${L('Déjà visionnée', 'Already viewed')} ${l.demo.views}×${l.demo.bestPct ? ` · ${L('vidéo', 'video')} ${l.demo.bestPct}%` : ''}` : L('Pas encore visionnée', 'Not viewed yet')}</div>
             </div>
             <button type="button" class="sp-btn" data-close style="height:32px;padding:0 10px;">✕</button>
         </div>
-        <a href="${esc(l.demo.url)}" target="_blank" class="sp-btn gold" style="height:44px;font-size:.9rem;"><span class="material-icons">open_in_new</span> Ouvrir la démo</a>
-        <button type="button" class="sp-btn call" id="sp-sheet-send-demo" ${l.phone ? '' : 'disabled'}><span class="material-icons">send</span> Envoyer le lien au prospect (SMS)</button>
-        ${l.demo.videoUrl ? `<a href="${esc(l.demo.videoUrl)}" target="_blank" class="sp-btn" style="height:40px;"><span class="material-icons">movie</span> Voir la vidéo de présentation</a>` : ''}
-        <button type="button" class="sp-btn" id="sp-sheet-copy" style="height:38px;"><span class="material-icons" style="font-size:17px;">content_copy</span> Copier le lien</button>
+        <a href="${esc(l.demo.url)}" target="_blank" class="sp-btn gold" style="height:44px;font-size:.9rem;"><span class="material-icons">open_in_new</span> ${L('Ouvrir la démo', 'Open demo')}</a>
+        <button type="button" class="sp-btn call" id="sp-sheet-send-demo" ${l.phone ? '' : 'disabled'}><span class="material-icons">send</span> ${L('Envoyer le lien au prospect (SMS)', 'Send the link to the prospect (SMS)')}</button>
+        ${l.demo.videoUrl ? `<a href="${esc(l.demo.videoUrl)}" target="_blank" class="sp-btn" style="height:40px;"><span class="material-icons">movie</span> ${L('Voir la vidéo de présentation', 'Watch the presentation video')}</a>` : ''}
+        <button type="button" class="sp-btn" id="sp-sheet-copy" style="height:38px;"><span class="material-icons" style="font-size:17px;">content_copy</span> ${L('Copier le lien', 'Copy the link')}</button>
     </div>`;
 
     bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
     bg.querySelector('#sp-sheet-copy').onclick = () => {
         navigator.clipboard?.writeText(l.demo.url);
-        toast('Lien de la démo copié !');
+        toast(L('Lien de la démo copié !', 'Demo link copied!'));
         bg.remove();
     };
     bg.querySelector('#sp-sheet-send-demo').onclick = async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
-        btn.textContent = 'Envoi du SMS…';
+        btn.textContent = L('Envoi du SMS…', 'Sending SMS…');
         try {
             const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/send-demo`, {});
             l.sellerNotes = res.sellerNotes || l.sellerNotes;
             spLastSig = JSON.stringify(spState.leads);
             bg.remove();
-            toast('✓ Lien de la démo envoyé par SMS au prospect !');
+            toast(L('✓ Lien de la démo envoyé par SMS au prospect !', '✓ Demo link sent to the prospect by SMS!'));
             renderSellerView();
         } catch (err) {
-            toast(`Erreur SMS : ${err.message}`, 'error');
+            toast(`${L('Erreur SMS :', 'SMS error:')} ${err.message}`, 'error');
             btn.disabled = false;
-            btn.innerHTML = '<span class="material-icons">send</span> Envoyer le lien au prospect (SMS)';
+            btn.innerHTML = '<span class="material-icons">send</span> ' + L('Envoyer le lien au prospect (SMS)', 'Send the link to the prospect (SMS)');
         }
     };
     document.body.appendChild(bg);
@@ -915,17 +1084,17 @@ function openDemoActionSheet(l) {
 function renderSellerBookingPageHtml(l) {
     return `
         <div>
-            <button type="button" class="sp-btn" id="sp-bk-back">← Retour à ${esc(l.business_name)}</button>
+            <button type="button" class="sp-btn" id="sp-bk-back">← ${L('Retour à', 'Back to')} ${esc(l.business_name)}</button>
         </div>
         <div class="sp-card" style="display:flex;flex-direction:column;gap:14px;">
             <div>
-                <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#4ADE80;">Booking — Appel de découverte (30 min)</div>
+                <div style="font-size:.74rem;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#4ADE80;">${L('Booking — Appel de découverte (30 min)', 'Booking — Discovery call (30 min)')}</div>
                 <h2 style="margin:4px 0 2px;font-size:1.18rem;color:#F8FAFC;">${esc(l.business_name)}</h2>
-                <div style="font-size:.8rem;color:#94A3B8;">Choisissez un créneau libre dans l'agenda Quasar pour confirmer le RDV.</div>
-                ${l.sellerBookedAt ? `<div style="font-size:.82rem;color:#4ADE80;font-weight:700;margin-top:6px;">✓ RDV actuel : ${esc(new Date(l.sellerBookedAt).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>` : ''}
+                <div style="font-size:.8rem;color:#94A3B8;">${L("Choisissez un créneau libre dans l'agenda Quasar pour confirmer le RDV.", "Pick a free slot in Quasar's calendar to confirm the meeting.")}</div>
+                ${l.sellerBookedAt ? `<div style="font-size:.82rem;color:#4ADE80;font-weight:700;margin-top:6px;">✓ ${L('RDV actuel :', 'Current meeting:')} ${esc(new Date(l.sellerBookedAt).toLocaleString(spLocale(), { dateStyle: 'medium', timeStyle: 'short' }))}</div>` : ''}
             </div>
             <div id="sp-booking-page-body">
-                <div style="font-size:.84rem;color:#94A3B8;">Chargement des créneaux disponibles…</div>
+                <div style="font-size:.84rem;color:#94A3B8;">${L('Chargement des créneaux disponibles…', 'Loading available slots…')}</div>
             </div>
         </div>
     `;
@@ -944,22 +1113,22 @@ async function bindSellerBookingPageEvents(l) {
         const data = await r.json();
         const slots = (data.slots || []).slice(0, 32);
         if (!slots.length) {
-            box.innerHTML = `<div style="font-size:.84rem;color:#FCA5A5;">Aucun créneau libre trouvé pour le moment.</div>`;
+            box.innerHTML = `<div style="font-size:.84rem;color:#FCA5A5;">${L('Aucun créneau libre trouvé pour le moment.', 'No free slots found right now.')}</div>`;
             return;
         }
         let pickedSlot = slots[0];
         box.innerHTML = `
-            <div style="font-size:.8rem;color:#CBD5E1;font-weight:700;margin-bottom:6px;">1. Sélectionnez un créneau :</div>
+            <div style="font-size:.8rem;color:#CBD5E1;font-weight:700;margin-bottom:6px;">${L('1. Sélectionnez un créneau :', '1. Pick a slot:')}</div>
             <div class="sp-slots" id="sp-slots-list">
-                ${slots.map((iso, i) => `<button type="button" class="sp-slot ${i === 0 ? 'on' : ''}" data-slot="${esc(iso)}">${esc(new Date(iso).toLocaleString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</button>`).join('')}
+                ${slots.map((iso, i) => `<button type="button" class="sp-slot ${i === 0 ? 'on' : ''}" data-slot="${esc(iso)}">${esc(new Date(iso).toLocaleString(spLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</button>`).join('')}
             </div>
-            <div style="font-size:.8rem;color:#CBD5E1;font-weight:700;margin:14px 0 6px;">2. Coordonnées du prospect :</div>
+            <div style="font-size:.8rem;color:#CBD5E1;font-weight:700;margin:14px 0 6px;">${L('2. Coordonnées du prospect :', '2. Prospect details:')}</div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
-                <input id="sp-bk-name" class="form-input" placeholder="Nom du prospect" value="${esc(l.dm_name || l.business_name)}" style="background:#0C0F15;color:#fff;height:40px;">
-                <input id="sp-bk-email" class="form-input" placeholder="Courriel du prospect" value="${esc(l.email || '')}" style="background:#0C0F15;color:#fff;height:40px;">
-                <input id="sp-bk-phone" class="form-input" placeholder="Téléphone" value="${esc(l.phone || '')}" style="background:#0C0F15;color:#fff;height:40px;">
+                <input id="sp-bk-name" class="form-input" placeholder="${L('Nom du prospect', 'Prospect name')}" value="${esc(l.dm_name || l.business_name)}" style="background:#0C0F15;color:#fff;height:40px;">
+                <input id="sp-bk-email" class="form-input" placeholder="${L('Courriel du prospect', 'Prospect email')}" value="${esc(l.email || '')}" style="background:#0C0F15;color:#fff;height:40px;">
+                <input id="sp-bk-phone" class="form-input" placeholder="${L('Téléphone', 'Phone')}" value="${esc(l.phone || '')}" style="background:#0C0F15;color:#fff;height:40px;">
             </div>
-            <button type="button" class="sp-btn call" id="sp-bk-confirm" style="width:100%;margin-top:16px;">✓ Confirmer le RDV découverte</button>
+            <button type="button" class="sp-btn call" id="sp-bk-confirm" style="width:100%;margin-top:16px;">✓ ${L('Confirmer le RDV découverte', 'Confirm discovery meeting')}</button>
         `;
         box.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => {
             pickedSlot = b.dataset.slot;
@@ -970,9 +1139,9 @@ async function bindSellerBookingPageEvents(l) {
             const name = box.querySelector('#sp-bk-name').value.trim() || l.business_name;
             const email = box.querySelector('#sp-bk-email').value.trim();
             const phone = box.querySelector('#sp-bk-phone').value.trim() || l.phone;
-            if (!email || !email.includes('@')) return toast('Entrez un courriel valide pour envoyer l\'invitation RDV.', 'warning');
+            if (!email || !email.includes('@')) return toast(L('Entrez un courriel valide pour envoyer l\'invitation RDV.', 'Enter a valid email to send the meeting invite.'), 'warning');
             btn.disabled = true;
-            btn.textContent = 'Réservation en cours…';
+            btn.textContent = L('Réservation en cours…', 'Booking…');
             try {
                 const br = await fetch(`${API_BASE}/api/booking/book`, {
                     method: 'POST',
@@ -990,7 +1159,7 @@ async function bindSellerBookingPageEvents(l) {
                     })
                 });
                 const bData = await br.json();
-                if (!bData.success && !bData.appointment) throw new Error(bData.error || 'Échec réservation');
+                if (!bData.success && !bData.appointment) throw new Error(bData.error || L('Échec réservation', 'Booking failed'));
                 const upd = await sellerApi(`/leads/${encodeURIComponent(l.id)}/booked`, {
                     start: pickedSlot,
                     appointmentId: bData.appointment?.id || bData.id || null
@@ -999,16 +1168,16 @@ async function bindSellerBookingPageEvents(l) {
                 l.sellerBookedAt = pickedSlot;
                 l.sellerNotes = upd.sellerNotes || l.sellerNotes;
                 spLastSig = JSON.stringify(spState.leads);
-                toast('🎉 RDV appel de découverte confirmé et synchronisé !');
+                toast(L('🎉 RDV appel de découverte confirmé et synchronisé !', '🎉 Discovery call meeting confirmed and synced!'));
                 navigateSellerState({ leadId: l.id, subView: null, push: false });
             } catch (err) {
-                toast(`Erreur réservation : ${err.message}`, 'error');
+                toast(`${L('Erreur réservation :', 'Booking error:')} ${err.message}`, 'error');
                 btn.disabled = false;
-                btn.textContent = '✓ Confirmer le RDV découverte';
+                btn.textContent = L('✓ Confirmer le RDV découverte', '✓ Confirm discovery meeting');
             }
         };
     } catch (err) {
-        box.innerHTML = `<div style="font-size:.84rem;color:#FCA5A5;">Impossible de charger les créneaux : ${esc(err.message)}</div>`;
+        box.innerHTML = `<div style="font-size:.84rem;color:#FCA5A5;">${L('Impossible de charger les créneaux :', 'Could not load slots:')} ${esc(err.message)}</div>`;
     }
 }
 
@@ -1034,25 +1203,43 @@ function bindLeadCardEvents(l) {
     document.getElementById('sp-copy-demo')?.addEventListener('click', () => {
         if (l.demo?.url) {
             navigator.clipboard?.writeText(l.demo.url);
-            toast('Lien de la démo copié !');
+            toast(L('Lien de la démo copié !', 'Demo link copied!'));
         }
     });
     document.getElementById('sp-send-demo-desktop')?.addEventListener('click', async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;
-        btn.textContent = 'Envoi…';
+        btn.textContent = L('Envoi…', 'Sending…');
         try {
             const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/send-demo`, {});
             l.sellerNotes = res.sellerNotes || l.sellerNotes;
             spLastSig = JSON.stringify(spState.leads);
-            toast('✓ Lien de la démo envoyé par SMS au prospect !');
+            toast(L('✓ Lien de la démo envoyé par SMS au prospect !', '✓ Demo link sent to the prospect by SMS!'));
             renderSellerView();
         } catch (err) {
-            toast(`Erreur SMS : ${err.message}`, 'error');
+            toast(`${L('Erreur SMS :', 'SMS error:')} ${err.message}`, 'error');
             btn.disabled = false;
-            btn.innerHTML = '<span class="material-icons" style="font-size:17px;">send</span> Envoyer par SMS';
+            btn.innerHTML = '<span class="material-icons" style="font-size:17px;">send</span> ' + L('Envoyer par SMS', 'Send by SMS');
         }
     });
+
+    // Load prospect demo viewing history (reuses exact Web Demos history renderer: devices + daily timeline)
+    const viewsListEl = document.getElementById('sp-views-list');
+    const viewsSumEl = document.getElementById('sp-views-summary');
+    if (viewsListEl) {
+        const isEn = L('fr', 'en') === 'en';
+        sellerApi(`/leads/${encodeURIComponent(l.id)}/views`)
+            .then(res => {
+                const items = res.items || [];
+                const visits = items.filter(i => i.type === 'visit').length;
+                if (viewsSumEl) viewsSumEl.textContent = `${visits} ${L('visite(s)', 'visit(s)')}`;
+                viewsListEl.innerHTML = renderDemoHistoryHtml(items, { singleDemo: true, isEn, clickableLead: false });
+            })
+            .catch(e => {
+                if (viewsSumEl) viewsSumEl.textContent = L('Erreur', 'Error');
+                viewsListEl.innerHTML = `<div style="font-size:.78rem;color:#FCA5A5;">${esc(e.message)}</div>`;
+            });
+    }
 
     // Load read-only SMS conversation between AI/Quasar and this prospect (desktop floating widget + mobile dock badge/cache)
     const wLogEl = document.getElementById('sp-sms-w-log');
@@ -1067,10 +1254,10 @@ function bindLeadCardEvents(l) {
             if (dockSmsLbl) dockSmsLbl.textContent = msgs.length ? `SMS (${msgs.length})` : 'SMS';
             if (wLogEl) {
                 wLogEl.innerHTML = !msgs.length
-                    ? `<div style="font-size:.78rem;color:#64748B;">Aucun échange SMS trouvé pour ce prospect.</div>`
+                    ? `<div style="font-size:.78rem;color:#64748B;">${L('Aucun échange SMS trouvé pour ce prospect.', 'No SMS exchange found for this prospect.')}</div>`
                     : msgs.map(m => {
-                        const dt = m.timestamp ? new Date(m.timestamp).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' }) : '';
-                        return `<div class="sp-sms-b ${m.role === 'prospect' ? 'prospect' : 'quasar'}"><div class="sp-sms-meta">${m.role === 'prospect' ? 'Prospect' : 'Quasar / IA'}${dt ? ` · ${esc(dt)}` : ''}</div><div>${esc(m.text)}</div></div>`;
+                        const dt = m.timestamp ? new Date(m.timestamp).toLocaleString(spLocale(), { dateStyle: 'short', timeStyle: 'short' }) : '';
+                        return `<div class="sp-sms-b ${m.role === 'prospect' ? 'prospect' : 'quasar'}"><div class="sp-sms-meta">${m.role === 'prospect' ? 'Prospect' : L('Quasar / IA', 'Quasar / AI')}${dt ? ` · ${esc(dt)}` : ''}</div><div>${esc(m.text)}</div></div>`;
                     }).join('');
                 wLogEl.scrollTop = wLogEl.scrollHeight;
             }
@@ -1089,9 +1276,10 @@ function bindLeadCardEvents(l) {
             await startWebRtcCall({
                 to: l.phone,
                 leadId: l.id,
+                record: true,
                 onStateChange: (st, lbl) => {
                     spState.callState = st;
-                    spState.callLabel = lbl;
+                    spState.callLabel = trCallLabel(lbl);
                     if (st === 'connected' && !spState.callTimerInt) {
                         spState.callTimerInt = setInterval(() => {
                             spState.callTimerSec++;
@@ -1104,10 +1292,15 @@ function bindLeadCardEvents(l) {
                     }
                     renderSellerView();
                 },
-                onEnded: async ({ durationSec, status }) => {
+                onEnded: async ({ durationSec, status, recording }) => {
                     if (spState.callTimerInt) { clearInterval(spState.callTimerInt); spState.callTimerInt = null; }
+                    // Browser recording of the call: sent to the server, then linked to the call log
+                    const rec = recording ? await recording : null;
                     try {
-                        const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/call-log`, { durationSec, status });
+                        const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/call-log`, {
+                            durationSec, status,
+                            ...(rec?.url ? { recordingUrl: rec.url, recordingPath: rec.path, recordingKb: rec.sizeKb } : {})
+                        });
                         l.sellerCallLogs = res.sellerCallLogs || l.sellerCallLogs;
                     } catch (_) { }
                 }
@@ -1131,7 +1324,7 @@ function bindLeadCardEvents(l) {
             try {
                 const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/note`, { callStatus });
                 l.sellerCallStatus = res.sellerCallStatus;
-                toast('Statut d\'appel mis à jour');
+                toast(L('Statut d\'appel mis à jour', 'Call status updated'));
                 renderSellerView();
             } catch (e) { toast(e.message, 'error'); }
         };
@@ -1150,19 +1343,19 @@ function bindLeadCardEvents(l) {
     });
     document.getElementById('sp-cb-save')?.addEventListener('click', async () => {
         const dtVal = document.getElementById('sp-cb-dt')?.value;
-        if (!dtVal) return toast('Choisissez une date et une heure.', 'warning');
+        if (!dtVal) return toast(L('Choisissez une date et une heure.', 'Pick a date and time.'), 'warning');
         const iso = new Date(dtVal).toISOString();
         try {
             const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/note`, {
                 callStatus: 'CALLBACK',
                 callbackAt: iso,
-                note: `Appel de relance planifié pour le ${new Date(iso).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })}.`
+                note: `${L('Appel de relance planifié pour le', 'Follow-up call scheduled for')} ${new Date(iso).toLocaleString(spLocale(), { dateStyle: 'short', timeStyle: 'short' })}.`
             });
             l.sellerCallStatus = 'CALLBACK';
             l.sellerCallbackAt = iso;
             l.sellerNotes = res.sellerNotes || l.sellerNotes;
             spLastSig = JSON.stringify(spState.leads);
-            toast('✓ Appel de relance inscrit au calendrier !');
+            toast(L('✓ Appel de relance inscrit au calendrier !', '✓ Follow-up call added to the calendar!'));
             renderSellerView();
         } catch (e) { toast(e.message, 'error'); }
     });
@@ -1171,7 +1364,7 @@ function bindLeadCardEvents(l) {
             await sellerApi(`/leads/${encodeURIComponent(l.id)}/note`, { callbackAt: null });
             l.sellerCallbackAt = null;
             spLastSig = JSON.stringify(spState.leads);
-            toast('Relance retirée du calendrier.');
+            toast(L('Relance retirée du calendrier.', 'Follow-up removed from the calendar.'));
             renderSellerView();
         } catch (e) { toast(e.message, 'error'); }
     });
@@ -1180,11 +1373,11 @@ function bindLeadCardEvents(l) {
     document.getElementById('sp-save-note')?.addEventListener('click', async () => {
         const inp = document.getElementById('sp-note-input');
         const note = (inp?.value || '').trim();
-        if (!note) return toast('Écrivez une note avant d\'enregistrer.', 'warning');
+        if (!note) return toast(L('Écrivez une note avant d\'enregistrer.', 'Write a note before saving.'), 'warning');
         try {
             const res = await sellerApi(`/leads/${encodeURIComponent(l.id)}/note`, { note });
             l.sellerNotes = res.sellerNotes;
-            toast('Note enregistrée !');
+            toast(L('Note enregistrée !', 'Note saved!'));
             renderSellerView();
         } catch (e) { toast(e.message, 'error'); }
     });
@@ -1194,28 +1387,28 @@ function bindLeadCardEvents(l) {
         const box = document.getElementById('sp-booking-box');
         if (!box) return;
         box.style.display = 'block';
-        box.innerHTML = `<div style="font-size:.82rem;color:#94A3B8;">Chargement des créneaux libres Quasar…</div>`;
+        box.innerHTML = `<div style="font-size:.82rem;color:#94A3B8;">${L('Chargement des créneaux libres Quasar…', 'Loading Quasar free slots…')}</div>`;
         try {
             const r = await fetch(`${API_BASE}/api/booking/slots?type=decouverte`);
             const data = await r.json();
             const slots = (data.slots || []).slice(0, 24);
             if (!slots.length) {
-                box.innerHTML = `<div style="font-size:.82rem;color:#FCA5A5;">Aucun créneau libre trouvé pour le moment.</div>`;
+                box.innerHTML = `<div style="font-size:.82rem;color:#FCA5A5;">${L('Aucun créneau libre trouvé pour le moment.', 'No free slots found right now.')}</div>`;
                 return;
             }
             let pickedSlot = slots[0];
             box.innerHTML = `
-                <div style="font-size:.78rem;color:#CBD5E1;font-weight:600;">1. Choisissez un créneau (heure locale) :</div>
+                <div style="font-size:.78rem;color:#CBD5E1;font-weight:600;">${L('1. Choisissez un créneau (heure locale) :', '1. Pick a slot (local time):')}</div>
                 <div class="sp-slots" id="sp-slots-list">
-                    ${slots.map((iso, i) => `<button type="button" class="sp-slot ${i === 0 ? 'on' : ''}" data-slot="${esc(iso)}">${esc(new Date(iso).toLocaleString('fr-CA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</button>`).join('')}
+                    ${slots.map((iso, i) => `<button type="button" class="sp-slot ${i === 0 ? 'on' : ''}" data-slot="${esc(iso)}">${esc(new Date(iso).toLocaleString(spLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</button>`).join('')}
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:12px;">
-                    <input id="sp-bk-name" class="form-input" placeholder="Nom du prospect" value="${esc(l.dm_name || l.business_name)}" style="background:#0C0F15;color:#fff;">
-                    <input id="sp-bk-email" class="form-input" placeholder="Courriel du prospect" value="${esc(l.email || '')}" style="background:#0C0F15;color:#fff;">
-                    <input id="sp-bk-phone" class="form-input" placeholder="Téléphone" value="${esc(l.phone || '')}" style="background:#0C0F15;color:#fff;">
+                    <input id="sp-bk-name" class="form-input" placeholder="${L('Nom du prospect', 'Prospect name')}" value="${esc(l.dm_name || l.business_name)}" style="background:#0C0F15;color:#fff;">
+                    <input id="sp-bk-email" class="form-input" placeholder="${L('Courriel du prospect', 'Prospect email')}" value="${esc(l.email || '')}" style="background:#0C0F15;color:#fff;">
+                    <input id="sp-bk-phone" class="form-input" placeholder="${L('Téléphone', 'Phone')}" value="${esc(l.phone || '')}" style="background:#0C0F15;color:#fff;">
                 </div>
                 <div style="display:flex;justify-content:flex-end;margin-top:12px;">
-                    <button type="button" class="sp-btn call" id="sp-bk-confirm" style="height:38px;font-size:.84rem;">✓ Confirmer le RDV découverte</button>
+                    <button type="button" class="sp-btn call" id="sp-bk-confirm" style="height:38px;font-size:.84rem;">✓ ${L('Confirmer le RDV découverte', 'Confirm discovery meeting')}</button>
                 </div>
             `;
             box.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => {
@@ -1227,9 +1420,9 @@ function bindLeadCardEvents(l) {
                 const name = box.querySelector('#sp-bk-name').value.trim() || l.business_name;
                 const email = box.querySelector('#sp-bk-email').value.trim();
                 const phone = box.querySelector('#sp-bk-phone').value.trim() || l.phone;
-                if (!email || !email.includes('@')) return toast('Entrez un courriel valide pour envoyer l\'invitation RDV.', 'warning');
+                if (!email || !email.includes('@')) return toast(L('Entrez un courriel valide pour envoyer l\'invitation RDV.', 'Enter a valid email to send the meeting invite.'), 'warning');
                 btn.disabled = true;
-                btn.textContent = 'Réservation…';
+                btn.textContent = L('Réservation…', 'Booking…');
                 try {
                     const br = await fetch(`${API_BASE}/api/booking/book`, {
                         method: 'POST',
@@ -1247,7 +1440,7 @@ function bindLeadCardEvents(l) {
                         })
                     });
                     const bData = await br.json();
-                    if (!bData.success && !bData.appointment) throw new Error(bData.error || 'Échec réservation');
+                    if (!bData.success && !bData.appointment) throw new Error(bData.error || L('Échec réservation', 'Booking failed'));
                     const upd = await sellerApi(`/leads/${encodeURIComponent(l.id)}/booked`, {
                         start: pickedSlot,
                         appointmentId: bData.appointment?.id || bData.id || null
@@ -1255,16 +1448,16 @@ function bindLeadCardEvents(l) {
                     l.sellerCallStatus = 'BOOKED';
                     l.sellerBookedAt = pickedSlot;
                     l.sellerNotes = upd.sellerNotes || l.sellerNotes;
-                    toast('🎉 RDV appel de découverte confirmé et synchronisé !');
+                    toast(L('🎉 RDV appel de découverte confirmé et synchronisé !', '🎉 Discovery call meeting confirmed and synced!'));
                     renderSellerView();
                 } catch (err) {
-                    toast(`Erreur réservation : ${err.message}`, 'error');
+                    toast(`${L('Erreur réservation :', 'Booking error:')} ${err.message}`, 'error');
                     btn.disabled = false;
-                    btn.textContent = '✓ Confirmer le RDV découverte';
+                    btn.textContent = L('✓ Confirmer le RDV découverte', '✓ Confirm discovery meeting');
                 }
             };
         } catch (err) {
-            box.innerHTML = `<div style="font-size:.82rem;color:#FCA5A5;">Impossible de charger les créneaux : ${esc(err.message)}</div>`;
+            box.innerHTML = `<div style="font-size:.82rem;color:#FCA5A5;">${L('Impossible de charger les créneaux :', 'Could not load slots:')} ${esc(err.message)}</div>`;
         }
     });
 }

@@ -1,287 +1,434 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-ssr="1">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Solutions Quasar | Premium Web Development</title>
-    <meta name="description"
-        content="Ultra-premium, mobile-first websites for lawyers, accountants, and high-standard firms. Solutions Quasar delivers fast, secure, and converting digital assets.">
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=7">
+    <meta name="color-scheme" content="dark">
+    <title>Custom Web Application &amp; ERP Development | Solutions Quasar</title>
+    <meta name="description" content="Custom web application development, custom ERP systems, secure client portals and business process automation built for growing businesses in Canada and the US.">
+    <link rel="canonical" href="https://solutionsquasar.ca/apps.html">
+    <link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/apps.html">
+    <link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/applications.html">
+    <link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/apps.html">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="preload" as="image" href="/img/hero_bg_apps.webp" fetchpriority="high">
+    <style>:root{--bg-dark:#0B0D10;--bg-card:#15171C;--bg-card-hover:#1A1D24;--text-main:#F0F2F5;--text-muted:#A0A5B0;--gold:#DFA53A;--gold-light:#F0C468;--gold-dim:#8F6B26;--gold-glow:rgba(223,165,58,0.15);--border-subtle:rgba(255,255,255,0.08);--border-gold:rgba(223,165,58,0.3);--glass-bg:rgba(11,13,16,0.85);--glass-border:rgba(255,255,255,0.1);--section-pad:clamp(4rem,8vh,8rem);--container-width:1440px;--header-height:80px;--safe-bottom:env(safe-area-inset-bottom,20px);--font-heading:system-ui,-apple-system,sans-serif;--font-body:system-ui,-apple-system,sans-serif;--h1:clamp(2.5rem,6vw,4.5rem);--h2:clamp(2rem,4vw,3rem);--h3:clamp(1.25rem,2vw,1.75rem);--body-lg:clamp(1.1rem,1.5vw,1.25rem)}*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth;font-size:16px;color-scheme:dark;background:var(--bg-dark)}body{font-family:var(--font-body);background-color:var(--bg-dark);color:var(--text-main);line-height:1.6;overflow-x:hidden;-webkit-font-smoothing:antialiased;padding-bottom:calc(80px + var(--safe-bottom))}a{color:inherit;text-decoration:none;transition:0.3s ease}ul{list-style:none}img{max-width:100%;display:block}button{font-family:inherit;border:none;background:none;cursor:pointer;color:inherit}.container{width:90%;max-width:var(--container-width);margin:0 auto}.text-gold{color:var(--gold)}.text-muted{color:var(--text-muted)}.uppercase{text-transform:uppercase;letter-spacing:0.05em;font-size:0.85rem;font-weight:600}#top-bar{position:fixed;top:0;left:0;width:100%;height:var(--header-height);z-index:100;transition:background 0.3s;display:flex;align-items:center;backdrop-filter:blur(10px);background:rgba(11,13,16,0.7);border-bottom:1px solid var(--border-subtle)}.nav-content{display:flex;justify-content:space-between;align-items:center;width:90%;max-width:var(--container-width);margin:0 auto}.brand{display:flex;align-items:center}.nav-logo{height:58px;width:auto;object-fit:contain}.brand-text{font-family:var(--font-heading);background:linear-gradient(135deg,#DFA53A 0%,#F0C468 40%,#FFF8E1 50%,#F0C468 60%,#DFA53A 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--gold);font-weight:700;font-size:1.4rem;letter-spacing:0.15em;margin-left:1rem;white-space:nowrap;filter:drop-shadow(0 0 2px rgba(223,165,58,0.1))}@media (max-width:768px){.nav-logo{height:48px}.brand-text{display:block;font-size:1.1rem;letter-spacing:0.1em;margin-left:0.5rem}}.desktop-nav{display:flex;gap:2rem}.desktop-nav a{font-size:0.95rem;opacity:0.8}.desktop-nav>a,.dropdown-container>a,.contact-actions>a{white-space:nowrap}.desktop-nav a:hover{color:var(--gold);opacity:1}.contact-actions{display:flex;gap:1.5rem;font-size:0.9rem;align-items:center}.contact-actions a{border-bottom:1px solid transparent;display:flex;align-items:center;gap:0.5rem}.contact-actions svg{width:20px;height:20px;stroke:var(--gold)}.contact-actions a:hover{border-bottom-color:var(--gold)}@media (max-width:1500px){.desktop-nav{gap:1.1rem}.desktop-nav a{font-size:0.88rem}.contact-actions{gap:0.9rem}#top-bar .brand-text{font-size:1.15rem;letter-spacing:0.1em;margin-left:0.75rem}}@media (max-width:1200px){.desktop-nav,.contact-actions{display:none}}.dropdown-container{position:relative;height:100%;display:flex;align-items:center}.dropdown-container>a{height:100%;display:flex;align-items:center}.dropdown-menu{position:absolute;top:100%;left:50%;transform:translateX(-50%) translateY(10px);width:320px;background:rgba(15,17,21,0.95);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--border-subtle);border-top:2px solid var(--gold);border-radius:4px;padding:0.5rem;opacity:0;visibility:hidden;transition:all 0.3s cubic-bezier(0.16,1,0.3,1);box-shadow:0 10px 40px rgba(0,0,0,0.5);display:flex;flex-direction:column;gap:2px}.dropdown-container:hover .dropdown-menu{opacity:1;visibility:visible;transform:translateX(-50%) translateY(0)}.dropdown-item{display:flex;align-items:center;gap:1rem;padding:1rem;color:var(--text-main);text-decoration:none;border-radius:4px;transition:background 0.2s}.dropdown-item:hover{background:rgba(255,255,255,0.05)}.dropdown-icon{width:24px;height:24px;flex-shrink:0;color:var(--gold);opacity:0.8}.dropdown-item:hover .dropdown-icon{opacity:1;transform:scale(1.1);transition:transform 0.2s}.dropdown-text{display:flex;flex-direction:column;gap:2px}.dropdown-title{font-size:0.9rem;font-weight:600;color:var(--text-main)}.dropdown-desc{font-size:0.75rem;color:var(--text-muted);line-height:1.3}.lang-toggle{display:flex;align-items:center;background:rgba(255,255,255,0.05);border:1px solid var(--border-subtle);border-radius:20px;padding:2px;margin-left:1.5rem}.lang-toggle .lang-opt{background:none;border:none;color:var(--text-muted);padding:4px 10px;font-size:0.8rem;font-weight:500;cursor:pointer;border-radius:16px;transition:all 0.3s ease}.lang-toggle .lang-opt:hover{color:var(--gold)}.lang-toggle .lang-opt.active{background:var(--gold);color:#000;font-weight:700}@media (max-width:768px){#top-bar{display:none}}.mobile-top-bar{position:fixed;top:0;left:0;width:100%;height:60px;background:var(--bg-dark);display:flex;justify-content:space-between;align-items:center;padding:0 1.5rem;z-index:100;border-bottom:1px solid var(--border-subtle)}@media (min-width:769px){.mobile-top-bar{display:none}}#hero{min-height:100vh;display:flex;align-items:center;position:relative;padding-top:var(--header-height)}.hero-split{display:grid;grid-template-columns:1fr 1fr;height:100vh;width:100%;position:absolute;top:0;left:0}.hero-content{padding:10% 5% 10% 10%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;z-index:10}.hero-content h1{font-size:var(--h1);line-height:1.35;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.25em;display:inline-block}.hero-content p{font-size:var(--body-lg);color:var(--text-muted);max-width:50ch;margin-bottom:2.5rem}.hero-image{width:100%;height:100%;object-fit:cover}.trust-cue{margin-top:2rem;padding-top:1.5rem;border-top:1px solid var(--border-subtle);font-size:0.85rem;color:var(--text-muted);letter-spacing:0.05em}.btn-primary{background:linear-gradient(90deg,transparent 0%,var(--gold) 15%,var(--gold-dim) 85%,transparent 100%);color:#000;padding:1.1rem 2.5rem;width:fit-content;min-width:250px;text-align:center;font-weight:600;font-size:1.15rem;border-radius:4px;transition:all 0.3s ease;letter-spacing:0.02em;display:inline-flex;align-items:center;justify-content:center;gap:0.5rem;position:relative;filter:drop-shadow(0 0 15px rgba(223,165,58,0.4));text-decoration:none;margin-top:2rem}.btn-primary svg{width:1em;height:1em;fill:currentColor;stroke:currentColor;stroke-width:2}.btn-primary:hover{transform:translateY(-2px);box-shadow:0 10px 20px -5px var(--gold-glow)}@media (max-width:1024px){#hero{padding-top:0}.hero-split{display:block;position:absolute;top:0;left:0;height:100%;width:100%;z-index:0}.hero-image{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:1;z-index:0}.hero-content{position:absolute;top:20vh;left:0;z-index:1;width:100%;height:auto;max-height:80vh;display:flex;flex-direction:column;justify-content:flex-start;padding:1.5rem 1.5rem calc(var(--safe-bottom) + 5.5rem) 1.5rem;background:rgba(11,13,16,0.7);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--border-subtle);box-shadow:0 -10px 40px rgba(0,0,0,0.5);overflow-y:auto}}#explainer{padding:var(--section-pad) 0 0}.explainer-head{text-align:center;max-width:760px;margin:0 auto 2.5rem}.explainer-sub{color:var(--text-muted);margin-top:1rem}.explainer-frame{max-width:1100px;margin:0 auto;border-radius:18px;overflow:hidden;border:1px solid rgba(223,165,58,0.35);box-shadow:0 30px 80px rgba(0,0,0,0.5),0 0 60px rgba(223,165,58,0.08);background:#000}.explainer-frame video{display:block;width:100%;height:auto;aspect-ratio:16 / 9}#services{padding:var(--section-pad) 0}.services-grid,.features-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));gap:2rem;margin-top:3rem}.service-card{background:var(--bg-card);border:1px solid var(--border-subtle);padding:0;transition:0.3s;position:relative;overflow:hidden;display:flex;flex-direction:column}.service-image-header{width:100%;height:180px;overflow:hidden;border-bottom:1px solid var(--border-subtle)}.service-image-header img{width:100%;height:100%;object-fit:cover;transition:transform 0.5s ease}.service-card:hover .service-image-header img{transform:scale(1.05)}.service-content{padding:2rem;flex-grow:1;display:flex;flex-direction:column}.service-card:hover{border-color:var(--border-gold);background:var(--bg-card-hover)}.service-icon{width:48px;height:48px;stroke:var(--gold);stroke-width:1.5;margin-bottom:1.5rem}.service-card h3{margin-bottom:1rem;font-size:1.5rem}.service-details{max-height:0;overflow:hidden;transition:0.4s ease;opacity:0}.service-card:hover .service-details,.service-card.active .service-details{max-height:200px;opacity:1;margin-top:1rem}#reviews{padding:var(--section-pad) 0;background:linear-gradient(to bottom,var(--bg-dark),#0f1115)}.review-card{border-left:2px solid var(--gold);padding:2rem;background:rgba(255,255,255,0.02);margin-bottom:2rem}.review-text{font-size:1.1rem;font-style:italic;margin-bottom:1.5rem}.review-author{font-size:0.9rem;color:var(--text-muted)}#why-us{padding:var(--section-pad) 0}.why-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:2rem;margin-top:3rem}.why-card{background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:4px;padding:0;transition:transform 0.3s ease,border-color 0.3s ease;display:flex;flex-direction:column;overflow:hidden}.why-card:hover{transform:translateY(-5px);border-color:var(--gold)}.why-image-header{width:100%;height:160px;overflow:hidden;border-bottom:1px solid var(--border-subtle)}.why-image-header img{width:100%;height:100%;object-fit:cover;transition:transform 0.5s ease}.why-card:hover .why-image-header img{transform:scale(1.05)}.why-content{padding:2rem;flex-grow:1;display:flex;flex-direction:column}.why-icon{width:48px;height:48px;margin-bottom:1.5rem;color:var(--gold)}.why-icon svg{width:100%;height:100%;stroke-width:1.5}#contact{padding:var(--section-pad) 0;position:relative}.contact-layout{display:grid;grid-template-columns:1fr 1fr;gap:4rem}@media (max-width:768px){.contact-layout{grid-template-columns:1fr;gap:2rem}}.form-group{margin-bottom:1.5rem}.form-label{display:block;font-size:0.85rem;margin-bottom:0.5rem;color:var(--text-muted)}.form-input,.form-select,.form-textarea{width:100%;background:var(--bg-card);border:1px solid var(--border-subtle);padding:1rem;color:var(--text-main);font-family:inherit;border-radius:2px;font-size:1rem}.form-input:focus,.form-select:focus,.form-textarea:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-glow)}.form-textarea{min-height:120px;resize:vertical}.contact-card{background:var(--bg-card);border:1px solid var(--border-subtle);padding:2rem;border-radius:var(--radius-lg);height:100%}.contact-details-grid{display:grid;grid-template-columns:1fr;gap:1rem}.contact-detail-item{display:flex;align-items:flex-start;gap:1rem;padding:1rem;background:rgba(255,255,255,0.03);border:1px solid var(--glass-border);border-radius:var(--radius-md);transition:all 0.3s ease;text-decoration:none;color:inherit}.contact-detail-item:hover{background:rgba(255,255,255,0.08);border-color:var(--gold);transform:translateY(-2px)}.detail-icon{color:var(--gold);flex-shrink:0;width:24px;height:24px}.detail-content{display:flex;flex-direction:column}.detail-label{font-size:0.8rem;text-transform:uppercase;letter-spacing:1px;color:var(--text-muted);margin-bottom:0.2rem}.detail-value{font-weight:500;color:var(--text-light)}.contact-detail-item.full-width{grid-column:1 / -1}@media (min-width:992px){}.map-container{margin-top:2rem;height:300px;background:#222;border-radius:4px;overflow:hidden}.map-frame{width:100%;height:100%;border:0}footer{padding:4rem 0 8rem 0;border-top:1px solid var(--gold-dark);background:#050505;padding-bottom:Calc(2rem + 60px)}.footer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:3rem;padding:3rem 0;text-align:left}.footer-brand p{color:var(--text-muted);font-size:0.9rem;line-height:1.6;margin-top:1rem;max-width:30ch}.footer-col h4{color:var(--gold);font-size:0.95rem;text-transform:uppercase;letter-spacing:2px;margin-bottom:1.5rem;font-weight:600}.footer-col ul{list-style:none;padding:0}.footer-col li{margin-bottom:0.8rem}.footer-col a{color:var(--text-muted);font-size:0.9rem;transition:color 0.3s ease}.footer-col a:hover{color:var(--gold);padding-left:5px}.footer-bottom{border-top:1px solid var(--border-subtle);padding-top:2rem;margin-top:1rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;font-size:0.85rem;color:#B4BAC6;opacity:1}.footer-bottom a{color:#C2C8D4}.footer-bottom a:hover{color:var(--gold)}.lang-toggle-mobile{display:flex;align-items:center;background:rgba(255,255,255,0.05);border:1px solid var(--border-subtle);border-radius:20px;padding:2px;margin-left:auto;margin-right:1rem}.lang-toggle-mobile .lang-opt{background:none;border:none;color:var(--text-muted);padding:4px 10px;font-size:0.75rem;font-weight:500;cursor:pointer;border-radius:16px;transition:all 0.3s ease}.lang-toggle-mobile .lang-opt.active{background:var(--gold);color:#000;font-weight:700}.lang-toggle-mobile .sep{display:none}.mobile-top-bar{justify-content:space-between;padding-right:1.5rem}#mobile-bar{display:flex;justify-content:space-around;align-items:center;position:fixed;bottom:0;left:0;width:100%;height:calc(65px + var(--safe-bottom));background:var(--glass-bg);backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px);border-top:1px solid var(--glass-border);z-index:1000;padding-bottom:var(--safe-bottom)}@media (min-width:1201px){#mobile-bar{display:none}}.bar-item{display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;height:100%;font-size:0.75rem;color:var(--gold);gap:4px;transition:0.3s;background:none;border:none;cursor:pointer;padding:0.5rem;text-decoration:none}.bar-item:hover{opacity:0.7}.bar-item.active{color:var(--gold)}.bar-item svg{stroke:var(--gold) !important;fill:none;width:28px !important;height:28px !important;margin-bottom:0}.bar-item div{display:flex;align-items:center;justify-content:center}#menu-overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:var(--bg-dark);z-index:999;padding:1.5rem 1rem;display:flex;flex-direction:column;justify-content:center;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 0.4s ease,visibility 0.4s ease;overflow-y:auto}#menu-overlay.open{opacity:1;visibility:visible;pointer-events:auto}.menu-nav{display:flex;flex-direction:column;gap:1.5rem;text-align:left;align-items:flex-start;padding-left:2rem}.menu-link{font-size:1.5rem;font-weight:500;color:var(--text-main);display:flex;align-items:center;gap:1rem;text-decoration:none}.menu-icon{display:flex;align-items:center;justify-content:center;min-width:24px}.menu-link svg{width:24px;height:24px;stroke:var(--gold);stroke-width:1.5px;display:block;min-width:24px}.menu-link:hover{color:var(--gold)}.mobile-dropdown-trigger{width:100%;display:flex;align-items:center;justify-content:space-between;background:none;border:none;font-size:1.5rem;font-weight:500;color:var(--text-main);padding:0;cursor:pointer}.mobile-dropdown-trigger svg{stroke:var(--gold)}.trigger-icon{transition:transform 0.3s ease;display:flex;align-items:center}.mobile-dropdown-trigger.open .trigger-icon{transform:rotate(180deg)}.mobile-dropdown-content{max-height:0;overflow:hidden;transition:max-height 0.4s ease-out;display:flex;flex-direction:column;gap:1rem;padding-left:1rem;margin-top:0;border-left:1px solid var(--border-subtle)}.mobile-dropdown-content.open{max-height:500px;margin-top:1rem;padding-bottom:0.5rem}.mobile-dropdown-item{font-size:1.1rem;color:var(--text-muted);text-decoration:none;display:flex;align-items:center;gap:0.8rem;padding:0.5rem 0}.mobile-dropdown-item:hover{color:var(--gold)}.mobile-dropdown-icon{width:20px;height:20px;color:var(--gold)}.trigger-icon{transition:transform 0.3s ease;margin-right:1.5rem}.mobile-dropdown-trigger.open .trigger-icon{transform:rotate(180deg)}.menu-close{position:absolute;top:1.5rem;right:1.5rem;width:40px;height:40px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23DFA53A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='6' x2='6' y2='18'%3E%3C/line%3E%3Cline x1='6' y1='6' x2='18' y2='18'%3E%3C/line%3E%3C/svg%3E") no-repeat center;background-size:24px;border:none;cursor:pointer}@keyframes goldenPulse{0%{box-shadow:0 0 0 0 rgba(223,165,58,0.4);width:40%;opacity:0.5}70%{box-shadow:0 0 0 10px rgba(223,165,58,0);width:60%;opacity:1}100%{box-shadow:0 0 0 0 rgba(223,165,58,0);width:40%;opacity:0.5}}.golden-separator{height:1px;background:var(--gold);margin:1rem 0 0 0;animation:goldenPulse 3s infinite ease-in-out;align-self:flex-start;border:none}.golden-separator:not(:first-of-type){display:none !important}.mobile-menu-contact{text-align:left;margin-top:0 !important;padding-top:0 !important;display:flex;flex-direction:column;gap:0.5rem;align-items:flex-start}.mobile-contact-info{font-size:0.85rem;color:var(--text-muted);display:flex;flex-direction:column;gap:0.7rem;margin-top:0.5rem}.mobile-contact-info a{display:flex;align-items:center;gap:0.5rem;text-decoration:none;padding-left:0}.mobile-contact-info svg{width:20px;height:20px;stroke:var(--gold);fill:none;display:block}.menu-icon-wrapper{display:flex;flex-direction:column;align-items:center;font-size:0.75rem;gap:6px;cursor:pointer}.menu-icon-wrapper{cursor:pointer}.burger-icon{width:24px;height:16px;position:relative;display:flex !important;flex-direction:column !important;justify-content:space-between !important}.burger-icon span{display:block;height:2px;width:100%;background:var(--gold);border-radius:2px;transition:all 0.3s ease;transform-origin:center}.menu-icon-wrapper.open .burger-icon span:nth-child(1){transform:translateY(7px) rotate(45deg)}.menu-icon-wrapper.open .burger-icon span:nth-child(2){opacity:0;transform:translateX(-10px)}.menu-icon-wrapper.open .burger-icon span:nth-child(3){transform:translateY(-7px) rotate(-45deg)}.menu-close{display:none}@media (max-width:480px){.services-grid{grid-template-columns:1fr}.hero-content h1{font-size:2.5rem}#contact{padding-top:4rem}}.feature-section{padding:var(--section-pad) 0;overflow:hidden}.feature-row{display:flex;align-items:center;gap:4rem;margin-bottom:6rem}.feature-row:last-child{margin-bottom:0}.feature-row:nth-child(even){flex-direction:row-reverse}.feature-text{flex:1}.feature-image-wrapper{flex:1;position:relative;border-radius:4px;overflow:hidden;box-shadow:0 20px 40px rgba(0,0,0,0.3);border:1px solid var(--border-subtle)}.feature-image-wrapper img{width:100%;height:auto;transition:transform 0.5s ease}.feature-image-wrapper:hover img{transform:scale(1.03)}@media (max-width:768px){.feature-row{flex-direction:column !important;gap:2rem;margin-bottom:4rem}}.hero-service-bg{position:relative;background-size:cover;background-position:center;background-repeat:no-repeat;z-index:1;padding-bottom:2rem;min-height:400px;display:flex;align-items:center}.hero-service-bg::before{content:'';position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(10,10,10,0.85);z-index:-1}.hero-service-bg .container{position:relative;z-index:2}#menu-overlay .lang-toggle,#menu-overlay .lang-toggle-mobile,#menu-overlay .lang-opt,.menu-nav .lang-toggle,.menu-nav .lang-opt{display:none !important}#menu-overlay hr,#menu-overlay .sep,#menu-overlay .mobile-menu-contact,#menu-overlay .mobile-menu-contact::before,#menu-overlay .mobile-menu-contact::after,#menu-overlay .menu-nav::before,#menu-overlay .menu-nav::after,.menu-nav hr,.menu-nav .sep{border:none !important;background:none !important;content:none !important}.breadcrumb-nav{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0.45rem;font-size:0.85rem;color:var(--text-muted);margin-bottom:1.25rem}.breadcrumb-nav a{color:var(--text-muted);text-decoration:none}.breadcrumb-nav a:hover{color:var(--gold)}.breadcrumb-nav .crumb-sep{opacity:0.5}.breadcrumb-nav .crumb-current{color:var(--gold-light);font-weight:500}.service-overview-section{padding:clamp(3rem,6vh,5rem) 0;background:var(--bg-card);border-top:1px solid var(--border-subtle);border-bottom:1px solid var(--border-subtle)}.service-overview-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5rem}@media (max-width:900px){.service-overview-grid{grid-template-columns:minmax(0,1fr)}}.service-overview-card{background:var(--bg-dark);border:1px solid var(--border-subtle);border-radius:14px;padding:1.75rem;transition:border-color 0.25s ease,transform 0.25s ease}.service-overview-card:hover{border-color:var(--border-gold);transform:translateY(-3px)}.service-overview-card h2{font-size:1.25rem;margin:0.5rem 0 0.85rem;color:var(--text-main)}.service-overview-card p{color:var(--text-muted);font-size:0.95rem;line-height:1.6}.service-overview-card ul{margin-top:0.75rem;display:flex;flex-direction:column;gap:0.55rem}.service-overview-card li{color:var(--text-muted);font-size:0.93rem;padding-left:1.25rem;position:relative}.service-overview-card li::before{content:"✓";position:absolute;left:0;color:var(--gold);font-weight:700}.related-services-section{padding:clamp(3rem,6vh,4.5rem) 0;border-top:1px solid var(--border-subtle)}.related-services-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1.25rem;margin-top:2rem}.related-service-link{display:flex;flex-direction:column;gap:0.5rem;padding:1.4rem 1.5rem;background:var(--bg-card);border:1px solid var(--border-subtle);border-radius:12px;transition:border-color 0.25s ease,transform 0.25s ease,background 0.25s ease}.related-service-link:hover{border-color:var(--border-gold);background:var(--bg-card-hover);transform:translateY(-3px)}.related-service-link strong{color:var(--text-main);font-size:1.05rem}.related-service-link span{color:var(--text-muted);font-size:0.9rem;line-height:1.5}.related-service-link em{font-style:normal;color:var(--gold);font-size:0.82rem;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;margin-top:auto;padding-top:0.5rem}.lang-toggle a.lang-opt,.lang-toggle-mobile a.lang-opt{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;border-bottom:none}.service-image-header img,.why-image-header img,.feature-image-wrapper img{height:auto}.service-image-header img,.why-image-header img{width:100%;height:100%;object-fit:cover}a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important}}</style>
 
     <!-- Open Graph -->
-    <meta property="og:title" content="Solutions Quasar | Premium Web Development">
-    <meta property="og:description"
-        content="Websites for firms with high standards. Speed, conversion, and luxury design.">
-    <meta property="og:image" content="hero-desktop.png">
+    <meta property="og:site_name" content="Solutions Quasar Inc.">
+    <meta property="og:title" content="Custom Web Application &amp; ERP Development | Solutions Quasar">
+    <meta property="og:description" content="Custom web application development, custom ERP systems, secure client portals and business process automation built for growing businesses in Canada and the US.">
+    <meta property="og:url" content="https://solutionsquasar.ca/apps.html">
     <meta property="og:type" content="website">
+    <meta property="og:locale" content="en_CA">
+    <meta property="og:locale:alternate" content="fr_CA">
+    <meta property="og:image" content="https://solutionsquasar.ca/img/hero_bg_apps.webp">
 
-    <script src="script.js?v=14" defer></script>
-    <script src="offer.js?v=10" defer></script>
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Custom Web Application &amp; ERP Development | Solutions Quasar">
+    <meta name="twitter:description" content="Custom web application development, custom ERP systems, secure client portals and business process automation built for growing businesses in Canada and the US.">
+    <meta name="twitter:image" content="https://solutionsquasar.ca/img/hero_bg_apps.webp">
+
+    <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://solutionsquasar.ca/#organization","name":"Solutions Quasar Inc.","url":"https://solutionsquasar.ca/","logo":{"@type":"ImageObject","url":"https://solutionsquasar.ca/img/logo.webp","width":120,"height":118},"image":"https://solutionsquasar.ca/img/hero-desktop.webp","telephone":"+1-506-233-7006","email":"info@solutionsquasar.ca","description":"Solutions Quasar Inc. engineers professional bilingual websites, custom web applications and ERP systems, AI receptionists and voice agents, and SEO & Google Ads strategies across Canada and the United States.","areaServed":[{"@type":"Country","name":"Canada"},{"@type":"Country","name":"United States"}],"address":[{"@type":"PostalAddress","streetAddress":"131 Rue Montambault","addressLocality":"Deschambault","addressRegion":"QC","postalCode":"G0A 1S0","addressCountry":"CA"},{"@type":"PostalAddress","streetAddress":"1611 Route 950","addressLocality":"Trois-Ruisseaux","addressRegion":"NB","postalCode":"E4N 2Y7","addressCountry":"CA"}],"contactPoint":{"@type":"ContactPoint","telephone":"+1-506-233-7006","email":"info@solutionsquasar.ca","contactType":"sales","areaServed":["CA","US"],"availableLanguage":["English","French"]}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://solutionsquasar.ca/"},{"@type":"ListItem","position":2,"name":"Services","item":"https://solutionsquasar.ca/#services"},{"@type":"ListItem","position":3,"name":"Custom Web Application & ERP Development"}]},{"@type":"Service","name":"Custom Web Application & ERP Development","serviceType":"Custom web application development, custom ERP development and business process automation","description":"Custom web application development, custom ERP systems, secure client portals and business process automation built for growing businesses in Canada and the US.","provider":{"@id":"https://solutionsquasar.ca/#organization"},"areaServed":[{"@type":"Country","name":"Canada"},{"@type":"Country","name":"United States"}],"url":"https://solutionsquasar.ca/apps.html"}]}</script>
+    
+    <script src="/site-runtime.min.js?v=1" defer></script>
+    <script src="/offer.js?v=11" defer></script>
 </head>
 
 <body id="top">
 
-    <!-- Desktop Header -->
     <header id="top-bar">
-        <div class="nav-content">
-            <div class="brand">SQ.</div>
-            <nav class="desktop-nav"></nav>
-            <div class="contact-actions">
-                <a href="#" class="contact-phone"></a>
-                <a href="#" class="contact-email"></a>
-            </div>
+      <div class="nav-content">
+        <div class="brand"><a href="/" style="text-decoration:none; display:flex; align-items:center; color:inherit; gap:0.5rem;"><img src="/img/logo.webp" alt="Solutions Quasar Inc." width="120" height="118" class="nav-logo" decoding="async"><span class="brand-text">SOLUTIONS QUASAR</span></a></div>
+        <nav class="desktop-nav" aria-label="Primary navigation">
+          <a href="/">Home</a>
+          <div class="dropdown-container">
+            <a href="/#services">Services <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px; opacity:0.7" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></a>
+            <div class="dropdown-menu">
+    <a href="/websites.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">Professional &amp; Bilingual Websites</span>
+        <span class="dropdown-desc">Custom high-speed websites built to convert.</span>
+      </div>
+    </a>
+    <a href="/apps.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">Custom Web Apps &amp; ERP</span>
+        <span class="dropdown-desc">Tailored ERP, client portals and workflow automation.</span>
+      </div>
+    </a>
+    <a href="/ai.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s 9-1.34 9-3V5"></path></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">AI Receptionists &amp; Voice Agents</span>
+        <span class="dropdown-desc">24/7 bilingual AI chat, voice agents and automation.</span>
+      </div>
+    </a>
+    <a href="/marketing.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">SEO &amp; Google Ads Management</span>
+        <span class="dropdown-desc">Search engine optimization and targeted Google Ads.</span>
+      </div>
+    </a>
+    <a href="/seo-growth.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">Website Redesign &amp; Launch SEO</span>
+        <span class="dropdown-desc">Turn an existing website into a client acquisition tool.</span>
+      </div>
+    </a>
+    <a href="/mobile.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">Mobile App Development</span>
+        <span class="dropdown-desc">Native and cross-platform mobile apps for businesses.</span>
+      </div>
+    </a></div>
+          </div>
+          <a href="/pricing">Pricing</a>
+          <div class="dropdown-container">
+            <a href="/about.html">About <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px; opacity:0.7" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></a>
+            <div class="dropdown-menu">
+    <a href="/about.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">About Us</span>
+        <span class="dropdown-desc">The team and how we work.</span>
+      </div>
+    </a>
+    <a href="/clients.html" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg></span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">Our Work</span>
+        <span class="dropdown-desc">Projects built for our clients.</span>
+      </div>
+    </a></div>
+          </div>
+          <a href="/#contact">Contact</a>
+        </nav>
+        <div class="contact-actions">
+          <a href="tel:15062337006" class="contact-phone">+1 506 233 7006</a>
+          <a href="/#contact" class="contact-email" aria-label="Email Us" title="Email Us" style="display:flex;align-items:center;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg></a>
+          <a href="/portal.html" class="contact-portal" aria-label="Client Portal" title="Client Portal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></a>
+          <div class="lang-toggle" aria-label="Language switcher">
+            <a href="/apps.html" hreflang="en" class="lang-opt active" aria-current="page">EN</a>
+            <a href="/fr/applications.html" hreflang="fr" class="lang-opt ">FR</a>
+          </div>
         </div>
+      </div>
     </header>
-
-    <!-- Mobile Header -->
     <header class="mobile-top-bar">
-        <div class="mobile-logo brand">SQ.</div>
-        <a href="#" class="mobile-call-btn"></a>
+      <div class="mobile-logo brand"><a href="/" style="text-decoration:none; display:flex; align-items:center; color:inherit; gap:0.5rem;"><img src="/img/logo.webp" alt="Solutions Quasar Inc." width="120" height="118" class="nav-logo" decoding="async"><span class="brand-text">SOLUTIONS QUASAR</span></a></div>
+      <a href="tel:15062337006" class="mobile-call-btn" aria-label="Call Solutions Quasar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg></a>
     </header>
-
     <main>
-        <!-- Hero Service -->
-        <section class="hero-service hero-service-bg"
-            style="background-image: url('hero_bg_apps.png'); padding-top: var(--header-height); min-height: 80vh; display: flex; align-items: center; justify-content: center; text-align: center;">
-            <div class="container">
-                <span class="uppercase text-gold" data-i18n="apps.hero.tag"
-                    style="display: block; margin-bottom: 0.5rem;">Digital Transformation</span>
-                <h1 style="font-size: var(--h1); line-height: 1.2; margin-bottom: 1.5rem; background: linear-gradient(135deg, #fff 20%, var(--gold-light) 90%); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; padding-bottom: 0.15em; display: inline-block;"
-                    data-i18n="apps.hero.h1">
-                    Web Apps that power your operations.</h1>
-                <p style="font-size: var(--body-lg); color: var(--text-muted); max-width: 60ch; margin: 0 auto 2.5rem;"
-                    data-i18n="apps.hero.desc">
-                    Stop running your business on spreadsheets. We build secure, custom dashboards and client portals
-                    that scale.</p>
-                <a href="#contact" class="btn-primary" data-i18n="apps.hero.cta">Build Your App</a>
+
+    <section class="hero-service hero-service-bg" style="background-image:url('/img/hero_bg_apps.webp');padding-top:var(--header-height);min-height:76vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+      <div class="container">
+        <nav class="breadcrumb-nav" aria-label="Breadcrumb"><a href="/">Home</a><span class="crumb-sep" aria-hidden="true">›</span><a href="/#services">Services</a><span class="crumb-sep" aria-hidden="true">›</span><span class="crumb-current" aria-current="page">Custom Web Application &amp; ERP Development</span></nav>
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">Digital Transformation</span>
+        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">Web Apps that power your operations.</h1>
+        <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 auto 2.5rem;">Stop running your business on spreadsheets. We build secure, custom dashboards and client portals that scale.</p>
+        <a href="#contact" class="btn-primary">Build Your App <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></a>
+      </div>
+    </section>
+    
+    <section class="service-overview-section">
+      <div class="container">
+        <div class="service-overview-grid">
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">Value Proposition</span>
+            <h2>Custom Web Apps &amp; ERP Built Around Your Operations</h2>
+            <p>We engineer custom web applications, secure client portals and modular ERP systems tailored to how your team actually manages leads, quotes, scheduling, projects and invoices.</p>
+          </div>
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">Common Problems Solved</span>
+            <h2>Outgrowing Spreadsheets &amp; Disconnected Tools</h2>
+            <ul><li>Manual copy-pasting between spreadsheets, email and invoicing tools</li><li>Rigid SaaS subscriptions that charge per seat without fitting your workflow</li><li>No central view of open requests, quotes sent and unpaid invoices</li></ul>
+          </div>
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">Business Outcomes</span>
+            <h2>One Connected Operational Hub</h2>
+            <ul><li>Centralized CRM pipeline, calendar, quotes, invoices and client history</li><li>Role-based permissions and encrypted client portals under your brand</li><li>Automated follow-ups and business process automation that save hours weekly</li></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    
+    <section class="feature-section">
+      <div class="container">
+        
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">Operational Efficiency</span>
+              <h2 style="margin-bottom:1.5rem;">Custom Workflows</h2>
+              <p class="text-muted" style="margin-bottom:1rem;">Generic software forces you to change how you work. We build systems that wrap around your existing processes, automating bottlenecks and eliminating manual data entry.</p>
+              <ul style="list-style:none;margin-top:1.5rem;">
+                <li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Role-Based Access Control</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Automated Approval Chains</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ API Integrations (CRM, ERP)</li>
+              </ul>
             </div>
-        </section>
-
-        <!-- Features -->
-        <section class="feature-section">
-            <div class="container">
-
-                <!-- Feature 1: Workflows -->
-                <div class="feature-row">
-                    <div class="feature-text">
-                        <span class="uppercase text-gold" style="margin-bottom:0.5rem; display:block;"
-                            data-i18n="apps.features.workflow.tag">Operational
-                            Efficiency</span>
-                        <h2 style="margin-bottom:1.5rem;" data-i18n="apps.features.workflow.title">Custom Workflows</h2>
-                        <p class="text-muted" style="margin-bottom:1rem;" data-i18n="apps.features.workflow.desc">
-                            Generic software forces you to change how you
-                            work. We build systems that wrap around your existing processes, automating bottlenecks and
-                            eliminating manual data entry.</p>
-                        <ul style="list-style:none; margin-top:1.5rem;">
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.workflow.list.0">✓ Role-Based Access Control</span></li>
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.workflow.list.1">✓ Automated Approval Chains</span></li>
-                            <li style="color:var(--text-main);"><span data-i18n="apps.features.workflow.list.2">✓ API
-                                    Integrations (CRM, ERP)</span></li>
-                        </ul>
-                    </div>
-                    <div class="feature-image-wrapper">
-                        <img src="feat_app_workflow.png" alt="Custom Digital Workflows" loading="lazy">
-                    </div>
-                </div>
-
-                <!-- Feature 2: Portals -->
-                <div class="feature-row">
-                    <div class="feature-text">
-                        <span class="uppercase text-gold" style="margin-bottom:0.5rem; display:block;"
-                            data-i18n="apps.features.portal.tag">Client
-                            Experience</span>
-                        <h2 style="margin-bottom:1.5rem;" data-i18n="apps.features.portal.title">Secure Client Portals
-                        </h2>
-                        <p class="text-muted" style="margin-bottom:1rem;" data-i18n="apps.features.portal.desc">Elevate
-                            your client service with a branded,
-                            secure login area. Allow clients to upload documents, view project status, and communicate
-                            securely without leaving your site.</p>
-                        <ul style="list-style:none; margin-top:1.5rem;">
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.portal.list.0">✓ Encrypted Document Sharing</span></li>
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.portal.list.1">✓ Real-Time Status Updates</span></li>
-                            <li style="color:var(--text-main);"><span data-i18n="apps.features.portal.list.2">✓
-                                    White-Label Interface</span></li>
-                        </ul>
-                    </div>
-                    <div class="feature-image-wrapper">
-                        <img src="feat_app_portal.png" alt="Secure Client Portal" loading="lazy">
-                    </div>
-                </div>
-
-                <!-- Feature 3: Dashboards -->
-                <div class="feature-row">
-                    <div class="feature-text">
-                        <span class="uppercase text-gold" style="margin-bottom:0.5rem; display:block;"
-                            data-i18n="apps.features.dash.tag">Business
-                            Intelligence</span>
-                        <h2 style="margin-bottom:1.5rem;" data-i18n="apps.features.dash.title">Data Dashboards</h2>
-                        <p class="text-muted" style="margin-bottom:1rem;" data-i18n="apps.features.dash.desc">Stop
-                            guessing. We visualize your firm's data
-                            in real-time, giving partners and stakeholders the insights they need to make rapid,
-                            informed decisions.</p>
-                        <ul style="list-style:none; margin-top:1.5rem;">
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.dash.list.0">✓ Live KPI Tracking</span></li>
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.dash.list.1">✓ Interactive Charts & Graphs</span></li>
-                            <li style="color:var(--text-main);"><span data-i18n="apps.features.dash.list.2">✓ Exportable
-                                    Reports</span></li>
-                        </ul>
-                    </div>
-                    <div class="feature-image-wrapper">
-                        <img src="feat_app_dash.png" alt="Real-Time Analytics Dashboard" loading="lazy">
-                    </div>
-                </div>
-
-                <!-- Feature 4: Security -->
-                <div class="feature-row">
-                    <div class="feature-text">
-                        <span class="uppercase text-gold" style="margin-bottom:0.5rem; display:block;"
-                            data-i18n="apps.features.security.tag">Compliance &
-                            Safety</span>
-                        <h2 style="margin-bottom:1.5rem;" data-i18n="apps.features.security.title">Bank-Grade Security
-                        </h2>
-                        <p class="text-muted" style="margin-bottom:1rem;" data-i18n="apps.features.security.desc">We
-                            treat your data like currency. Every
-                            application is built with defense-in-depth architecture, ensuring you meet industry
-                            compliance standards (GDPR, SOC2, HIPAA).</p>
-                        <ul style="list-style:none; margin-top:1.5rem;">
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.security.list.0">✓ End-to-End Encryption</span></li>
-                            <li style="margin-bottom:0.5rem; color:var(--text-main);"><span
-                                    data-i18n="apps.features.security.list.1">✓ Regular Penetration Testing</span></li>
-                            <li style="color:var(--text-main);"><span data-i18n="apps.features.security.list.2">✓
-                                    2-Factor Authentication</span></li>
-                        </ul>
-                    </div>
-                    <div class="feature-image-wrapper">
-                        <img src="feat_app_security.png" alt="Cybersecurity Shield" loading="lazy">
-                    </div>
-                </div>
-
+            <div class="feature-image-wrapper">
+              <img src="/img/feat_app_workflow.webp" srcset="/img/feat_app_workflow-800.webp 760w, /img/feat_app_workflow.webp 1000w" sizes="(max-width:768px) 100vw, 560px" alt="Custom Workflows" width="1000" height="1000" loading="lazy" decoding="async">
             </div>
-        </section>
-
-        <!-- Offer (texts and prices: offer.js) -->
-        <section class="of-section" id="pricing">
-            <div class="container">
-                <div class="of-head">
-                    <span class="uppercase text-gold" data-fr="Notre offre">Our offer</span>
-                    <h2 data-fr="Gérez votre entreprise au même endroit.">Run your business from one place.</h2>
+          </div>
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">Client Experience</span>
+              <h2 style="margin-bottom:1.5rem;">Secure Client Portals</h2>
+              <p class="text-muted" style="margin-bottom:1rem;">Elevate your client service with a branded, secure login area. Allow clients to upload documents, view project status, and communicate securely without leaving your site.</p>
+              <ul style="list-style:none;margin-top:1.5rem;">
+                <li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Encrypted Document Sharing</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Real-Time Status Updates</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ White-Label Interface</li>
+              </ul>
+            </div>
+            <div class="feature-image-wrapper">
+              <img src="/img/feat_app_portal.webp" srcset="/img/feat_app_portal-800.webp 760w, /img/feat_app_portal.webp 1000w" sizes="(max-width:768px) 100vw, 560px" alt="Secure Client Portals" width="1000" height="1000" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">Business Intelligence</span>
+              <h2 style="margin-bottom:1.5rem;">Data Dashboards</h2>
+              <p class="text-muted" style="margin-bottom:1rem;">Stop guessing. We visualize your firm's data in real-time, giving partners and stakeholders the insights they need to make rapid, informed decisions.</p>
+              <ul style="list-style:none;margin-top:1.5rem;">
+                <li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Live KPI Tracking</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Interactive Charts &amp; Graphs</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Exportable Reports</li>
+              </ul>
+            </div>
+            <div class="feature-image-wrapper">
+              <img src="/img/feat_app_dash.webp" srcset="/img/feat_app_dash-800.webp 760w, /img/feat_app_dash.webp 1000w" sizes="(max-width:768px) 100vw, 560px" alt="Data Dashboards" width="1000" height="1000" loading="lazy" decoding="async">
+            </div>
+          </div>
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">Compliance &amp; Safety</span>
+              <h2 style="margin-bottom:1.5rem;">Bank-Grade Security</h2>
+              <p class="text-muted" style="margin-bottom:1rem;">We treat your data like currency. Every application is built with defense-in-depth architecture, ensuring you meet industry compliance standards (GDPR, SOC2, HIPAA).</p>
+              <ul style="list-style:none;margin-top:1.5rem;">
+                <li style="margin-bottom:0.5rem;color:var(--text-main);">✓ End-to-End Encryption</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ Regular Penetration Testing</li><li style="margin-bottom:0.5rem;color:var(--text-main);">✓ 2-Factor Authentication</li>
+              </ul>
+            </div>
+            <div class="feature-image-wrapper">
+              <img src="/img/feat_app_security.webp" srcset="/img/feat_app_security-800.webp 760w, /img/feat_app_security.webp 1000w" sizes="(max-width:768px) 100vw, 560px" alt="Bank-Grade Security" width="1000" height="1000" loading="lazy" decoding="async">
+            </div>
+          </div>
+      </div>
+    </section>
+    
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head">
+          <span class="uppercase text-gold">Our offer</span>
+          <h2>Quasar ERP core and internal AI assistants.</h2>
+        </div>
+        <div data-offer="erp_core chat_internal voice_internal"><div class="of-grid"><article class="of-card of-wide" id="erp_core"><h3>Quasar ERP core — requests, appointments, quotes and invoices</h3><div class="of-price">$3,899 CAD<small>Fixed price</small></div><p>Manage your client requests in one place, from first contact to payment tracking.</p><h4>What is included</h4><ul><li>Dashboard with today’s appointments, new requests, quotes and invoices to send and total payments to receive.</li><li>Contact form requests and prospects tracked in a simple pipeline, from new request to accepted quote.</li><li>Client records that bring together contact details, requests, quotes and invoices.</li><li>Calendar to organize client appointments and internal tasks, with simple reminders.</li><li>Configurable booking calendar for first appointments, reachable from your site and from your Google profile when the option is available.</li><li>Creation and sending of quotes and invoices, status tracking and recording of payments received.</li></ul><p class="of-soft"><strong>What it changes for you</strong> — You see who to call back, which quotes to send and which payments are still due. Your team finds each client’s history in one place.</p><p class="of-soft"><strong>ERP hosting</strong> — $89 CAD per month.</p><p class="of-soft"><strong>Included in hosting</strong> — 5 active users, 25 GB of storage and 2,000 emails sent per month. Unlimited clients, quotes, invoices and appointments under normal use. Texts are billed by usage.</p><p class="of-soft">Beyond 5 users, $12 CAD per user per month.</p><p class="of-soft">Beyond 25 GB, $10 CAD per month per 25 GB block.</p><p class="of-soft">Beyond 2,000 emails per month, $10 CAD per block of 1,000.</p><p class="of-soft">Any block started is billed in full. The first month over the limits is not billed, and service is never cut off automatically.</p></article><article class="of-card" id="chat_internal"><h3>Quasar internal chatbot</h3><div class="of-price">$990 CAD setup<br>+ $149 CAD per month</div><p class="of-soft">Your team can query the ERP in writing and ask it to carry out everyday tasks in the connected modules. For example, check today’s appointments, update a prospect or prepare a quote.</p><p class="of-soft"><strong>Included usage</strong> — 500 AI replies per month.</p><p class="of-soft">Beyond that, $15 CAD per block of 100 replies.</p></article><article class="of-card" id="voice_internal"><h3>Quasar internal voice agent</h3><div class="of-price">$1,290 CAD setup<br>+ $399 CAD per month</div><p class="of-soft">Your team can view and update the ERP by voice from their signed-in workspace. For example, they can dictate a note after an appointment, find a client request or ask to move a task.</p><p class="of-soft"><strong>Included usage</strong> — 500 minutes per month. Each connected voice session is rounded up to the next minute.</p><p class="of-soft">Beyond that, $0.35 CAD per minute.</p></article></div><div class="of-access"><strong>Access to internal assistants</strong><p>Both internal assistants require the Quasar ERP core. They follow each team member’s permissions in the connected modules. Sensitive data is excluded from their access, including for administrators. Actions are logged, and operations with consequences, such as sending or deleting, require explicit approval.</p></div></div>
+        <p class="of-fine" data-offer-fine>All prices are in Canadian dollars, plus taxes. Setup fees are paid once. Subscriptions and usage fees are shown for each offer.</p>
+        <p class="of-all"><a href="/pricing" data-offer-all>See the full offer</a></p>
+      </div>
+    </section>
+    
+    <section class="related-services-section">
+      <div class="container">
+        <span class="uppercase text-gold">Related Services</span>
+        <h2 style="margin-top:0.5rem;">Complete Your Digital Ecosystem</h2>
+        <div class="related-services-grid">
+          
+            <a href="/websites.html" class="related-service-link">
+              <strong>Professional &amp; Bilingual Websites</strong>
+              <span>Custom high-speed websites built to convert.</span>
+              <em>Explore →</em>
+            </a>
+            <a href="/ai.html" class="related-service-link">
+              <strong>AI Receptionists &amp; Voice Agents</strong>
+              <span>24/7 bilingual AI chat, voice agents and automation.</span>
+              <em>Explore →</em>
+            </a>
+            <a href="/marketing.html" class="related-service-link">
+              <strong>SEO &amp; Google Ads Management</strong>
+              <span>Search engine optimization and targeted Google Ads.</span>
+              <em>Explore →</em>
+            </a>
+          <a href="/pricing" class="related-service-link">
+            <strong>Transparent Pricing</strong>
+            <span>View fixed prices for bilingual websites, custom ERP, AI assistants and Google Ads.</span>
+            <em>View Pricing →</em>
+          </a>
+        </div>
+      </div>
+    </section>
+    
+    <section id="contact">
+      <div class="container">
+        <div class="contact-layout">
+          <div class="form-wrapper">
+            <h2>Book a Strategy Call</h2>
+            <p class="text-muted" style="margin-bottom:1.5rem;">Tell us what you need. We'll reply with next steps.</p>
+            <form id="contact-form" class="premium-form">
+              <input type="text" name="_gotcha" style="display:none !important;" tabindex="-1" autocomplete="off" aria-hidden="true">
+              <div class="form-group">
+                <label class="form-label" for="contact-name">Full Name *</label>
+                <input type="text" id="contact-name" name="name" class="form-input" required placeholder="John Doe" autocomplete="name">
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+                <div class="form-group">
+                  <label class="form-label" for="contact-email">Email Address *</label>
+                  <input type="email" id="contact-email" name="email" class="form-input" required placeholder="john@example.com" autocomplete="email">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="contact-phone">Phone / Mobile (Optional)</label>
+                  <input type="tel" id="contact-phone" name="phone" class="form-input" placeholder="+1 (506) 233-7006" autocomplete="tel">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="contact-company">Firm / Company (Optional)</label>
+                <input type="text" id="contact-company" name="company" class="form-input" placeholder="Miller Law Group" autocomplete="organization">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="contact-message">Project Details</label>
+                <textarea id="contact-message" name="message" class="form-textarea" rows="3" placeholder="Tell us about your project..."></textarea>
+              </div>
+              <div class="form-group" style="margin-top:1rem;margin-bottom:1.5rem;background:rgba(255,255,255,0.02);border:1px solid var(--border-subtle);border-radius:6px;padding:12px 14px;">
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:0.8rem;line-height:1.5;color:var(--text-muted);">
+                  <input type="checkbox" id="sms-consent" name="sms_consent" style="margin-top:3px;accent-color:var(--gold);width:16px;height:16px;flex-shrink:0;">
+                  <span>I consent to receive text messages (SMS) from Solutions Quasar Inc. at the phone number provided above regarding my inquiry, appointment confirmations, and project follow-ups. Message frequency varies. Standard message and data rates may apply. Reply STOP to cancel at any time, reply HELP for customer assistance. View our <a href="/privacy.html" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Privacy Policy</a> and <a href="/terms.html" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Terms of Service</a>.</span>
+                </label>
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;padding:14px;font-size:1rem;font-weight:700;cursor:pointer;">Book Strategy Call</button>
+            </form>
+          </div>
+          <div>
+            <div class="contact-card">
+              <h3 style="margin-bottom:1.5rem">Contact</h3>
+              <div class="contact-details-grid">
+                <a href="tel:15062337006" class="contact-detail-item">
+                  <div class="detail-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg></div>
+                  <div class="detail-content">
+                    <span class="detail-label">Phone</span>
+                    <span class="detail-value">+1 506 233 7006</span>
+                  </div>
+                </a>
+                <a href="mailto:info@solutionsquasar.ca" class="contact-detail-item">
+                  <div class="detail-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg></div>
+                  <div class="detail-content">
+                    <span class="detail-label">Email</span>
+                    <span class="detail-value">info@solutionsquasar.ca</span>
+                  </div>
+                </a>
+                <div class="contact-detail-item full-width">
+                  <div class="detail-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg></div>
+                  <div class="detail-content">
                     
+                      <div class="office-block" style="margin-bottom:0.5rem">
+                        <strong style="color:var(--gold)">Quebec Office</strong>
+                        <div style="font-size:0.9rem;color:var(--text-muted)">131 Rue Montambault, Deschambault, QC G0A 1S0</div>
+                      </div>
+                      <div class="office-block" style="margin-bottom:0.5rem">
+                        <strong style="color:var(--gold)">New Brunswick Office</strong>
+                        <div style="font-size:0.9rem;color:var(--text-muted)">1611 Route 950, Trois-Ruisseaux, NB E4N 2Y7</div>
+                      </div>
+                  </div>
                 </div>
-                <div data-offer="erp_core chat_internal voice_internal"></div>
-                <p class="of-fine" data-offer-fine></p>
-                <p class="of-all"><a href="/pricing" data-offer-all></a></p>
+              </div>
+              <div style="margin-top:1.5rem;">
+                <a href="/rdv" class="btn-primary" style="width:100%;justify-content:center;">Book a Discovery Call Directly <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg></a>
+              </div>
             </div>
-        </section>
-
-        <!-- Contact -->
-        <section id="contact">
-            <div class="container">
-                <div class="contact-layout">
-                    <!-- Form -->
-                    <div class="form-wrapper">
-                        <h2 data-i18n="contact.title">Book a Strategy Call</h2>
-                        <p class="text-muted" style="margin-bottom:2rem;" data-i18n="contact.subtitle">Tell us what you
-                            need. We’ll reply with next
-                            steps.</p>
-
-                        <form id="contact-form" class="premium-form">
-                            <!-- Anti-Spam Honeypot Field -->
-                            <input type="text" name="_gotcha" style="display:none !important;" tabindex="-1" autocomplete="off">
-
-                            <div class="form-group">
-                                <label class="form-label" for="contact-name" data-i18n="contact.form.name">Full Name *</label>
-                                <input type="text" id="contact-name" name="name" class="form-input" required placeholder="John Doe" data-i18n-ph="contact.form.namePlaceholder">
-                            </div>
-
-                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-                                <div class="form-group">
-                                    <label class="form-label" for="contact-email" data-i18n="contact.form.email">Email Address *</label>
-                                    <input type="email" id="contact-email" name="email" class="form-input" required placeholder="john@example.com" data-i18n-ph="contact.form.emailPlaceholder">
-                                </div>
-                                <div class="form-group">
-                                    <label class="form-label" for="contact-phone" data-i18n="contact.form.phone">Phone / Mobile (Optional)</label>
-                                    <input type="tel" id="contact-phone" name="phone" class="form-input" placeholder="+1 (506) 233-7006" data-i18n-ph="contact.form.phonePlaceholder">
-                                </div>
-                            </div>
-
-                            <div class="form-group">
-                                <label class="form-label" for="contact-company" data-i18n="contact.form.company">Company / Firm (Optional)</label>
-                                <input type="text" id="contact-company" name="company" class="form-input" placeholder="Miller Law Group" data-i18n-ph="contact.form.companyPlaceholder">
-                            </div>
-
-                            <div class="form-group">
-                                <label class="form-label" for="contact-message" data-i18n="contact.form.message">Project Details</label>
-                                <textarea id="contact-message" name="message" class="form-textarea" rows="3" placeholder="Tell us about your project..." data-i18n-ph="contact.form.messagePlaceholder"></textarea>
-                            </div>
-
-                            <!-- 10DLC Compliant SMS Consent Checkbox (Optional, Unchecked by default) -->
-                            <div class="form-group" style="margin-top: 1rem; margin-bottom: 1.5rem; background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 12px 14px;">
-                                <label style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer; font-size: 0.8rem; line-height: 1.5; color: var(--text-muted);">
-                                    <input type="checkbox" id="sms-consent" name="sms_consent" style="margin-top: 3px; accent-color: var(--gold); width: 16px; height: 16px; flex-shrink: 0;">
-                                    <span data-i18n="contact.form.smsConsent">
-                                        I consent to receive text messages (SMS) from Solutions Quasar Inc. at the phone number provided above regarding my inquiry, appointment confirmations, and project follow-ups. Message frequency varies. Standard message and data rates may apply. Reply STOP to cancel at any time, reply HELP for customer assistance. View our <a href="privacy.html" target="_blank" style="color: var(--gold); text-decoration: underline;">Privacy Policy</a> and <a href="terms.html" target="_blank" style="color: var(--gold); text-decoration: underline;">Terms of Service</a>.
-                                    </span>
-                                </label>
-                            </div>
-
-                            <button type="submit" class="btn-primary" style="width: 100%; padding: 14px; font-size: 1rem; font-weight: 700; cursor: pointer;" data-i18n="contact.form.submit">
-                                Book Strategy Call
-                            </button>
-                        </form>
-                    </div>
-
-                    <!-- Info -->
-                    <div>
-                        <div class="contact-card">
-                            <div>
-                                <h3 style="margin-bottom:1.5rem">Contact</h3>
-                                <p class="info-phone" style="margin-bottom:1rem"></p>
-                                <p class="info-email" style="margin-bottom:1rem"></p>
-                                <p class="info-address"></p>
-                            </div>
-
-                        </div>
-                    </div>
-
-                </div>
-            </div>
-        </section>
+          </div>
+        </div>
+      </div>
+    </section>
     </main>
 
-    <!-- Footer -->
     <footer>
-        <div class="container">
-            <div class="brand" style="margin-bottom:1rem">SQ.</div>
-            <div class="footer-nav"></div>
-            <div class="footer-cred"></div>
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-col footer-brand">
+            <div class="brand" style="display:flex;align-items:center;gap:10px;">
+              <img src="/img/logo.webp" alt="Solutions Quasar Inc." width="120" height="118" style="height:32px;width:auto;" loading="lazy" decoding="async">
+              <span class="brand-text" style="font-size:1.1rem;">SOLUTIONS QUASAR</span>
+            </div>
+            <p>Ultra-Premium Digital Architecture for high-standard businesses. We build the systems that power your growth.</p>
+          </div>
+          <div class="footer-col">
+            <h4>Services</h4>
+            <ul>
+              <li><a href="/websites.html">Professional &amp; Bilingual Websites</a></li><li><a href="/apps.html">Custom Web Apps &amp; ERP</a></li><li><a href="/ai.html">AI Receptionists &amp; Voice Agents</a></li><li><a href="/marketing.html">SEO &amp; Google Ads Management</a></li><li><a href="/seo-growth.html">Website Redesign &amp; Launch SEO</a></li><li><a href="/mobile.html">Mobile App Development</a></li>
+              <li><a href="/pricing">Pricing</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Company</h4>
+            <ul>
+              <li><a href="/about.html">About Us</a></li>
+              <li><a href="/clients.html">Our Work</a></li>
+              <li><a href="/rdv">Book a Discovery Call</a></li>
+              <li><a href="/privacy.html">Privacy Policy</a></li>
+              <li><a href="/terms.html">Terms of Service</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Contact</h4>
+            <ul>
+              <li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:15062337006">+1 506 233 7006</a></li>
+              <li><a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a></li>
+              <li style="color:var(--text-muted);margin-top:0.75rem;">Quebec &amp; New Brunswick, Canada</li>
+              <li style="color:var(--text-muted);font-size:0.85rem;">131 Rue Montambault, Deschambault, QC</li>
+              <li style="color:var(--text-muted);font-size:0.85rem;">1611 Route 950, Trois-Ruisseaux, NB</li>
+            </ul>
+          </div>
         </div>
+        <div class="footer-bottom">
+          <div class="footer-cred">&copy; 2026 Solutions Quasar Inc. &bull; All Rights Reserved.</div>
+          <div class="footer-links">
+            <a href="/privacy.html">Privacy Policy</a> &nbsp;&bull;&nbsp;
+            <a href="/terms.html">Terms of Service</a> &nbsp;&bull;&nbsp;
+            <a href="/erp/" style="text-decoration:none;font-size:0.85rem;" rel="nofollow">ERP Login</a> &nbsp;&bull;&nbsp;
+            <span>Designed by Solutions Quasar Inc.</span>
+          </div>
+        </div>
+      </div>
     </footer>
-
-    <!-- Mobile Bottom Bar -->
     <div id="mobile-bar">
-        <button class="bar-item" id="btn-menu"></button>
-        <a href="#" class="bar-item" id="btn-call"></a>
-        <button class="bar-item" id="btn-msg"></button>
-    </div>
-
-    <!-- Mobile Menu Overlay -->
-    <div id="menu-overlay">
-        <button class="menu-close" id="btn-close-menu"></button>
-        <nav class="menu-nav"></nav>
-        <div style="margin-top:3rem; text-align:center; opacity:0.6; font-size:0.9rem">
-            <p>Solutions Quasar Inc.</p>
+      <button type="button" class="bar-item" id="btn-menu" aria-label="Menu">
+        <div class="menu-icon-wrapper"><div class="burger-icon"><span></span><span></span><span></span></div></div>
+      </button>
+      <a href="tel:15062337006" class="bar-item" id="btn-call" aria-label="Call Us"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg></div></a>
+      <button type="button" class="bar-item" id="btn-msg" aria-label="Message Us"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg></div></button>
+      <div class="bar-item">
+        <div class="lang-toggle-mobile">
+          <a href="/apps.html" hreflang="en" class="lang-opt active">EN</a>
+          <a href="/fr/applications.html" hreflang="fr" class="lang-opt ">FR</a>
         </div>
+      </div>
     </div>
-
+    <div id="menu-overlay" aria-label="Mobile menu">
+      <button type="button" class="menu-close" id="btn-close-menu" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+      <nav class="menu-nav">
+    <a href="/" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg> Home</a>
+    <div style="width:100%">
+      <button type="button" class="mobile-dropdown-trigger">
+        <div style="display:flex;align-items:center;gap:1rem;"><div style="display:flex;align-items:center;justify-content:center;min-width:24px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg></div>Services</div>
+        <span class="trigger-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></span>
+      </button>
+      <div class="mobile-dropdown-content">
+        <a href="/websites.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg></span>Professional &amp; Bilingual Websites</a><a href="/apps.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg></span>Custom Web Apps &amp; ERP</a><a href="/ai.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s 9-1.34 9-3V5"></path></svg></span>AI Receptionists &amp; Voice Agents</a><a href="/marketing.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></span>SEO &amp; Google Ads Management</a><a href="/seo-growth.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></span>Website Redesign &amp; Launch SEO</a><a href="/mobile.html" class="mobile-dropdown-item"><span class="mobile-dropdown-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg></span>Mobile App Development</a>
+      </div>
+    </div>
+    <a href="/pricing" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg> Pricing</a>
+    <a href="/about.html" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg> About</a>
+    <a href="/clients.html" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg> Our Work</a>
+    <a href="/#contact" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> Contact</a>
+    <a href="/portal.html" class="menu-link"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg> Client Portal</a>
+    <div class="mobile-menu-contact mobile-contact-info">
+      <p style="margin-bottom:0.5rem;color:var(--gold);">Ultra-Premium Digital Architecture</p>
+      <a href="tel:15062337006"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg> +1 506 233 7006</a>
+      <a href="mailto:info@solutionsquasar.ca"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg> info@solutionsquasar.ca</a>
+    </div></nav>
+      <div style="margin-top:3rem;text-align:left;opacity:0.6;font-size:0.9rem;padding-left:2rem;"><p>Solutions Quasar Inc.</p></div>
+    </div>
 </body>
 
 </html>

@@ -32,10 +32,11 @@ export const HEROES = [
  * the hero (ERP controls, AI assistant) and are applied as CSS by partsCss(). sel = CSS selector(s) of the element.
  * Options: noShow (already removable by another setting), noSize, sizeKey (other name), mode 'photo' (zoom inside its
  * frame, around the focal point), 'card' (scaled in place) or 'width', min / max.
+ * hide: hidden unless the demo turns it on (the city badge, since 2026-12-10: the headline already says where).
  */
 const P = (key, fr, en, sel, o = {}) => ({ key, fr, en, sel, ...o });
 const classicParts = (w) => [
-    P('Place', 'Pastille de la ville', 'City badge', `${w} .badge-place`), P('Rating', 'Pastille de la note', 'Rating badge', `${w} .badge-rating`),
+    P('Place', 'Pastille de la ville', 'City badge', `${w} .badge-place`, { hide: true }), P('Rating', 'Pastille de la note', 'Rating badge', `${w} .badge-rating`),
     P('Title', 'Titre', 'Headline', `${w} h1`, { sizeKey: 'titleScale', min: 50, max: 170 }), P('Sub', 'Sous-titre', 'Subheading', `${w} .hero-sub`),
     P('Cta', 'Bouton principal', 'Main button', `${w} .hero-actions .btn`), P('Link', 'Lien « Voir nos services »', '“See our services” link', `${w} .hero-actions .link-arrow`)
 ];
@@ -49,7 +50,7 @@ const sizeKey = (x) => x.sizeKey || `size${x.key}`;
 for (const H of HEROES) {
     for (const x of PARTS[H.id] || []) {
         const photo = x.mode === 'photo';
-        if (!x.noShow) H.params.push({ ...b(`show${x.key}`, `${x.fr} : afficher`, `${x.en}: show`, true), part: true });
+        if (!x.noShow) H.params.push({ ...b(`show${x.key}`, `${x.fr} : afficher`, `${x.en}: show`, !x.hide), part: true });
         if (!x.noSize) H.params.push({ ...r(sizeKey(x), `${x.fr} : ${photo ? 'zoom' : 'taille'}`, `${x.en}: ${photo ? 'zoom' : 'size'}`, x.min ?? (photo ? 100 : 40), x.max ?? 250, 5, 100, '%'), part: true });
     }
 }
@@ -58,7 +59,7 @@ for (const H of HEROES) {
 export function partsCss(id, p = {}) {
     const out = [], f = `${p.focus?.x ?? 50}% ${p.focus?.y ?? 50}%`;
     for (const x of PARTS[id] || []) {
-        if (!x.noShow && p[`show${x.key}`] === false) { out.push(`${x.sel}{display:none!important}`); continue; }
+        if (!x.noShow && (p[`show${x.key}`] ?? !x.hide) === false) { out.push(`${x.sel}{display:none!important}`); continue; }
         const n = x.noSize ? 100 : Number(p[sizeKey(x)]) || 100;
         if (n === 100) continue;
         const k = n / 100;

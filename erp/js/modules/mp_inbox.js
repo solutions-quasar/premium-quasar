@@ -1349,10 +1349,10 @@ app.get('/api/quasar-token', requireLogin, async (req, res) => {
             const agent = agentName(c.agentId);
             // SMS: is the Twilio number sending its messages to this channel? (checked by the server on each load)
             const wh = c.type === 'sms' ? c.webhook?.status : null;
-            const credOk = c.type === 'sms' ? (!wh || wh === 'ok' || wh === 'fixed') : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken);
+            const credOk = c.type === 'sms' ? (!wh || wh === 'ok' || wh === 'fixed') : (c.type === 'email' ? c.hasToken && !c.lastError : c.hasToken && !c.lastError);
             const credLabel = c.type === 'sms' ? `${c.hasTwilioCredentials ? L('Twilio du client', 'Client\'s Twilio') : 'Twilio Quasar'}${wh === 'ok' || wh === 'fixed' ? ` · ${L('relié', 'linked')}` : wh === 'mismatch' ? ` · ${L('mauvaise adresse', 'wrong address')}` : wh === 'not_found' ? ` · ${L('numéro introuvable', 'number not found')}` : wh === 'error' ? ` · ${L('à vérifier', 'check needed')}` : ''}`
                 : c.type === 'email' ? (!c.hasToken ? L('À reconnecter', 'Reconnect needed') : (c.lastError ? L('Erreur de synchro', 'Sync error') : L('Gmail connecté', 'Gmail connected')))
-                : (c.hasToken ? L('Jeton enregistré', 'Token saved') : L('Jeton manquant', 'Token missing'));
+                : (!c.hasToken ? L('À reconnecter', 'Reconnect needed') : c.lastError ? L('Accès refusé par Meta', 'Access refused by Meta') : L('Jeton enregistré', 'Token saved'));
             const smsUrl = c.type === 'sms' ? smsWebhookUrl(c) : '';
             return `
                 <div class="mp-card ${c.active ? '' : 'paused'}" style="--mp-accent:${ch.color};" data-id="${esc(c.id)}">

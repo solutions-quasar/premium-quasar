@@ -21,7 +21,8 @@ const LEVEL = { success: ['#3ecf8e', 'check_circle'], info: ['#5b8def', 'info'],
 const TYPE_ICON = {
     channel_connected: 'link', channel_disconnected: 'link_off', channel_error: 'sync_problem', channel_restored: 'sync',
     subscription_started: 'workspace_premium', subscription_stopped: 'pause_circle', payment_failed: 'credit_card_off',
-    voice_message: 'voicemail', appointment_booked: 'event_available', message: 'chat'
+    voice_message: 'voicemail', appointment_booked: 'event_available', message: 'chat',
+    template_status: 'description', whatsapp_account: 'gpp_maybe', whatsapp_quality: 'speed'
 };
 
 const STYLES = `

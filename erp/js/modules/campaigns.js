@@ -7,6 +7,7 @@ import { auth } from '../firebase-config.js';
 import { erpConfirm } from '../services/uiService.js'; // the ERP's own dialogs, never the browser's
 import { openCampaignAssistant } from './campaign_assistant.js?v=1';
 import { openCampaignDocs } from './campaign_docs.js?v=1';
+import { openUnifiedCallModal } from './lead_call_workspace.js?v=2';
 
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1') ? 'http://localhost:5000' : '';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -560,7 +561,7 @@ async function tabProspects() {
         if (!prospects.length) { list.innerHTML = `<p class="cmp-sub">Aucun prospect dans cette catégorie.</p>`; return; }
         list.innerHTML = prospects.map(p => `<div class="cmp-p">
             <div><h4>${esc(p.company)} ${p.score != null ? `<span class="cmp-pill ${p.score >= 70 ? 'green' : 'gold'}">${p.score}</span>` : ''} <span class="cmp-pill ${STATE_TONE[p.state] || ''}">${STATE_LABEL[p.state] || p.state}</span></h4>
-                <div class="meta"><span>${esc(p.industry || '')}</span><span>${esc([p.city, p.region].filter(Boolean).join(', '))}</span>${p.reviews ? `<span>★ ${p.rating || ''} (${p.reviews})</span>` : ''}${p.email ? `<span>${esc(p.email)}</span>` : ''}${p.phone ? `<a href="tel:${esc(p.phone)}" style="color:var(--gold)">${esc(p.phone)}</a>` : ''}${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener" style="color:var(--gold)">site</a>` : ''}${p.step ? `<span>Courriel ${p.step}/${c.outreach.steps.length}</span>` : ''}</div></div>
+                <div class="meta"><span>${esc(p.industry || '')}</span><span>${esc([p.city, p.region].filter(Boolean).join(', '))}</span>${p.reviews ? `<span>★ ${p.rating || ''} (${p.reviews})</span>` : ''}${p.email ? `<span>${esc(p.email)}</span>` : ''}${p.phone ? `<button type="button" data-call-p="${p.id}" style="background:none;border:none;padding:0;color:var(--gold);font:inherit;cursor:pointer;text-decoration:underline;" title="Appeler depuis l'ERP">${esc(p.phone)}</button>` : ''}${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener" style="color:var(--gold)">site</a>` : ''}${p.step ? `<span>Courriel ${p.step}/${c.outreach.steps.length}</span>` : ''}</div></div>
             <div class="acts">
                 ${['qualified', 'disqualified', 'skipped'].includes(p.state) && p.email ? `<button class="cmp-btn sm primary" data-act="approve" data-id="${p.id}">Approuver</button>` : ''}
                 ${p.state === 'no_email' ? `<button class="cmp-btn sm" data-act="email" data-id="${p.id}">Ajouter un courriel</button>` : ''}
@@ -571,6 +572,10 @@ async function tabProspects() {
             ${p.replySnippet ? `<div class="note">💬 ${esc(p.replySnippet)}</div>` : p.reason ? `<div class="note">${esc(p.reason)}</div>` : ''}${p.lastError ? `<div class="note" style="color:#FCA5A5">${esc(p.lastError)}</div>` : ''}
         </div>`).join('');
         list.querySelectorAll('[data-act]').forEach(b => b.onclick = () => prospectAct(b, b.dataset.id, b.dataset.act));
+        list.querySelectorAll('[data-call-p]').forEach(b => b.onclick = () => {
+            const p = state.prospects.find(x => String(x.id) === String(b.dataset.callP));
+            if (p?.phone) openUnifiedCallModal({ id: p.leadId || null, phone: p.phone, business_name: p.company || '', city: p.city || '', state: p.region || '', email: p.email || '' });
+        });
     } catch (e) { document.getElementById('p-list').innerHTML = `<p class="cmp-missing">${esc(e.message)}</p>`; }
 }
 

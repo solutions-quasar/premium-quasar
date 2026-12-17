@@ -10,6 +10,15 @@ export const loadCalls = (id) => read(callsKey(id), []);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const TXT = {
+    ko: {
+        talk: '통화하기', role: 'AI 전화 상담원', connecting: '연결 중…', live: '통화 중', speaking: '말하는 중…', listening: '듣는 중…',
+        hang: '끊기', close: '닫기', mic: '상담원과 통화하려면 마이크를 허용해 주세요.', start: '통화 시작',
+        intro: (n) => `AI 상담원 ${n}와(과) 소리 내어 대화해 보세요. 실제 고객처럼 질문하거나 예약해 보세요.`,
+        left: (n) => `데모 통화 ${n}회 남음 · 최대 2분`, ending: '종료 중…', ended: '통화 종료',
+        summarizing: '통화 요약 작성 중…', summary: '통화 요약', booked: '예약 완료', seeErp: 'ERP에서 보기 →',
+        exhausted: '이 데모의 통화 횟수를 모두 사용했습니다. Solutions Quasar에 문의해 주세요.',
+        contact: 'Solutions Quasar 문의', error: '통화를 시작하지 못했습니다. 다시 시도해 주세요.', rate: '시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.'
+    },
     es: {
         talk: 'Hablar con', role: 'Recepcionista telefónico IA', connecting: 'Conectando…', live: 'En línea', speaking: 'Hablando…', listening: 'Escuchando…',
         hang: 'Colgar', close: 'Cerrar', mic: 'Permita el micrófono para hablar con el agente.', start: 'Iniciar la llamada',
@@ -41,6 +50,14 @@ const TXT = {
 
 // On the website the window speaks to the business's customers (no demo wording, no quota, no ERP)
 const SITE = {
+    ko: {
+        fab: '전화 문의', role: '가상 안내원 · 24시간 이용 가능',
+        intro: (n, biz) => `궁금한 점이 있거나 예약하고 싶으신가요? 전화 없이 브라우저에서 ${biz}의 ${n}와(과) 바로 통화하세요.`,
+        start: '지금 통화', mic: '통화하려면 마이크를 허용해 주세요.',
+        booked: '예약이 완료되었습니다', summary: '통화 내용',
+        exhausted: '지금은 가상 안내원을 이용할 수 없습니다. 전화나 메시지를 남겨 주시면 빠르게 연락드리겠습니다.',
+        callUs: '전화하기', write: '메시지 보내기', powered: 'Solutions Quasar 데모'
+    },
     es: {
         fab: 'Llámenos', role: 'Recepción virtual · disponible 24/7',
         intro: (n, biz) => `¿Una pregunta o quiere reservar una cita? Hable con ${n}, de ${biz}, desde su navegador, sin teléfono.`,
@@ -196,7 +213,7 @@ export function mountVoice({ demo, lang = 'en', fab = true, erpUrl = '', audienc
             });
             vapi.on('call-end', ended);
             vapi.on('error', (e) => { console.warn('Vapi error', e); if (!active) { release(); message(/permission|NotAllowed|microphone/i.test(JSON.stringify(e?.error || e || '')) ? T.mic : T.error); } });
-            await vapi.start(info.assistantId, { variableValues: { slots: slots.slice(0, 6).map(s => s.label).join('; ') || (lang === 'es' ? 'sin horarios: ofrezca devolver la llamada' : lang === 'fr' ? 'aucun créneau : proposez un rappel' : 'none: offer a call back') } });
+            await vapi.start(info.assistantId, { variableValues: { slots: slots.slice(0, 6).map(s => s.label).join('; ') || (lang === 'ko' ? '가능한 시간 없음: 회신 전화를 제안하세요' : lang === 'es' ? 'sin horarios: ofrezca devolver la llamada' : lang === 'fr' ? 'aucun créneau : proposez un rappel' : 'none: offer a call back') } });
         } catch (e) {
             console.warn('Voice start failed', e);
             release();
