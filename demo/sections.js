@@ -53,9 +53,9 @@ function build(node, s, lang, depth = 0) {
         if (!src) {                                                  // photo to come
             const ph = document.createElement('div');
             ph.className = `${el.getAttribute('class') || ''} cs-ph`;
-            ph.setAttribute('role', 'img'); ph.setAttribute('aria-label', alt || (document.documentElement.lang === 'es' ? 'Foto próximamente' : lang === 'fr' ? 'Photo à venir' : 'Photo to come'));
+            ph.setAttribute('role', 'img'); ph.setAttribute('aria-label', alt || (document.documentElement.lang === 'ko' ? '사진 준비 중' : document.documentElement.lang === 'es' ? 'Foto próximamente' : lang === 'fr' ? 'Photo à venir' : 'Photo to come'));
             const ic = document.createElement('span'); ic.className = 'material-icons-round'; ic.textContent = 'add_a_photo'; ic.setAttribute('aria-hidden', 'true');
-            const tx = document.createElement('small'); tx.textContent = document.documentElement.lang === 'es' ? 'Foto próximamente' : lang === 'fr' ? 'Photo à venir' : 'Photo to come';
+            const tx = document.createElement('small'); tx.textContent = document.documentElement.lang === 'ko' ? '사진 준비 중' : document.documentElement.lang === 'es' ? 'Foto próximamente' : lang === 'fr' ? 'Photo à venir' : 'Photo to come';
             ph.append(ic, tx);
             return ph;
         }
@@ -165,7 +165,7 @@ const BEHAVIOURS = {
         el.classList.add('cs-track');
         el.tabIndex = 0;
         const nav = mk('div', 'cs-arrows');
-        [['chevron_left', -1, document.documentElement.lang === 'es' ? 'Anterior' : lang === 'fr' ? 'Précédent' : 'Previous'], ['chevron_right', 1, document.documentElement.lang === 'es' ? 'Siguiente' : lang === 'fr' ? 'Suivant' : 'Next']].forEach(([ic, dir, label]) => {
+        [['chevron_left', -1, document.documentElement.lang === 'ko' ? '이전' : document.documentElement.lang === 'es' ? 'Anterior' : lang === 'fr' ? 'Précédent' : 'Previous'], ['chevron_right', 1, document.documentElement.lang === 'ko' ? '다음' : document.documentElement.lang === 'es' ? 'Siguiente' : lang === 'fr' ? 'Suivant' : 'Next']].forEach(([ic, dir, label]) => {
             const b = mk('button', 'cs-arrow'); b.append(mk('span', 'material-icons-round', ic)); b.setAttribute('aria-label', label);
             b.addEventListener('click', () => el.scrollBy({ left: dir * Math.max(240, el.clientWidth * .8), behavior: reduced() ? 'auto' : 'smooth' }));
             nav.append(b);
@@ -195,7 +195,7 @@ const BEHAVIOURS = {
         pics[1].classList.add('cs-ba-top');
         const r = document.createElement('input');
         r.type = 'range'; r.min = 0; r.max = 100; r.value = 50; r.className = 'cs-ba-range';
-        r.setAttribute('aria-label', document.documentElement.lang === 'es' ? 'Comparar antes y después' : lang === 'fr' ? 'Comparer avant et après' : 'Compare before and after');
+        r.setAttribute('aria-label', document.documentElement.lang === 'ko' ? '전후 비교' : document.documentElement.lang === 'es' ? 'Comparar antes y después' : lang === 'fr' ? 'Comparer avant et après' : 'Compare before and after');
         const set = () => el.style.setProperty('--cs-cut', `${r.value}%`);
         r.addEventListener('input', set); set();
         el.append(r);

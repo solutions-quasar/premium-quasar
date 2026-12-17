@@ -23,7 +23,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 const HEROES = ['catalog'];   // one design only ("Classique immersif"): just its settings
 const FILES = ['demo/template-loader.js', 'demo/site.css', 'demo/agent-chat.js', 'demo/voice-call.js', 'demo/quasar-cta.js', 'demo/offer-price.js', 'demo/track.js', 'demo/sections.js', 'demo/verticals/funeral.js', ...HEROES.map(h => `demo/heroes/${h}.js`)];
 // What the client's site shows (no ERP data, no tracking, no video…)
-const CONTENT = ['clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'theme', 'style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'logo', 'nav', 'pages', 'widget', 'heroImage', 'heroVideo', 'heroVideoBrightness', 'heroVideoOpacity', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'hours', 'hours_fr', 'social', 'google', 'altDesign', 'slug', 'customSections', 'faviconUrl', 'customCss', 'vertical', 'funeral'];
+const CONTENT = ['clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'theme', 'style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'logoMobileUrl', 'logo', 'nav', 'pages', 'widget', 'heroImage', 'heroImageMobile', 'heroVideo', 'heroVideoBrightness', 'heroVideoOpacity', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'team', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'hours', 'hours_fr', 'social', 'google', 'altDesign', 'slug', 'customSections', 'faviconUrl', 'customCss', 'vertical', 'funeral'];
 
 // ---------- ZIP (deflate, no dependency) ----------
 function zip(entries) {
@@ -71,10 +71,11 @@ async function download(url) {
 async function localImages(site) {
     const urls = new Set();
     const add = (u) => { if (typeof u === 'string' && /^https:\/\//.test(u)) urls.add(u); };
-    ['logoUrl', 'faviconUrl', 'heroImage', 'heroVideo', 'aboutImage'].forEach(k => add(site[k]));
+    ['logoUrl', 'logoMobileUrl', 'faviconUrl', 'heroImage', 'heroImageMobile', 'heroVideo', 'aboutImage'].forEach(k => add(site[k]));
     (site.gallery || []).forEach(add);
     (site.pages || []).forEach(p => add(p.heroImage));
     (site.services || []).forEach(s => add(s.image));
+    (site.team || []).forEach(m => add(m?.photo));
     (site.designs || []).forEach(x => add(x.params?.image));
     const map = new Map(), files = [], warnings = [];
     (site.customSections || []).forEach(s => Object.values(s.images || {}).forEach(add));
@@ -87,10 +88,11 @@ async function localImages(site) {
         }));
     }
     const swap = (u) => (map.get(u) || u);
-    site.logoUrl = swap(site.logoUrl); site.faviconUrl = swap(site.faviconUrl); site.heroImage = swap(site.heroImage); site.heroVideo = swap(site.heroVideo); site.aboutImage = swap(site.aboutImage);
+    site.logoUrl = swap(site.logoUrl); site.logoMobileUrl = swap(site.logoMobileUrl); site.faviconUrl = swap(site.faviconUrl); site.heroImage = swap(site.heroImage); site.heroImageMobile = swap(site.heroImageMobile); site.heroVideo = swap(site.heroVideo); site.aboutImage = swap(site.aboutImage);
     site.gallery = (site.gallery || []).map(swap);
     if (site.pages) site.pages = site.pages.map(p => ({ ...p, heroImage: swap(p.heroImage) }));
     site.services = (site.services || []).map(s => ({ ...s, image: swap(s.image) }));
+    if (Array.isArray(site.team)) site.team = site.team.map(m => ({ ...m, photo: swap(m.photo) }));
     site.designs = (site.designs || []).map(x => ({ ...x, params: x.params?.image ? { ...x.params, image: swap(x.params.image) } : x.params }));
     if (site.customSections) site.customSections = site.customSections.map(s => ({ ...s, images: Object.fromEntries(Object.entries(s.images || {}).map(([k, u]) => [k, swap(u)])) }));
     return { files, warnings };
@@ -217,4 +219,4 @@ async function exportSite(demoId, user, { design = 0, email = '' } = {}) {
     return { url, name, size: buf.length, files: entries.length, images: images.length, design: pickDesign.hero, warnings };
 }
 
-module.exports = { exportSite, _zip: zip };
+module.exports = { exportSite, _zip: zip, _localImages: localImages, _CONTENT: CONTENT };

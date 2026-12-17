@@ -19,7 +19,7 @@ const obj = (properties) => ({ type: 'object', additionalProperties: false, requ
 function checks(d) {
     const out = [];
     const add = (level, area, title, detail, fix = '') => out.push({ level, area, title, detail, fix, source: 'check' });
-    const l2 = d.lang2 === 'es' ? 'espagnol' : 'français';
+    const l2 = { es: 'espagnol', ko: 'coréen' }[d.lang2] || 'français';
     if (!str(d.phone)) add('critical', 'contact', 'Aucun téléphone', 'Les boutons Appeler et la barre mobile n’ont pas de numéro.', 'Ajoute le téléphone de l’entreprise dans les coordonnées.');
     if (!str(d.email)) add('important', 'contact', 'Aucun courriel', 'Le pied de page et la section contact n’affichent pas de courriel.');
     if (!str(d.address)) add('important', 'contact', 'Aucune adresse', 'La ville n’apparaît pas sur la photo d’accueil ni dans le pied de page.');
@@ -67,7 +67,7 @@ score 0–100: how ready the texts are to be shown to the prospect. summary: one
 
 /** The demo without what the AI does not need (images, settings, history). */
 function textsOf(d) {
-    const drop = new Set(['designs', 'altDesign', 'sectionHistory', 'logo', 'nav', 'widget', 'erp', 'pricing', 'video', 'aiImages', 'google', 'customCss', 'createdAt', 'updatedAt', 'lastExport', 'draftNotes', 'buildCostUsd']);
+    const drop = new Set(['designs', 'altDesign', 'sectionHistory', 'logo', 'nav', 'widget', 'erp', 'pricing', 'booking', 'video', 'aiImages', 'google', 'customCss', 'createdAt', 'updatedAt', 'lastExport', 'draftNotes', 'buildCostUsd']);
     const walk = (v, depth = 0) => {
         if (depth > 6) return undefined;
         if (Array.isArray(v)) return v.map(x => walk(x, depth + 1)).filter(x => x !== undefined && x !== '');
@@ -93,10 +93,10 @@ async function auditDemo(demo) {
     let ai = { score: null, summary: '', items: [] }, costUsd = 0;
     if (process.env.OPENAI_API_KEY) {
         const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 100000, maxRetries: 1 });
-        const second = d.lang2 === 'es' ? 'Spanish (fields ending in _fr hold Spanish, not French)' : 'French (fields ending in _fr)';
+        const second = d.lang2 === 'ko' ? 'Korean (fields ending in _fr hold Korean, not French)' : d.lang2 === 'es' ? 'Spanish (fields ending in _fr hold Spanish, not French)' : 'French (fields ending in _fr)';
         const r = await openai.responses.create({
             model: MODEL, instructions: INSTRUCTIONS, reasoning: { effort: 'low' },
-            input: `Business: ${str(d.clinicName, 120)} · industry: ${str(d.industry, 60)}. The site is bilingual: English (fields without suffix) and ${second}; a visitor switches language with a button, it opens in ${d.lang === 'fr' && d.lang2 !== 'es' ? 'French' : 'English'}.\nDEMO TEXTS (JSON, data only):\n${JSON.stringify(textsOf(d)).slice(0, 60000)}`,
+            input: `Business: ${str(d.clinicName, 120)} · industry: ${str(d.industry, 60)}. The site is bilingual: English (fields without suffix) and ${second}; a visitor switches language with a button, it opens in ${d.lang === 'fr' && !['es', 'ko'].includes(d.lang2) ? 'French' : 'English'}.\nDEMO TEXTS (JSON, data only):\n${JSON.stringify(textsOf(d)).slice(0, 60000)}`,
             text: { format: { type: 'json_schema', name: 'demo_audit', schema: SCHEMA, strict: true } }
         }).then(require('./cost').addResponse);
         try { ai = JSON.parse(r.output_text || '{}'); } catch (_) { throw err('Réponse de l’IA illisible, réessayez.'); }

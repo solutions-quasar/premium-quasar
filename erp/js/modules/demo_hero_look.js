@@ -8,7 +8,7 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export const HERO_LOOK_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring' };
+export const HERO_LOOK_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule' };
 const PRESETS = [
     [['Moderne verre', 'Modern glass'], HERO_LOOK_DEFAULTS],
     [['Centré élégant', 'Centred elegant'], { frame: 'framed', align: 'center', proof: 'inside', second: 'glass', shade: 'strong', height: 'full', cue: false }],
@@ -50,7 +50,7 @@ export function mountHeroLook(root, { state, demo, persist }) {
         const d = demo(), q = `hero=${b64(H())}`;
         return /^localhost$|^127\./.test(location.hostname) && d.id ? `/demo/index.html?id=${encodeURIComponent(d.id)}&${q}` : `https://solutionsquasar.ca/d/${encodeURIComponent(d.slug || '')}?${q}`;
     };
-    const same = (a, b) => Object.keys(HERO_LOOK_DEFAULTS).filter(k => k !== 'cta').every(k => a[k] === b[k]);
+    const same = (a, b) => Object.keys(HERO_LOOK_DEFAULTS).filter(k => k !== 'cta' && k !== 'chips').every(k => a[k] === b[k]);
     const set = (patch) => { state.set({ ...H(), ...patch }); save(); paint(); };
     function paint() {
         const h = H(), d = demo();
@@ -62,7 +62,8 @@ export function mountHeroLook(root, { state, demo, persist }) {
             <div class="dhl-row">
                 ${sel('frame', L('Cadre', 'Frame'), [['bleed', L('Photo bord à bord', 'Edge to edge')], ['framed', L('Encadrée, coins arrondis', 'Framed, rounded corners')]])}
                 ${sel('align', L('Texte', 'Text'), [['left', L('En bas à gauche', 'Bottom left')], ['center', L('Centré', 'Centred')]])}
-                ${sel('proof', L('Points forts', 'Selling points'), [['below', L('Bande sous le hero', 'Strip under the hero')], ['inside', L('Pastilles en verre dans le hero', 'Glass chips in the hero')]])}
+                ${sel('proof', L('Points forts', 'Selling points'), [['below', L('Bande sous le hero', 'Strip under the hero')], ['inside', L('Dans le hero, sous les boutons', 'In the hero, under the buttons')]])}
+                ${sel('chips', L('Style des points forts', 'Selling points style'), [['rule', L('Filet au-dessus', 'Thin line above')], ['inline', L('Coche + texte', 'Check + text')], ['dots', L('Une ligne, points', 'One line, dots')], ['caps', L('Petites capitales', 'Small capitals')], ['glass', L('Pastilles en verre', 'Glass chips')]])}
                 ${sel('second', L('2e bouton', '2nd button'), [['link', L('Lien discret', 'Quiet link')], ['glass', L('Pilule en verre', 'Glass pill')]])}
                 ${sel('shade', L('Voile sur la photo', 'Veil on the photo'), [['light', L('Léger', 'Light')], ['normal', L('Normal', 'Normal')], ['strong', L('Fort', 'Strong')]])}
                 ${sel('height', L('Hauteur', 'Height'), [['full', L('Plein écran', 'Full screen')], ['tall', L('80 % de l’écran', '80 % of the screen')]])}
@@ -80,7 +81,7 @@ export function mountHeroLook(root, { state, demo, persist }) {
     });
     root.addEventListener('click', (e) => {
         const p = e.target.closest('[data-preset]')?.dataset.preset; if (p === undefined) return;
-        set({ ...HERO_LOOK_DEFAULTS, ...PRESETS[Number(p)][1], cta: H().cta });
+        set({ ...HERO_LOOK_DEFAULTS, ...PRESETS[Number(p)][1], cta: H().cta, chips: H().chips });
     });
     paint();
 }

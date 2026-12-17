@@ -1796,7 +1796,103 @@ async function triggerLeadSequence({ leadId, sequenceId, dryRunOverride, bypassP
 // ---------- Cross-process safety: `api` and `sequenceWorker` both run the sequences ----------
 
 const isWaiting = (step) => Boolean(step) && (step.status === 'SCHEDULED' || step.status === 'PENDING');
+
+const KILL_LEAD_STATUSES = ['REPLIED', 'INTERESTED', 'MEETING_SCHEDULED', 'MEETING SCHEDULED', 'CLIENT', 'REJECTED', 'ARCHIVED', 'EXCLUDED / FRANCHISE', 'EXCLUDED_FRANCHISE', 'UNSUBSCRIBED'];
+/** The prospect replied, booked, opted out or was moved to a terminal CRM status: nothing more is sent. */
+function isLeadKilled(lead = {}) {
+    const st = String(lead.status || '').toUpperCase().trim();
+    return Boolean(lead.smsOptOut || lead.doNotContact || lead.smsStatus === 'Replied' || KILL_LEAD_STATUSES.includes(st));
+}
+
+// ---------- Email queue: an email that cannot go today never holds back the SMS after it ----------
+// The email step steps aside (status DEFERRED), the sequence moves on to its next SMS, and the email goes
+// out later from the email queue (processDeferredEmails) as soon as the daily email cap leaves room.
+const DEFERRED_EMAIL_INSTANCE_STATUSES = ['ACTIVE', 'COMPLETED'];
+const hasDeferredEmail = (inst) => (inst?.steps || []).some(st => st.status === 'DEFERRED');
+/** Step number of the oldest email still queued in this sequence, or null. */
+function nextDeferredEmailStep(inst) {
+    const idx = (inst?.steps || []).findIndex(st => st.status === 'DEFERRED' && isEmailStep(st));
+    return idx < 0 ? null : idx + 1;
+}
+/** An email step steps aside only when an SMS comes after it (otherwise there is nothing to let through). */
+const canDeferEmail = (inst, stepNumber) => hasSmsSteps(inst, stepNumber);
 const STUCK_SENDING_MS = 10 * 60 * 1000;
+
+// ---------- Queue fields: the worker reads only the sequences it has something to do on ----------
+// Reading every ACTIVE sequence (5,000+) twice every 2 minutes cost ~10 million Firestore reads a day.
+// Each sequence now carries when it next needs the worker; a Firestore trigger (index.js, sequenceQueueFields)
+// keeps these fields in step with every write, and an hourly sweep repairs any the trigger missed.
+//   nextDueAt      : ACTIVE only. When the current step is due (or when a SENDING step counts as stuck).
+//   emailCheckKey  : sequences with an email thread to watch for replies, oldest check first ('' = never checked).
+//   deferredKey    : sequences with an email waiting in the email queue, oldest first.
+const QUEUE_FIELDS = ['nextDueAt', 'emailCheckKey', 'deferredKey'];
+const QUEUE_SWEEP_MS = 60 * 60 * 1000;
+function computeQueueFields(inst = {}) {
+    let nextDueAt = null;
+    if (inst.status === 'ACTIVE') {
+        const step = (inst.steps || [])[(Number(inst.currentStep) || 1) - 1];
+        if (step && step.status === 'SENDING') {
+            const claimed = new Date(step.claimedAt || 0).getTime() || 0;
+            nextDueAt = new Date(claimed + STUCK_SENDING_MS).toISOString();
+        } else if (isWaiting(step)) {
+            const t = new Date(step.scheduledFor || 0).getTime();
+            nextDueAt = new Date(Number.isFinite(t) ? t : 0).toISOString();
+        }
+    }
+    const watched = Boolean(inst.emailThreadId) && (inst.status === 'ACTIVE' || (inst.status === 'COMPLETED' && inst.hasDeferredEmail === true));
+    return {
+        nextDueAt,
+        emailCheckKey: watched ? String(inst.emailCheckedAt || '') : null,
+        deferredKey: inst.hasDeferredEmail === true ? String(inst.deferredEmailSince || '') : null
+    };
+}
+/** Patch that brings a sequence's queue fields up to date, or null when they already are. */
+function queueFieldsPatch(inst = {}) {
+    const want = computeQueueFields(inst);
+    const patch = {};
+    for (const k of QUEUE_FIELDS) {
+        const have = inst[k] === undefined ? null : inst[k];
+        if (have !== want[k]) patch[k] = want[k] === null ? admin.firestore.FieldValue.delete() : want[k];
+    }
+    return Object.keys(patch).length ? patch : null;
+}
+/** Firestore trigger body: keep the queue fields of one sequence in step (no write when nothing changed). */
+async function syncQueueFields(ref, inst) {
+    const patch = queueFieldsPatch(inst);
+    if (patch) await ref.update(patch).catch(e => console.warn('[Sequences Queue] sync:', e.message));
+}
+/**
+ * Hourly safety net (and first fill after deploy): recompute the queue fields of every ACTIVE sequence and of
+ * every one with a queued email. Returns the ACTIVE docs it read so the caller can use them this run, or null
+ * when no sweep is due.
+ */
+async function sweepQueueFields({ force = false } = {}) {
+    const ref = db.collection('system_state').doc('sequence_queue_sweep');
+    const last = (await ref.get().catch(() => null))?.data()?.at;
+    if (!force && last && Date.now() - new Date(last).getTime() < QUEUE_SWEEP_MS) return null;
+    await ref.set({ at: new Date().toISOString() }, { merge: true });
+    const [active, deferred] = await Promise.all([
+        db.collection('sequence_instances').where('status', '==', 'ACTIVE').get(),
+        db.collection('sequence_instances').where('hasDeferredEmail', '==', true).get()
+    ]);
+    const seen = new Set();
+    const fixes = [];
+    for (const d of [...active.docs, ...deferred.docs]) {
+        if (seen.has(d.id)) continue;
+        seen.add(d.id);
+        const patch = queueFieldsPatch(d.data());
+        if (patch) fixes.push([d.ref, patch]);
+    }
+    // Batched: the first fill after deploy touches every sequence (thousands of writes)
+    for (let i = 0; i < fixes.length; i += 400) {
+        const batch = db.batch();
+        fixes.slice(i, i + 400).forEach(([r, p]) => batch.update(r, p));
+        await batch.commit().catch(e => console.warn('[Sequences Queue] sweep batch:', e.message));
+    }
+    const fixed = fixes.length;
+    console.log(`[Sequences Queue] Sweep: ${seen.size} sequence(s) checked, ${fixed} queue field(s) repaired.`);
+    return active.docs;
+}
 const RUN_LEASE_MS = 3 * 60 * 1000;
 const RUN_RENEW_MS = 45 * 1000;
 const ENROLL_GUARD_MS = 2 * 60 * 1000;
@@ -1848,6 +1944,24 @@ async function claimStep(instRef, stepNumber) {
         const steps = cur.steps || [];
         const step = steps[stepNumber - 1];
         if (cur.status !== 'ACTIVE' || Number(cur.currentStep || 1) !== stepNumber || !isWaiting(step)) return null;
+        step.status = 'SENDING';
+        step.claimId = claimId;
+        step.claimedAt = new Date().toISOString();
+        tx.update(instRef, { steps });
+        return claimId;
+    });
+}
+
+/** Reserves a queued (DEFERRED) email before sending it. Only one process can ever get it. */
+async function claimDeferredStep(instRef, stepNumber) {
+    const claimId = newOwnerId();
+    return db.runTransaction(async (tx) => {
+        const snap = await tx.get(instRef);
+        if (!snap.exists) return null;
+        const cur = snap.data();
+        const steps = cur.steps || [];
+        const step = steps[stepNumber - 1];
+        if (!DEFERRED_EMAIL_INSTANCE_STATUSES.includes(cur.status) || !step || step.status !== 'DEFERRED') return null;
         step.status = 'SENDING';
         step.claimId = claimId;
         step.claimedAt = new Date().toISOString();
@@ -1958,20 +2072,8 @@ async function executeInstanceStep(instanceId, stepNumber) {
 
     // Kill switch: Check if prospect has replied, booked, opted out, or was moved to a terminal CRM status
     const normLeadStatus = String(lead.status || '').toUpperCase().trim();
-    const isKillStatus = [
-        'REPLIED',
-        'INTERESTED',
-        'MEETING_SCHEDULED',
-        'MEETING SCHEDULED',
-        'CLIENT',
-        'REJECTED',
-        'ARCHIVED',
-        'EXCLUDED / FRANCHISE',
-        'EXCLUDED_FRANCHISE',
-        'UNSUBSCRIBED'
-    ].includes(normLeadStatus);
 
-    if (lead.smsOptOut || lead.doNotContact || lead.smsStatus === 'Replied' || isKillStatus) {
+    if (isLeadKilled(lead)) {
         const stopReason = (normLeadStatus === 'MEETING_SCHEDULED' || normLeadStatus === 'MEETING SCHEDULED')
             ? 'STOPPED_MEETING'
             : ((lead.smsStatus === 'Replied' || normLeadStatus === 'REPLIED' || normLeadStatus === 'INTERESTED')
@@ -2348,12 +2450,53 @@ async function skipStep({ instRef, inst, lead, leadRef, stepNumber, reason, labe
     });
 }
 
-async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, normLeadStatus }) {
+/**
+ * The email step steps aside so the SMS after it keep their rhythm: the email waits in the email queue
+ * (status DEFERRED) and the sequence moves on as if it had gone out when it was due.
+ */
+async function deferEmailStep({ instRef, inst, lead, leadRef, stepNumber, reason }) {
+    const claimId = await claimStep(instRef, stepNumber);
+    if (!claimId) return;
+    const nowIso = new Date().toISOString();
+    const step = (inst.steps || [])[stepNumber - 1] || {};
+    const dueMs = new Date(step.scheduledFor || nowIso).getTime();
+    // The next SMS is timed from when this email was due (never later than now), not from today
+    const anchorIso = new Date(Number.isFinite(dueMs) ? Math.min(dueMs, Date.now()) : Date.now()).toISOString();
+    const { active, nextDue } = await finalizeStep(instRef, stepNumber, claimId, {
+        status: 'DEFERRED', deferReason: reason, deferredAt: nowIso, sentAt: anchorIso, claimId: null
+    }, true);
+    await instRef.update({ hasDeferredEmail: true, deferredEmailSince: inst.deferredEmailSince || nowIso }).catch(() => { });
+    const completed = stepNumber >= inst.totalSteps;
+    if (active) {
+        await updateLeadIfCurrent(leadRef, lead, inst.instanceId || instRef.id, {
+            sequenceStatus: completed ? 'COMPLETED' : 'ACTIVE',
+            nextStepDue: completed ? null : nextDue,
+            nextStepNumber: completed ? null : stepNumber + 1,
+            updatedAt: nowIso
+        });
+    }
+    console.log(`[Sequences Email] Step ${stepNumber} of ${inst.instanceId || instRef.id} queued (${reason}); the sequence goes on with step ${stepNumber + 1} at ${nextDue}.`);
+}
+
+/** No email left in the queue of this sequence: the flag goes, so the queue stops looking at it. */
+async function clearDeferredFlagIfEmpty(instRef) {
+    const snap = await instRef.get().catch(() => null);
+    if (snap?.exists && !hasDeferredEmail(snap.data())) await instRef.update({ hasDeferredEmail: false }).catch(() => { });
+}
+
+async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, normLeadStatus, deferred = false }) {
     const instanceId = inst.instanceId || instRef.id;
     const step = (inst.steps || [])[stepNumber - 1];
     if (!step) return;
 
     const elig = emailOutreach.emailEligibility({ id: inst.leadId, ...lead }, resolveLeadCountry(lead));
+    if (!elig.ok && deferred) {
+        // Queued email the lead can no longer receive (bounced, unsubscribed…): it leaves the queue
+        const claim = await claimDeferredStep(instRef, stepNumber);
+        if (claim) await finalizeStep(instRef, stepNumber, claim, { status: 'SKIPPED', skipReason: elig.reason, skipLabel: elig.label }, false);
+        await clearDeferredFlagIfEmpty(instRef);
+        return;
+    }
     if (!elig.ok) return skipStep({ instRef, inst, lead, leadRef, stepNumber, reason: elig.reason, label: elig.label });
 
     const isFr = (lead.preferredLanguage !== undefined)
@@ -2379,6 +2522,8 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
         ...extra
     });
 
+    // Queued emails are only ever sent for real (Dry-Run on = they wait in the queue)
+    if (isDry && deferred) return;
     if (isDry) {
         const claimId = await claimStep(instRef, stepNumber);
         if (!claimId) return;
@@ -2405,14 +2550,23 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
     // --- Real send ---
     const now = new Date();
     const later = async (when, why) => {
+        if (deferred) return; // a queued email just stays in the queue
         if (await rescheduleStep(instRef, stepNumber, when)) await updateLeadIfCurrent(leadRef, lead, instanceId, { nextStepDue: when });
         if (why) console.warn(`[Sequences Email] Step ${stepNumber} of ${instanceId} postponed to ${when}: ${why}`);
     };
+    // The email cannot go now: when SMS come after it, it steps aside into the email queue so they still go out
+    const deferOr = (when, why, reason) => (!deferred && canDeferEmail(inst, stepNumber))
+        ? deferEmailStep({ instRef, inst, lead, leadRef, stepNumber, reason })
+        : later(when, why);
     if (!inst.forceLive && !isWithinLegalWindow(now, inst.timezone)) return later(getNextLegalSendTime(now, inst.timezone));
     // Master switch of prospecting emails (separate from SMS): off = the step waits, nothing is sent or used up.
     // A manual live test on one lead (forceLive) still sends.
     if (!inst.forceLive && settings.emailLiveEnabled !== true) {
-        return later(getNextLegalSendTime(new Date(now.getTime() + 6 * 3600e3), inst.timezone), 'emails switched off (Réglages → Courriels réels)');
+        return deferOr(getNextLegalSendTime(new Date(now.getTime() + 6 * 3600e3), inst.timezone), 'emails switched off (Réglages → Courriels réels)', 'emails_off');
+    }
+    // An earlier email of this sequence is still queued: this one queues behind it (emails keep their order)
+    if (!inst.forceLive && !deferred && hasDeferredEmail(inst) && canDeferEmail(inst, stepNumber)) {
+        return deferEmailStep({ instRef, inst, lead, leadRef, stepNumber, reason: 'queue_order' });
     }
     if (msg.missingPostalAddress) {
         aiActivityService.log({
@@ -2424,10 +2578,10 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
         return later(getNextLegalSendTime(new Date(now.getTime() + 6 * 3600e3), inst.timezone), 'postal address missing');
     }
     if (!inst.forceLive && await emailOutreach.sentToday() >= (settings.emailDailyCap || 40)) {
-        return later(getNextLegalSendTime(new Date(now.getTime() + 12 * 3600e3), inst.timezone), 'daily cap reached');
+        return deferOr(getNextLegalSendTime(new Date(now.getTime() + 12 * 3600e3), inst.timezone), 'daily cap reached', 'email_daily_cap');
     }
 
-    const claimId = await claimStep(instRef, stepNumber);
+    const claimId = deferred ? await claimDeferredStep(instRef, stepNumber) : await claimStep(instRef, stepNumber);
     if (!claimId) return;
 
     const prevIds = inst.emailMessageIds || [];
@@ -2447,7 +2601,10 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
         console.error(`[Sequences Email] Step ${stepNumber} of ${instanceId} send failed (${attempts}/${EMAIL_MAX_ATTEMPTS}):`, err.message);
         await finalizeStep(instRef, stepNumber, claimId, giveUp
             ? { status: 'FAILED', error: err.message, attempts }
-            : { status: 'SCHEDULED', scheduledFor: retryAt, error: err.message, attempts, claimId: null }, false);
+            : (deferred
+                ? { status: 'DEFERRED', error: err.message, attempts, claimId: null }
+                : { status: 'SCHEDULED', scheduledFor: retryAt, error: err.message, attempts, claimId: null }), false);
+        if (deferred && giveUp) await clearDeferredFlagIfEmpty(instRef);
         aiActivityService.log({
             category: 'sms', type: 'email_failed', level: 'error',
             title: `Courriel Étape ${stepNumber} : échec d'envoi${giveUp ? ' (abandon)' : ' (nouvel essai dans 1 h)'}`,
@@ -2460,9 +2617,11 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
     const sentIso = new Date().toISOString();
     const sentPatch = { status: 'SENT', sentAt: sentIso, provider: 'gmail', from: sent.from, to: elig.email, subject: msg.subject, executedBody: msg.body, gmailId: sent.gmailId, messageIdHeader: sent.messageIdHeader, error: null };
     let final;
-    try { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true); }
-    catch (_) { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, true); }
+    // A queued email does not move the sequence: its SMS already went on without it
+    try { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, !deferred); }
+    catch (_) { final = await finalizeStep(instRef, stepNumber, claimId, sentPatch, !deferred); }
     await emailOutreach.countSent().catch(() => { });
+    if (deferred) await clearDeferredFlagIfEmpty(instRef);
 
     try {
         await instRef.update({
@@ -2491,7 +2650,9 @@ async function executeEmailStep({ instRef, inst, lead, leadRef, stepNumber, norm
             });
         }
 
-        if (final.active) await updateLeadIfCurrent(leadRef, lead, instanceId, leadPatch(sentIso, final.nextDue, { emailStatus: 'Sent', lastEmailSent: sentIso }));
+        if (deferred) {
+            await updateLeadIfCurrent(leadRef, lead, instanceId, { emailSequenceStep: stepNumber, lastContactDate: sentIso, emailStatus: 'Sent', lastEmailSent: sentIso, updatedAt: sentIso, updated_at: sentIso });
+        } else if (final.active) await updateLeadIfCurrent(leadRef, lead, instanceId, leadPatch(sentIso, final.nextDue, { emailStatus: 'Sent', lastEmailSent: sentIso }));
         aiActivityService.log({
             category: 'sms', type: 'email_sent', level: 'success',
             title: `Courriel Étape ${stepNumber}/${inst.totalSteps} ENVOYÉ (Gmail ${sent.from})`,
@@ -2515,9 +2676,14 @@ async function checkEmailSequenceReplies({ limit = 15 } = {}) {
     const { gmail, cfg } = ctx;
     const me = String(cfg.email || '').toLowerCase();
 
-    const snap = await db.collection('sequence_instances').where('status', '==', 'ACTIVE').get();
-    const docs = snap.docs.filter(d => d.data().emailThreadId)
-        .sort((a, b) => String(a.data().emailCheckedAt || '').localeCompare(String(b.data().emailCheckedAt || ''))).slice(0, limit);
+    // ACTIVE sequences with an email thread, plus finished ones whose queued emails are still waiting (a reply must
+    // cancel those): the `limit` checked longest ago, read straight from the emailCheckKey queue field
+    const snap = await db.collection('sequence_instances').orderBy('emailCheckKey').limit(limit * 2).get();
+    const docs = [];
+    for (const d of snap.docs) {
+        if (computeQueueFields(d.data()).emailCheckKey === null) { await syncQueueFields(d.ref, d.data()); continue; }
+        if (docs.length < limit) docs.push(d);
+    }
     let replied = 0, bounced = 0;
     const hdr = (m, name) => (m.payload?.headers || []).find(h => h.name.toLowerCase() === name.toLowerCase())?.value || '';
 
@@ -2566,7 +2732,7 @@ async function checkEmailSequenceReplies({ limit = 15 } = {}) {
                 detail: `${inst.email || ''} ("${inst.companyName || inst.leadName || ''}") : "${snippet}"`,
                 leadName: inst.companyName || inst.leadName, phone: inst.phone
             });
-            if (!negative) {
+            if (!negative && replyIntent.shouldAlertOnReply(intent)) {
                 await notifyAdminOnProspectAction({ leadId: inst.leadId, phoneNumber: inst.phone || lead.phone || inst.email, clientName: inst.leadName, companyName: inst.companyName, actionType: 'reply', text: `[Courriel] ${snippet}` }).catch(e => console.warn('[Sequences Email] notify:', e.message));
             }
         } catch (e) {
@@ -2691,6 +2857,73 @@ async function enrollApprovedUnsequencedLeads(maxToEnroll = 15) {
 }
 
 /**
+ * Cron / Worker: the email queue. Sends the emails that stepped aside for the SMS (status DEFERRED),
+ * oldest first, a few per run, while the daily email cap leaves room. Runs next to the SMS: neither waits for the other.
+ */
+async function processDeferredEmails({ perRun } = {}) {
+    const settings = await getSequenceSettings();
+    if (settings.emailLiveEnabled !== true || settings.dryRun !== false) return { sent: 0, skipped: true, reason: 'emails off or Dry-Run' };
+    const cap = settings.emailDailyCap || 40;
+    let room = cap - await emailOutreach.sentToday();
+    if (room <= 0) return { sent: 0, capReached: true };
+    let budget = Math.min(room, perRun || settings.emailPerTick || 3);
+
+    // Oldest first, read a page at a time from the deferredKey queue field (not all 3,000+ queued sequences every run):
+    // only as far as needed to use this run's budget (sequences outside their send window are passed over)
+    let sent = 0, cancelled = 0, scanned = 0;
+    const now = new Date();
+    const PAGE = 100, MAX_SCAN = 300;
+    let after = null;
+    const nextPage = async () => {
+        let q = db.collection('sequence_instances').orderBy('deferredKey');
+        if (after) q = q.startAfter(after);
+        const s = await q.limit(PAGE).get();
+        if (s.docs.length) after = s.docs[s.docs.length - 1];
+        return s.docs.length < PAGE ? { docs: s.docs, last: true } : { docs: s.docs, last: false };
+    };
+    // Sequence stopped (reply, meeting, STOP, DNC…) or lead gone: its queued emails are cancelled, never sent
+    const cancelQueued = async (doc) => {
+        const nowIso = new Date().toISOString();
+        await db.runTransaction(async (tx) => {
+            const fresh = await tx.get(doc.ref);
+            if (!fresh.exists) return;
+            const steps = (fresh.data().steps || []).map(st => st.status === 'DEFERRED' ? { ...st, status: 'CANCELLED', cancelledAt: nowIso } : st);
+            tx.update(doc.ref, { steps, hasDeferredEmail: false });
+        }).catch(e => console.warn('[Email Queue] cancel:', e.message));
+        cancelled++;
+    };
+    for (let page = await nextPage(); ; page = await nextPage()) {
+        for (const doc of page.docs) {
+            if (budget <= 0) break;
+            scanned++;
+            if (doc.data().hasDeferredEmail !== true) { await syncQueueFields(doc.ref, doc.data()); continue; }
+            const inst = { ...doc.data(), instanceId: doc.id };
+            const stepNumber = nextDeferredEmailStep(inst);
+            if (!stepNumber) { await doc.ref.update({ hasDeferredEmail: false }).catch(() => { }); continue; }
+            if (!DEFERRED_EMAIL_INSTANCE_STATUSES.includes(inst.status)) { await cancelQueued(doc); continue; }
+            // Outside its send window: passed over before reading the lead (2 reads saved per sequence)
+            if (!isWithinLegalWindow(now, inst.timezone)) continue;
+
+            let leadRef = db.collection('crm_leads').doc(inst.leadId || '_');
+            let leadSnap = await leadRef.get();
+            if (!leadSnap.exists) { leadRef = db.collection('leads').doc(inst.leadId || '_'); leadSnap = await leadRef.get(); }
+            const lead = leadSnap.exists ? leadSnap.data() : null;
+            if (!lead || isLeadKilled(lead)) { await cancelQueued(doc); continue; }
+
+            const normLeadStatus = String(lead.status || '').toUpperCase().trim();
+            const before = await emailOutreach.sentToday();
+            await executeEmailStep({ instRef: doc.ref, inst, lead, leadRef, stepNumber, normLeadStatus, deferred: true })
+                .catch(e => console.error(`[Email Queue] ${doc.id} step ${stepNumber}:`, e.message));
+            budget--;
+            if (await emailOutreach.sentToday() > before) sent++;
+        }
+        if (budget <= 0 || page.last || scanned >= MAX_SCAN) break;
+    }
+    if (sent || cancelled) console.log(`[Email Queue] ${sent} queued email(s) sent, ${cancelled} sequence(s) cancelled (${scanned} looked at).`);
+    return { sent, cancelled, scanned };
+}
+
+/**
  * Cron / Worker: Checks all pending scheduled steps across active sequence instances
  */
 async function processDueSequenceSteps() {
@@ -2712,14 +2945,28 @@ async function processDueSequenceSteps() {
         leaseAt = Date.now();
         const settings = await getSequenceSettings();
         const isGlobalPaused = settings.autoSendEnabled === false;
+        // No real email can go this run (emails off or daily cap reached): due email steps only step aside
+        // into the email queue, which is quick, so they are not held to the few-emails-per-run pace
+        const emailsBlocked = settings.dryRun === false && (settings.emailLiveEnabled !== true
+            || await emailOutreach.sentToday().catch(() => 0) >= (settings.emailDailyCap || 40));
 
-        const snap = await db.collection('sequence_instances')
-            .where('status', '==', 'ACTIVE')
-            .get();
+        // Only the sequences with something due (see computeQueueFields): not all 5,000+ ACTIVE ones every run.
+        // Once an hour the sweep reads them all, repairs their queue fields and this run uses that full list.
+        const nowIso = new Date().toISOString();
+        const swept = await sweepQueueFields().catch(e => { console.warn('[Sequences Queue] sweep:', e.message); return null; });
+        let docs;
+        if (swept) {
+            docs = swept.filter(d => { const due = computeQueueFields(d.data()).nextDueAt; return due && due <= nowIso; });
+        } else if (isGlobalPaused) {
+            // Paused: only the individual live tests (bypassPause) can go
+            docs = (await db.collection('sequence_instances').where('status', '==', 'ACTIVE').where('bypassPause', '==', true).get()).docs;
+        } else {
+            docs = (await db.collection('sequence_instances').where('nextDueAt', '<=', nowIso).orderBy('nextDueAt').get()).docs;
+        }
 
-        if (snap.empty) return { processedCount: 0, rescheduledCount: 0, paused: isGlobalPaused };
+        if (!docs.length) return { processedCount: 0, rescheduledCount: 0, paused: isGlobalPaused };
 
-        for (const doc of snap.docs) {
+        for (const doc of docs) {
             const now = new Date();
             // Time budget: when many steps are due at once (opening of the window), the rest go out next run
             // instead of the worker hitting its timeout (which also skipped its other jobs)
@@ -2735,6 +2982,10 @@ async function processDueSequenceSteps() {
                 leaseAt = now.getTime();
             }
             const inst = doc.data();
+            // Stale queue field (the trigger had not caught up): the sequence stopped, nothing to do
+            // Stale queue field (the trigger had not caught up yet): stopped, or not due after all → fix it and move on
+            const dueAt = computeQueueFields(inst).nextDueAt;
+            if (!dueAt || dueAt > nowIso) { await syncQueueFields(doc.ref, inst); continue; }
 
             // If global pause is ON, ONLY process instances flagged with bypassPause (individual live tests on a specific lead)
             if (isGlobalPaused && !inst.bypassPause) {
@@ -2782,7 +3033,7 @@ async function processDueSequenceSteps() {
                     // Check if right now is legal send window in recipient timezone
                     if (isWithinLegalWindow(now, inst.timezone)) {
                         // Emails go out a few per run, like a person writing them (the rest wait for the next run)
-                        if (isEmailStep(currStep)) {
+                        if (isEmailStep(currStep) && !emailsBlocked) {
                             if (emailsThisRun >= (settings.emailPerTick || 3)) continue;
                             emailsThisRun++;
                         }
@@ -2993,7 +3244,9 @@ async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
                 .get();
             snap.forEach(d => {
                 const data = d.data();
-                if (data.status === 'ACTIVE' || (data.status === 'STOPPED_REPLIED' && reason === 'STOPPED_MEETING')) {
+                // A finished sequence with emails still queued is stopped too (they must not go out after a reply)
+                if (data.status === 'ACTIVE' || (data.status === 'COMPLETED' && data.hasDeferredEmail === true)
+                    || (data.status === 'STOPPED_REPLIED' && reason === 'STOPPED_MEETING')) {
                     instanceDocs.push(d);
                 }
             });
@@ -3012,8 +3265,9 @@ async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
         for (const instDoc of instanceDocs) {
             const instData = instDoc.data();
             console.log(`[Sequences] Auto-stopping instance ${instDoc.id} (Reason: ${reason})`);
+            // Queued emails (DEFERRED) are cancelled too: nothing more goes to someone who replied
             const updatedSteps = (instData.steps || []).map(st => {
-                if (st.status === 'SCHEDULED' || st.status === 'PENDING') {
+                if (st.status === 'SCHEDULED' || st.status === 'PENDING' || st.status === 'DEFERRED') {
                     return { ...st, status: 'CANCELLED', cancelledAt: now };
                 }
                 return st;
@@ -3022,6 +3276,7 @@ async function cancelSequenceOnReply(target, reason = 'STOPPED_REPLIED') {
                 status: reason,
                 stoppedAt: now,
                 updatedAt: now,
+                hasDeferredEmail: false,
                 steps: updatedSteps
             });
             if (!leadId && instData.leadId) {
@@ -3154,18 +3409,24 @@ async function stopLeadSequence({ leadId, instanceId }) {
     } else {
         const snap = await db.collection('sequence_instances')
             .where('leadId', '==', leadId)
-            .where('status', '==', 'ACTIVE')
             .get();
-        snap.forEach(d => instances.push({ id: d.id, ref: d.ref, ...d.data() }));
+        // ACTIVE, or finished with emails still queued (stopping must also stop those)
+        snap.forEach(d => {
+            const data = d.data();
+            if (data.status === 'ACTIVE' || (data.status === 'COMPLETED' && data.hasDeferredEmail === true)) {
+                instances.push({ id: d.id, ref: d.ref, ...data });
+            }
+        });
     }
 
     const now = new Date().toISOString();
     for (const inst of instances) {
-        await inst.ref.update({
-            status: 'STOPPED_MANUAL',
-            stoppedAt: now,
-            updatedAt: now
-        });
+        const patch = { status: 'STOPPED_MANUAL', stoppedAt: now, updatedAt: now };
+        if (hasDeferredEmail(inst)) {
+            patch.steps = (inst.steps || []).map(st => st.status === 'DEFERRED' ? { ...st, status: 'CANCELLED', cancelledAt: now } : st);
+            patch.hasDeferredEmail = false;
+        }
+        await inst.ref.update(patch);
     }
 
     if (leadId) {
@@ -3381,6 +3642,14 @@ module.exports = {
     stopLeadSequence,
     executeInstanceStep,
     processDueSequenceSteps,
+    processDeferredEmails,
+    isLeadKilled,
+    hasDeferredEmail,
+    computeQueueFields,
+    syncQueueFields,
+    sweepQueueFields,
+    nextDeferredEmailStep,
+    canDeferEmail,
     enrollApprovedUnsequencedLeads,
     notifyAdminOnProspectAction,
     cancelSequenceOnReply,
@@ -3400,5 +3669,164 @@ module.exports = {
     acquireLease,
     releaseLease,
     isUnsubscribedError,
-    markSmsUnsubscribed
+    markSmsUnsubscribed,
+    handleSmsDeliveryFailure
 };
+
+/**
+ * Handles asynchronous Twilio delivery failure callbacks (statusCallback):
+ * - 30006 (Landline / unreachable carrier) & 30005 (Unknown destination handset):
+ *   permanently caches the number as non-SMS-eligible and immediately cancels remaining SMS steps
+ *   (preventing Step 2 from firing 2 min later and halting SMS-only sequences).
+ * - 30003 (Unreachable destination handset): tracks consecutive failures and blocks on 2nd failure.
+ * - 21610 (Unsubscribed): blacklists globally via Anti-21610 shield & stops sequence.
+ */
+async function handleSmsDeliveryFailure({ phone, messageSid, errorCode, errorMessage = '', messageStatus = 'undelivered' }) {
+    const codeNum = Number(errorCode) || 0;
+    const formattedPhone = phone ? twilioService.normalizePhone(phone) : null;
+    const nowIso = new Date().toISOString();
+
+    // 1. Update matching sms_logs entry if present
+    if (messageSid) {
+        try {
+            const logSnap = await db.collection('sms_logs').where('messageSid', '==', messageSid).limit(1).get();
+            if (!logSnap.empty) {
+                await logSnap.docs[0].ref.set({
+                    deliveryStatus: messageStatus,
+                    errorCode: codeNum || null,
+                    errorMessage: String(errorMessage || '').slice(0, 300),
+                    deliveryUpdatedAt: nowIso
+                }, { merge: true });
+            }
+        } catch (e) {
+            console.warn('[Twilio Status] Failed to update sms_logs:', e.message);
+        }
+    }
+
+    if (!formattedPhone || !codeNum) {
+        return { handled: false, reason: 'missing_phone_or_code' };
+    }
+
+    // 2. Error 21610 (Unsubscribed recipient)
+    if (codeNum === 21610) {
+        if (typeof twilioService.registerSmsOptOut === 'function') {
+            await twilioService.registerSmsOptOut(formattedPhone, 'twilio_status_21610');
+        }
+        await markSmsUnsubscribed({ phone: formattedPhone });
+        return { handled: true, action: 'opted_out', errorCode: codeNum };
+    }
+
+    // 3. Determine whether this number should be permanently blocked for SMS
+    let shouldBlockNumber = (codeNum === 30006 || codeNum === 30005);
+    if (codeNum === 30003) {
+        try {
+            const cacheRef = db.collection('phone_cache').doc(formattedPhone);
+            const snap = await cacheRef.get();
+            const prevCount = snap.exists ? Number(snap.data()?.delivery_30003_count || 0) : 0;
+            const nextCount = prevCount + 1;
+            await cacheRef.set({
+                phone: formattedPhone,
+                delivery_30003_count: nextCount,
+                last_twilio_error: 30003,
+                last_twilio_error_at: nowIso
+            }, { merge: true });
+            if (nextCount >= 2) {
+                shouldBlockNumber = true;
+            }
+        } catch (e) {
+            console.warn('[Twilio Status] 30003 counter update note:', e.message);
+        }
+    }
+
+    if (shouldBlockNumber) {
+        await phoneValidatorService.markPhoneUndeliverable(formattedPhone, {
+            errorCode: codeNum,
+            errorMessage
+        });
+    }
+
+    // 4. Locate ACTIVE sequence instances for this phone & cancel remaining SMS steps immediately
+    const phoneVariations = twilioService.getPhoneVariations
+        ? twilioService.getPhoneVariations(formattedPhone)
+        : [formattedPhone];
+    let instancesUpdated = 0;
+
+    try {
+        const snap = await db.collection('sequence_instances')
+            .where('phone', 'in', phoneVariations)
+            .get();
+
+        for (const instDoc of snap.docs) {
+            const inst = instDoc.data();
+            if (inst.status !== 'ACTIVE') continue;
+
+            const steps = Array.isArray(inst.steps) ? inst.steps.map(s => ({ ...s })) : [];
+            let touched = false;
+
+            for (const st of steps) {
+                if (messageSid && st.messageSid === messageSid) {
+                    st.deliveryStatus = 'UNDELIVERED';
+                    st.deliveryErrorCode = codeNum;
+                    st.deliveryErrorMessage = String(errorMessage || '').slice(0, 200);
+                    touched = true;
+                }
+                if (shouldBlockNumber && !isEmailStep(st) && (st.status === 'PENDING' || st.status === 'SCHEDULED' || st.status === 'SENDING')) {
+                    st.status = 'SKIPPED_LANDLINE';
+                    st.cancelledAt = nowIso;
+                    st.error = `Twilio Error ${codeNum} (${errorMessage || 'undeliverable'})`;
+                    touched = true;
+                }
+            }
+
+            if (!touched) continue;
+
+            const remainingPending = steps.filter(st => st.status === 'PENDING' || st.status === 'SCHEDULED' || st.status === 'DEFERRED');
+            if (shouldBlockNumber && remainingPending.length === 0) {
+                await instDoc.ref.update({
+                    status: 'STOPPED_LANDLINE',
+                    stoppedAt: nowIso,
+                    updatedAt: nowIso,
+                    nextStepDue: null,
+                    nextStepNumber: null,
+                    steps
+                });
+                if (inst.leadId) {
+                    for (const colName of ['leads', 'crm_leads']) {
+                        await db.collection(colName).doc(inst.leadId).update({
+                            sequenceStatus: 'BLOCKED_LANDLINE',
+                            sms_eligible: false,
+                            nextStepDue: null,
+                            nextStepNumber: null,
+                            updatedAt: nowIso
+                        }).catch(() => {});
+                    }
+                }
+            } else {
+                const nextActive = steps.find(st => st.status === 'PENDING' || st.status === 'SCHEDULED');
+                await instDoc.ref.update({
+                    steps,
+                    nextStepDue: nextActive ? nextActive.scheduledFor || null : null,
+                    nextStepNumber: nextActive ? nextActive.stepNumber : null,
+                    updatedAt: nowIso
+                });
+            }
+            instancesUpdated++;
+        }
+    } catch (e) {
+        console.error('[Twilio Status] Sequence cleanup error:', e.message);
+    }
+
+    if (shouldBlockNumber) {
+        aiActivityService.log({
+            category: 'sms',
+            type: 'sms_undeliverable_blocked',
+            level: 'warning',
+            title: `SMS bloqué suite à erreur Twilio ${codeNum}`,
+            detail: `Le numéro ${formattedPhone} a renvoyé Twilio ${codeNum} (${errorMessage || 'ligne fixe / injoignable'}). Mis en cache comme non-SMS et étapes SMS restantes annulées (${instancesUpdated} séquence(s) mise(s) à jour).`,
+            phone: formattedPhone,
+            metadata: { errorCode: codeNum, messageSid: messageSid || null, instancesUpdated }
+        });
+    }
+
+    return { handled: true, blocked: shouldBlockNumber, errorCode: codeNum, instancesUpdated };
+}

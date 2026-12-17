@@ -73,6 +73,23 @@ function totalsOf(quote, selected = null) {
     };
 }
 
+// ---------- Payment plans (same rules in the ERP editor and on the client page) ----------
+
+/**
+ * Optional on a quote (paymentPlans: true). Simple interest on the project total, taxes included,
+ * with no deposit: financed = total × (1 + rate), spread over equal monthly payments.
+ * Monthly and yearly services are never financed.
+ */
+const PAYMENT_PLANS = [{ months: 6, rate: 8 }, { months: 12, rate: 12 }];
+function paymentPlansOf(total) {
+    const t = round2(num(total));
+    if (t <= 0) return [];
+    return PAYMENT_PLANS.map(p => {
+        const financed = round2(t * (1 + p.rate / 100));
+        return { months: p.months, rate: p.rate, financed, interest: round2(financed - t), monthly: round2(financed / p.months) };
+    });
+}
+
 const validUntilOf = (q) => q.validUntil || (q.sentAt ? new Date(Date.parse(q.sentAt) + (num(q.validDays) || 30) * 86400e3).toISOString().slice(0, 10) : null);
 const isExpired = (q) => { const v = validUntilOf(q); return !!v && v < new Date().toISOString().slice(0, 10); };
 
@@ -390,6 +407,8 @@ function publicView(q) {
         dossier: publicDossier(q.dossier),
         taxes: (q.taxes || []).filter(t => num(t.rate) > 0).map(t => ({ name: t.name, rate: num(t.rate), number: t.number || '' })),
         depositPercent: t.depositPercent, commitmentMonths: t.commitmentMonths,
+        // Plan terms only: the page computes the amounts from its own total (it changes with the options)
+        paymentPlans: q.paymentPlans ? PAYMENT_PLANS : [],
         // 'draft' = not sent yet: the team previews it, the client page shows nothing to accept
         status: q.acceptance ? 'accepted' : q.declined ? 'declined' : !q.sentAt ? 'draft' : 'open',
         acceptance: q.acceptance ? { name: q.acceptance.name, at: q.acceptance.at, selected: q.acceptance.selected || [], total: q.acceptance.total, deposit: q.acceptance.deposit } : null,
@@ -617,6 +636,7 @@ function clientEmail(q, url, kind = 'send') {
             ...(t.subtotal ? [{ label: T(lang, 'Projet', 'Project'), value: esc(`${money(t.subtotal, lang, curOf(q))} + taxes`) }] : []),
             ...(t.monthly.subtotal ? [{ label: T(lang, 'Services mensuels', 'Monthly services'), value: esc(`${money(t.monthly.subtotal, lang, curOf(q))} ${T(lang, '/ mois', '/ month')} + taxes`) }] : []),
             ...(t.yearly.subtotal ? [{ label: T(lang, 'Services annuels', 'Yearly services'), value: esc(`${money(t.yearly.subtotal, lang, curOf(q))} ${T(lang, '/ an', '/ year')} + taxes`) }] : []),
+            ...(q.paymentPlans && t.total > 0 ? [{ label: T(lang, 'Paiement en versements', 'Pay in instalments'), value: esc(paymentPlansOf(t.total).map(p => T(lang, `${p.months} × ${money(p.monthly, lang, curOf(q))} / mois`, `${p.months} × ${money(p.monthly, lang, curOf(q))} / month`)).join(T(lang, ' ou ', ' or '))) }] : []),
             ...(validUntilOf(q) ? [{ label: T(lang, 'Valide jusqu\'au', 'Valid until'), value: esc(validUntilOf(q)) }] : [])
         ],
         snippet: intros[kind],
@@ -731,4 +751,4 @@ function mountQuotes(app, { verifyToken }) {
     console.log('[Quotes] Routes mounted on /api/quotes');
 }
 
-module.exports = { mountQuotes, processFollowups, processPlans, depositPaid, totalsOf, _assistantStep: assistantStep, _sendQuote: sendQuote, _ccList: ccList, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic, _publicView: publicView };
+module.exports = { mountQuotes, processFollowups, processPlans, depositPaid, totalsOf, paymentPlansOf, PAYMENT_PLANS, _assistantStep: assistantStep, _sendQuote: sendQuote, _ccList: ccList, _acceptPublic: acceptPublic, _viewPublic: viewPublic, _declinePublic: declinePublic, _publicView: publicView };

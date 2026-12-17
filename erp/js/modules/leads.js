@@ -10,8 +10,10 @@ import { getTeamDropdownOptions } from './team.js';
 import { LeadFilterService } from '../services/LeadFilterService.js';
 import { industryOf, industriesIn } from '../services/industryService.js?v=2';
 import { openLeadImport } from './demo_batch.js?v=6';
+import { initLeadBulk, bulkRowCheckbox, bulkHeaderCheckbox, bulkAfterRender } from './lead_bulk.js?v=2';
 import { t } from '../services/translationService.js';
 import { DEMO_STAGES, getDemoStageMeta, computeDemoStage, getDemoViewsTotal, loadDemosByLeadIndex, subscribeDemosByLeadIndex } from '../services/demoStageService.js?v=2';
+import { openUnifiedCallModal } from './lead_call_workspace.js?v=2';
 import Fuse from 'https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.mjs';
 
 const API_BASE = window.location.hostname.includes('localhost') || window.location.hostname.includes('127.0.0.1')
@@ -458,7 +460,7 @@ function formatCategoryBadge(data) {
     if (cat === 'missing_gmb_website' || data.google_business_missing_website) {
         return `<span class="lead-pill-subtle" style="background:rgba(245,158,11,0.12); border-color:rgba(245,158,11,0.3); color:#FBBF24;" title="Site web existant mais absent de la fiche Google Business">📍 Site non relié à Google</span>`;
     }
-    if (cat === 'no_website' || !hasWebsite) {
+    if (!hasWebsite) { // a website found later wins over the 'no_website' category
         return `<span class="lead-pill-subtle lead-pill-no-website" title="Aucun site officiel détecté sur Google">🚫 Sans site web</span>`;
     }
     if (cat === 'outdated_website') {
@@ -732,10 +734,10 @@ export async function initLeads() {
 
     container.innerHTML = `
         <!-- Top Actions Bar (Sleek & Airy) -->
-        <div class="top-actions leads-topbar" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.25rem; flex-wrap:wrap; gap:12px;">
+        <div class="top-actions leads-topbar lt-bar">
             <div class="leads-topbar-left" style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
                 <div class="leads-topbar-title" style="display:flex; align-items:center; gap:8px;">
-                    <div class="text-h text-gold" style="font-size:1.3rem; margin:0; letter-spacing:-0.02em;">Pipeline Leads</div>
+                    <div class="text-h text-gold lt-title">Pipeline Leads</div>
                     <span id="leads-total-counter" class="badge" style="background:rgba(223,165,58,0.12); color:var(--gold); border:1px solid rgba(223,165,58,0.25); font-size:0.75rem; padding:2px 8px; border-radius:12px;">...</span>
                 </div>
                 
@@ -744,56 +746,39 @@ export async function initLeads() {
                     <span style="position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--text-muted); pointer-events:none; display:flex;">
                         ${SVG_ICONS.search}
                     </span>
-                    <input type="text" id="lead-search-input" class="form-input" autocomplete="off" placeholder="Rechercher entreprise, ville, tél..." style="padding-left:34px; padding-right:28px; height:36px; font-size:0.85rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D;" oninput="window.handleLeadSearch(this.value)" onfocus="window.renderLeadSearchSuggestions()">
+                    <input type="text" id="lead-search-input" class="form-input" autocomplete="off" placeholder="Rechercher entreprise, ville, tél..." style="padding-left:34px; padding-right:28px; height:32px; font-size:0.8rem; border-radius:999px; border:1px solid rgba(255,255,255,0.08); background:#14171D;" oninput="window.handleLeadSearch(this.value)" onfocus="window.renderLeadSearchSuggestions()">
                     <button type="button" id="lead-search-clear" onclick="window.clearLeadSearch()" style="display:none; position:absolute; right:7px; top:50%; transform:translateY(-50%); background:none; border:none; color:#94A3B8; cursor:pointer; font-size:14px; line-height:1; padding:2px 4px;" title="Effacer la recherche">✕</button>
                     <div id="lead-search-suggestions" style="display:none; position:absolute; top:calc(100% + 6px); left:0; width:360px; max-width:90vw; max-height:360px; overflow-y:auto; background:#14171E; border:1px solid rgba(223,165,58,0.32); border-radius:10px; box-shadow:0 16px 40px rgba(0,0,0,0.65); z-index:1200; padding:6px;"></div>
                 </div>
-                <select id="leads-industry-filter" class="form-input" onchange="window.setLeadsIndustry(this.value)" title="Filtrer par industrie (toutes les variantes d'un même secteur sont regroupées)" style="height:36px; width:auto; max-width:240px; font-size:0.82rem; border-radius:8px; border:1px solid rgba(255,255,255,0.08); background:#14171D; padding:0 10px; margin:0;">
-                    <option value="ALL">Toutes les industries</option>
-                </select>
-                <select id="leads-sort" class="form-input" onchange="window.setLeadsSort(this.value)" title="Trier la liste" style="height:36px; width:auto; max-width:220px; font-size:0.82rem; border-radius:8px; border:1px solid ${currentLeadsSort === 'recent' ? 'rgba(255,255,255,0.08)' : 'rgba(223,165,58,0.6)'}; ${currentLeadsSort === 'recent' ? '' : 'color:var(--gold);'} background:#14171D; padding:0 10px; margin:0;">
-                    ${LEADS_SORTS.map(([k, label]) => `<option value="${k}" ${k === currentLeadsSort ? 'selected' : ''}>Trier : ${label}</option>`).join('')}
-                </select>
+                <div class="leads-filters-row">
+                    <select id="leads-industry-filter" class="form-input" onchange="window.setLeadsIndustry(this.value)" title="Filtrer par industrie (toutes les variantes d'un même secteur sont regroupées)" style="height:32px; width:auto; max-width:240px; font-size:0.78rem; border-radius:999px; border:1px solid rgba(255,255,255,0.08); background:#14171D; padding:0 10px; margin:0;">
+                        <option value="ALL">Toutes les industries</option>
+                    </select>
+                    <select id="leads-sort" class="form-input" onchange="window.setLeadsSort(this.value)" title="Trier la liste" style="height:32px; width:auto; max-width:220px; font-size:0.78rem; border-radius:999px; border:1px solid ${currentLeadsSort === 'recent' ? 'rgba(255,255,255,0.08)' : 'rgba(223,165,58,0.6)'}; ${currentLeadsSort === 'recent' ? '' : 'color:var(--gold);'} background:#14171D; padding:0 10px; margin:0;">
+                        ${LEADS_SORTS.map(([k, label]) => `<option value="${k}" ${k === currentLeadsSort ? 'selected' : ''}>Trier : ${label}</option>`).join('')}
+                    </select>
+                </div>
             </div>
 
-            <!-- Right Controls -->
-            <div class="leads-topbar-actions" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <!-- View Toggles -->
-                <div class="view-toggle" style="background:#14171D; border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:2px; display:flex;">
-                    <div class="view-toggle-btn ${currentViewMode === 'grid' ? 'active' : ''}" id="btn-view-grid" onclick="setViewMode('grid')" title="Vue Grille" style="padding:4px 8px; border-radius:6px; cursor:pointer;">
-                        ${SVG_ICONS.grid}
-                    </div>
-                    <div class="view-toggle-btn ${currentViewMode === 'list' ? 'active' : ''}" id="btn-view-list" onclick="setViewMode('list')" title="Vue Liste" style="padding:4px 8px; border-radius:6px; cursor:pointer;">
-                        ${SVG_ICONS.list}
-                    </div>
+            <!-- Right Controls (compact: automations in one pill, rarely used tools as icons) -->
+            <div class="leads-topbar-actions lt-compact">
+                <div class="lt-auto" title="Envois automatiques : cliquer sur SMS ou Courriels pour activer / mettre en pause">
+                    <span class="lt-auto-label">Auto</span>
+                    <button id="btn-master-auto-sms" type="button" class="lt-auto-item" onclick="window.toggleMasterAutoSms()" title="SMS automatiques des séquences">
+                        <span class="status-dot"></span><span id="master-auto-sms-label">SMS</span>
+                    </button>
+                    <button id="btn-master-email" type="button" class="lt-auto-item" onclick="window.toggleMasterEmail()" title="Étapes courriel des séquences">
+                        <span class="status-dot"></span><span id="master-email-label">Courriels</span>
+                    </button>
                 </div>
-
-                <!-- Master Toggle: Auto SMS Outreach -->
-                <button id="btn-master-auto-sms" class="btn btn-sm auto-sms-toggle-btn leads-btn-autosms" onclick="window.toggleMasterAutoSms()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.8rem; font-weight:600; border-radius:8px; transition:all 0.2s;" title="Activer ou suspendre les envois automatiques de séquences SMS">
-                    <span class="status-dot" style="width:8px; height:8px; border-radius:50%; background:#22C55E; display:inline-block; box-shadow:0 0 8px #22C55E;"></span>
-                    <span id="master-auto-sms-label">SMS Auto : ACTIF</span>
-                </button>
-
-                <!-- Master Toggle: real prospecting emails (email steps of the sequences) -->
-                <button id="btn-master-email" class="btn btn-sm" onclick="window.toggleMasterEmail()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.8rem; font-weight:600; border-radius:8px; transition:all 0.2s; border:1px solid rgba(148,163,184,0.3); background:rgba(148,163,184,0.08); color:#94A3B8;" title="Activer ou mettre en pause les étapes courriel des séquences">
-                    <span class="status-dot" style="width:8px; height:8px; border-radius:50%; background:#94A3B8; display:inline-block;"></span>
-                    <span id="master-email-label">Courriels : …</span>
-                </button>
-
-                <button class="btn btn-secondary leads-btn-import" onclick="window.openLeadsImport()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.82rem;" title="Importer une liste de leads (Excel ou CSV) : les nouveaux sont ajoutés au statut NEW, sans séquence">
-                    <span class="material-icons" style="font-size:18px; color:var(--gold);">upload_file</span> <span class="leads-btn-label">Importer</span>
-                </button>
-                <button class="btn btn-primary leads-btn-new" onclick="openNewLeadModal()" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
-                    ${SVG_ICONS.plus} <span>Nouveau Lead</span>
-                </button>
-                
-                <button class="btn btn-secondary leads-btn-seq" onclick="window.openSequencesConfigModal('list')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 12px; font-size:0.82rem;" title="Configurer le prompt IA, les séquences SMS et les templates d'accroche">
-                    <span style="color:var(--gold); display:flex;">${SVG_ICONS.settings}</span> <span class="leads-btn-label">Séquences & IA</span>
-                </button>
-
-                <button class="btn btn-outline-gold leads-btn-hunter" onclick="window.openSequencesConfigModal('hunter')" style="display:flex; align-items:center; gap:6px; height:36px; padding:0 14px; font-size:0.82rem; font-weight:600;">
-                    ${SVG_ICONS.target} <span class="leads-btn-label">Lead Hunter</span>
-                </button>
+                <div class="lt-seg">
+                    <button type="button" class="view-toggle-btn ${currentViewMode === 'grid' ? 'active' : ''}" id="btn-view-grid" onclick="setViewMode('grid')" title="Vue grille"><span class="material-icons">grid_view</span></button>
+                    <button type="button" class="view-toggle-btn ${currentViewMode === 'list' ? 'active' : ''}" id="btn-view-list" onclick="setViewMode('list')" title="Vue liste"><span class="material-icons">view_list</span></button>
+                </div>
+                <button type="button" class="lt-ico" onclick="window.openLeadsImport()" title="Importer une liste de leads (Excel ou CSV) : ajoutés au statut Nouveau, sans séquence"><span class="material-icons">upload_file</span></button>
+                <button type="button" class="lt-ico" onclick="window.openSequencesConfigModal('list')" title="Séquences & IA : prompt, séquences SMS / courriel, réglages d'envoi"><span class="material-icons">tune</span></button>
+                <button type="button" class="lt-ico" onclick="window.openSequencesConfigModal('hunter')" title="Lead Hunter : trouver de nouveaux leads sur Google Maps"><span class="material-icons">my_location</span></button>
+                <button type="button" class="lt-new" onclick="openNewLeadModal()"><span class="material-icons">add</span>Nouveau lead</button>
             </div>
         </div>
 
@@ -945,8 +930,7 @@ export async function initLeads() {
 
     const initialBtn = Array.from(buttons).find(b => b.dataset.filter === initialFilter) || buttons[0];
 
-    // Clean up any previous listener and initiate real-time sync
-    cleanupLeadsRealtime();
+    // Real-time sync: the listener kept from a previous visit is reused (no new download of every lead)
     await loadLeads(initialFilter, true);
 
     // Sync UI
@@ -1069,7 +1053,8 @@ window.createDemoForLead = (leadId) => {
             city: lead.city || '',
             email: lead.email || '',
             phone: lead.phone || lead.phone_number || '',
-            website: lead.website || ''
+            website: lead.website || '',
+            url: lead.website || ''
         }));
     } catch (_) {}
     window.location.hash = '#demos';
@@ -1098,6 +1083,45 @@ function formatLeadDemoBadge(lead, opts = {}) {
     }
     return parts.join(' ');
 }
+
+// "Agent assigné" dropdown in the lead sheet: assigns the lead to that team member's Espace vendeur (no SMS).
+// Empty choice removes it from the Espace vendeur. The "+ Vendeur" button stays the way to also send the SMS.
+window.assignLeadAgent = async (leadId, selectEl) => {
+    const lead = (masterLeadsCache || []).find(l => l.id === leadId) || (window.allLeadsCache || []).find(l => l.id === leadId) || { id: leadId };
+    const agentId = selectEl.value || '';
+    const agentName = agentId ? (selectEl.options[selectEl.selectedIndex]?.textContent || '').trim() : '';
+    const previous = lead.assignedSellerId || lead.assigned_agent_id || '';
+    selectEl.disabled = true;
+    try {
+        const nowIso = new Date().toISOString();
+        const validStatuses = new Set(['TO_CALL', 'NO_ANSWER', 'CALLBACK', 'BOOKED', 'NOT_INTERESTED']);
+        const updateData = agentId ? {
+            assigned_agent_id: agentId,
+            assignedSellerId: agentId,
+            assignedSellerName: agentName || 'Vendeur',
+            assignedAt: nowIso,
+            sellerCallStatus: validStatuses.has(lead.sellerCallStatus) ? lead.sellerCallStatus : 'TO_CALL',
+            updated_at: nowIso
+        } : {
+            assigned_agent_id: '',
+            assignedSellerId: null,
+            assignedSellerName: null,
+            updated_at: nowIso
+        };
+        await updateDoc(doc(db, 'leads', leadId), updateData);
+        Object.assign(lead, updateData);
+        syncLeadInAllCaches(leadId, updateData);
+        const detailSellerBtn = document.querySelector('#lead-detail-seller-btn span:last-child');
+        if (detailSellerBtn) detailSellerBtn.textContent = agentId ? (agentName || 'Vendeur') : '+ Vendeur';
+        filterAndRenderActiveLeads(currentMainFilter || 'ALL');
+        window.showToast?.(agentId ? `✓ Attribué à ${agentName} : visible dans son Espace vendeur` : "Attribution retirée de l'Espace vendeur", 'success');
+    } catch (err) {
+        selectEl.value = previous;
+        window.showToast?.(`Erreur d'attribution : ${err.message}`, 'error');
+    } finally {
+        selectEl.disabled = false;
+    }
+};
 
 window.openAssignSellerModal = async (leadId) => {
     const lead = (masterLeadsCache || []).find(l => l.id === leadId);
@@ -1186,6 +1210,8 @@ window.openAssignSellerModal = async (leadId) => {
             lead.sellerCallStatus = lead.sellerCallStatus || 'TO_CALL';
             const detailSellerBtn = document.querySelector('#lead-detail-seller-btn span:last-child');
             if (detailSellerBtn) detailSellerBtn.textContent = res.assignedSellerName;
+            const agentSel = document.getElementById('edit-assigned-agent');
+            if (agentSel && [...agentSel.options].some(o => o.value === sellerId)) agentSel.value = sellerId;
             bg.remove();
             renderLeads(window.currentFilteredLeads || window.allLeadsCache);
             window.showToast?.(res.smsSent ? `✓ Attribué à ${res.assignedSellerName} + SMS envoyé !` : `✓ Attribué à ${res.assignedSellerName}${res.smsError ? ` (SMS non envoyé : ${res.smsError})` : ''}`, 'success');
@@ -1580,31 +1606,10 @@ window.loadMasterAutoSmsStatus = async () => {
 
 window.updateMasterAutoSmsUI = (isEnabled) => {
     const btn = document.getElementById('btn-master-auto-sms');
-    const label = document.getElementById('master-auto-sms-label');
-    const dot = btn?.querySelector('.status-dot');
     if (!btn) return;
-
-    if (isEnabled) {
-        btn.className = 'btn btn-sm auto-sms-toggle-btn active';
-        btn.style.borderColor = 'rgba(34,197,94,0.4)';
-        btn.style.background = 'rgba(34,197,94,0.12)';
-        btn.style.color = '#4ADE80';
-        if (label) label.textContent = 'SMS Auto : ACTIF';
-        if (dot) {
-            dot.style.background = '#22C55E';
-            dot.style.boxShadow = '0 0 8px #22C55E';
-        }
-    } else {
-        btn.className = 'btn btn-sm auto-sms-toggle-btn paused';
-        btn.style.borderColor = 'rgba(239,68,68,0.4)';
-        btn.style.background = 'rgba(239,68,68,0.12)';
-        btn.style.color = '#FCA5A5';
-        if (label) label.textContent = 'SMS Auto : EN PAUSE';
-        if (dot) {
-            dot.style.background = '#EF4444';
-            dot.style.boxShadow = '0 0 8px #EF4444';
-        }
-    }
+    btn.classList.toggle('is-on', !!isEnabled);
+    btn.classList.toggle('is-off', !isEnabled);
+    btn.title = isEnabled ? 'SMS automatiques : ACTIFS. Cliquer pour mettre en pause.' : 'SMS automatiques : EN PAUSE. Cliquer pour activer.';
 };
 
 window.toggleMasterAutoSms = async () => {
@@ -1640,18 +1645,13 @@ const emailAuthHeaders = async () => ({
 
 window.updateMasterEmailUI = (isEnabled, gmailConnected) => {
     const btn = document.getElementById('btn-master-email');
-    const label = document.getElementById('master-email-label');
-    const dot = btn?.querySelector('.status-dot');
     if (!btn) return;
-    const [color, bg, border, text, title] = isEnabled
-        ? ['#22C55E', 'rgba(34,197,94,0.12)', 'rgba(34,197,94,0.4)', 'Courriels : ACTIFS', 'Les étapes courriel partent aux prospects. Cliquer pour mettre en pause.']
-        : ['#EF4444', 'rgba(239,68,68,0.12)', 'rgba(239,68,68,0.4)', 'Courriels : EN PAUSE', 'Les étapes courriel attendent (rien n\'est envoyé ni perdu). Cliquer pour activer.'];
-    btn.style.borderColor = border;
-    btn.style.background = bg;
-    btn.style.color = isEnabled ? '#4ADE80' : '#FCA5A5';
-    btn.title = gmailConnected === false ? 'Gmail de Quasar non connecté : les courriels ne peuvent pas partir.' : title;
-    if (label) label.textContent = gmailConnected === false && isEnabled ? 'Courriels : Gmail non connecté' : text;
-    if (dot) { dot.style.background = color; dot.style.boxShadow = `0 0 8px ${color}`; }
+    const blocked = gmailConnected === false && isEnabled;
+    btn.classList.toggle('is-on', !!isEnabled && !blocked);
+    btn.classList.toggle('is-off', !isEnabled);
+    btn.classList.toggle('is-warn', blocked);
+    btn.title = gmailConnected === false ? 'Gmail de Quasar non connecté : les courriels ne peuvent pas partir.'
+        : (isEnabled ? 'Courriels des séquences : ACTIFS. Cliquer pour mettre en pause.' : 'Courriels des séquences : EN PAUSE (rien n\'est envoyé ni perdu). Cliquer pour activer.');
 };
 
 window.loadMasterEmailStatus = async () => {
@@ -1953,6 +1953,7 @@ function renderLeads(leads) {
                     <!-- Col 1: Entreprise & Profil -->
                     <div class="lead-col-info">
                         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+                            ${bulkRowCheckbox(data.id)}
                             <span class="lead-title truncate" title="${escapeHtml(data.business_name)}" style="color:#FFFFFF; font-weight:600; font-size:0.9rem;">${escapeHtml(data.business_name)}</span>
                             <span class="lead-status-pill ${statusCfg.className}">${statusCfg.label}</span>
                         </div>
@@ -2013,7 +2014,7 @@ function renderLeads(leads) {
             <div class="leads-list-wrapper">
                 <div id="leads-grid-wrapper" class="leads-list-clean">
                     <div class="leads-table-header">
-                        <div class="lead-col-info">Entreprise & Catégorie</div>
+                        <div class="lead-col-info" style="display:flex; align-items:center; gap:8px;">${bulkHeaderCheckbox()}Entreprise & Catégorie</div>
                         <div class="lead-col-rating">Site</div>
                         <div class="lead-col-ai">Démo web</div>
                         <div class="lead-col-actions">Actions</div>
@@ -2023,6 +2024,7 @@ function renderLeads(leads) {
             </div>
             ${paginationHtml}
         `;
+        bulkAfterRender(pagedLeads.map(l => l.id));
         return;
     }
 
@@ -2187,7 +2189,7 @@ function updateFilterCounts(leads) {
 
     Object.entries(counts).forEach(([key, count]) => {
         const el = document.getElementById(`count-filter-${key}`);
-        if (el) el.textContent = count;
+        if (el) { el.textContent = count; el.closest('button')?.classList.toggle('is-zero', key !== 'ALL' && !count); }
     });
 
     const counterEl = document.getElementById('leads-total-counter');
@@ -2197,6 +2199,19 @@ function updateFilterCounts(leads) {
 }
 
 let leadsSnapshotUnsubscribe = null;
+
+function isLeadsViewActive() {
+    const v = document.getElementById('view-leads');
+    return Boolean(v && v.classList.contains('active'));
+}
+
+/** Leaving the Pipeline: stop its timers but keep the leads listener, so the data is not downloaded again on return. */
+export function pauseLeadsRealtime() {
+    if (smsHeartbeatInterval) {
+        clearInterval(smsHeartbeatInterval);
+        smsHeartbeatInterval = null;
+    }
+}
 
 export function cleanupLeadsRealtime() {
     if (typeof leadsSnapshotUnsubscribe === 'function') {
@@ -2291,10 +2306,18 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
 
     currentMainFilter = statusFilter;
 
-    // If real-time listener is already running and cache exists, instant in-memory tab switch (keeps active search)
-    if (masterLeadsCache && masterLeadsCache.length > 0 && !forceRefresh && leadsSnapshotUnsubscribe) {
+    // If real-time listener is already running and cache exists, instant in-memory render (keeps active search).
+    // The listener already brings every change, so a "refresh" never downloads all the leads again.
+    if (masterLeadsCache && masterLeadsCache.length > 0 && leadsSnapshotUnsubscribe) {
+        if (forceRefresh) updateFilterCounts(industryScoped(masterLeadsCache));
         filterAndRenderActiveLeads(statusFilter);
         window.renderLeadSearchSuggestions();
+        if (forceRefresh) {
+            const { id } = getLeadsUrlParams();
+            const overlay = document.getElementById('lead-detail-overlay');
+            const lead = id && masterLeadsCache.find(l => l.id === id);
+            if (lead && !(overlay && overlay.querySelector(`[data-lead-detail-id="${id}"]`))) openLeadDetail(lead, false);
+        }
         return;
     }
 
@@ -2318,6 +2341,13 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
                     const leadData = indexLeadForSearch({ ...change.doc.data(), id: change.doc.id });
                     const idx = masterLeadsCache.findIndex(l => l.id === change.doc.id);
 
+                    // Turned APPROVED just now: pop-up "Prospect approuvé" (prospectionAlertService.js, fed from here
+                    // so the app no longer downloads every lead a second time just for that alert)
+                    if (change.type !== 'removed' && String(leadData.status || '').toUpperCase() === 'APPROVED'
+                        && (idx === -1 || String(masterLeadsCache[idx].status || '').toUpperCase() !== 'APPROVED')) {
+                        window.__notifyLeadApproved?.(leadData);
+                    }
+
                     if (change.type === 'added') {
                         if (idx === -1) masterLeadsCache.push(leadData);
                         else masterLeadsCache[idx] = leadData;
@@ -2336,6 +2366,10 @@ async function loadLeads(statusFilter = 'ALL', forceRefresh = false) {
 
             // Fast numeric Client-side Sort (Newest First, avoids ~50k Date allocations)
             masterLeadsCache.sort((a, b) => (b._sortTs || 0) - (a._sortTs || 0));
+
+            // Pipeline not on screen (the listener stays on so coming back is instant): keep the data, skip the drawing.
+            // initLeads → loadLeads redraws everything from this cache when the page is opened again.
+            if (!isInitial && !isLeadsViewActive()) return;
 
             // Update Counter Badges on every filter button in real-time
             updateFilterCounts(industryScoped(masterLeadsCache));
@@ -2449,7 +2483,7 @@ window.openLeadDetail = async (data, updateUrl = true) => {
 
 
 
-    const teamOptions = await getTeamDropdownOptions(lead.assigned_agent_id);
+    const teamOptions = await getTeamDropdownOptions(lead.assignedSellerId || lead.assigned_agent_id);
     const enriched = lead.enriched_data || {};
     const hasEnrichment = Object.keys(enriched).length > 0;
     const savedSidebarWidth = localStorage.getItem('erp_lead_detail_sidebar_width') || '520px';
@@ -2642,7 +2676,7 @@ window.openLeadDetail = async (data, updateUrl = true) => {
                     <div class="lead-card-divider"></div>
                     <div>
                         <div class="lead-card-subtitle">${t('leads_assigned_agent')}</div>
-                        <select id="edit-assigned-agent" class="form-input" style="background: rgba(0,0,0,0.2); border: 1px solid var(--border); font-size: 0.9rem;">
+                        <select id="edit-assigned-agent" class="form-input" onchange="window.assignLeadAgent('${lead.id}', this)" title="L'agent choisi reçoit ce prospect dans son Espace vendeur" style="background: rgba(0,0,0,0.2); border: 1px solid var(--border); font-size: 0.9rem;">
                             ${teamOptions}
                         </select>
                     </div>
@@ -3242,6 +3276,7 @@ window.loadLeadSequenceTimeline = async function (leadId, leadData) {
             simulated: { color: '#38BDF8', dot: 'simulated', mark: '✓' },
             sending: { color: '#FBBF24', dot: 'scheduled', mark: '…' },
             due: { color: '#FBBF24', dot: 'scheduled', mark: '!' },
+            queued: { color: '#A78BFA', dot: 'scheduled', mark: '⏳' },
             failed: { color: '#F87171', dot: 'preview', mark: '✕' },
             scheduled: { color: 'var(--gold)', dot: 'scheduled', mark: '⏳' },
             halted: { color: '#94A3B8', dot: 'preview', mark: '⏸' },
@@ -3257,6 +3292,7 @@ window.loadLeadSequenceTimeline = async function (leadId, leadData) {
             if (st === 'SENT' || st === 'COMPLETED') return { kind: 'sent', label: 'ENVOYÉ', text: `Envoyé ${fmtWhen(step.sentAt || step.scheduledFor)}` };
             if (st === 'SIMULATED') return { kind: 'simulated', label: 'SIMULÉ', text: 'Simulation : rien n\'a été envoyé au prospect' };
             if (st === 'SKIPPED') return { kind: 'skipped', label: 'SAUTÉ', text: `Non envoyé : ${step.skipLabel || 'étape sautée'}` };
+            if (st === 'DEFERRED') return { kind: 'queued', label: 'EN FILE', text: 'Pas encore envoyé : courriel en file d\'attente (plafond de courriels du jour atteint). Il part dès qu\'il reste de la place ; les SMS suivants continuent sans l\'attendre.' };
             if (st === 'FAILED' || st === 'REJECTED') return { kind: 'failed', label: 'ÉCHEC', text: `Non envoyé${step.error ? ` : ${step.error}` : ' : erreur d\'envoi'}` };
             if (st === 'SENDING') return { kind: 'sending', label: 'ENVOI EN COURS', text: 'Envoi en cours, pas encore confirmé' };
             if (st === 'PREVIEW') return { kind: 'preview', label: 'PRÉVISION', text: `Séquence pas lancée : rien n'est programmé (serait ${fmtWhen(due)})` };
@@ -5826,107 +5862,15 @@ window.sendEmailViaServer = async (leadId) => {
     }
 };
 
-// --- CALL & PHONE OUTREACH MODAL ---
-window.openLeadCallModal = async (leadId) => {
-    let lead = window.allLeadsCache?.find(l => l.id === leadId);
-    if (!lead) {
-        try {
-            const snap = await getDoc(doc(db, "leads", leadId));
-            if (snap.exists()) lead = { id: snap.id, ...snap.data() };
-        } catch (e) { }
+// --- UNIFIED ERP CALL WORKSPACE (Twilio WebRTC + Demo + Quick Booking + SMS) ---
+window.openLeadCallModal = (leadId) => openUnifiedCallModal(leadId, {
+    demo: demosByLeadMap?.[leadId] || null,
+    onLeadUpdated: () => {
+        if (window.allLeadsCache) {
+            renderLeads(window.currentFilteredLeads || window.allLeadsCache);
+        }
     }
-
-    if (!lead) return;
-
-    const modalId = 'lead-call-modal';
-    const old = document.getElementById(modalId);
-    if (old) old.remove();
-
-    const phone = (lead.phone || '').trim();
-
-    const html = `
-    <div id="${modalId}" class="modal-overlay" style="display:flex; align-items:center; justify-content:center; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(11, 13, 16, 0.85); z-index:2200; backdrop-filter: blur(6px); padding:1rem;">
-        <div class="card" style="width:480px; max-width:95vw; background:#14171D; border:1px solid rgba(255,255,255,0.1); border-radius:14px; box-shadow:0 25px 50px rgba(0,0,0,0.8); overflow:hidden;">
-            
-            <div style="background:#181C24; padding:1.2rem 1.5rem; border-bottom:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
-                <div style="display:flex; align-items:center; gap:10px;">
-                    <div style="width:34px; height:34px; border-radius:8px; background:rgba(255,255,255,0.06); color:#CBD5E1; display:flex; align-items:center; justify-content:center;">
-                        ${SVG_ICONS.phone}
-                    </div>
-                    <div>
-                        <div class="text-h" style="font-size:1.05rem; margin:0; color:#FFFFFF;">Appel Téléphonique</div>
-                        <div class="text-xs text-muted">${escapeHtml(lead.business_name)} &bull; ${escapeHtml(lead.city || '')}</div>
-                    </div>
-                </div>
-                <button class="btn icon-btn" onclick="document.getElementById('${modalId}').remove()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer;">
-                    ${SVG_ICONS.close}
-                </button>
-            </div>
-
-            <div style="padding:1.5rem; display:flex; flex-direction:column; gap:14px;">
-                <div style="text-align:center; padding:1rem; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.06); border-radius:10px;">
-                    <div class="text-xs text-muted mb-1" style="text-transform:uppercase; font-size:0.7rem; letter-spacing:1px;">Numéro de Téléphone</div>
-                    <div style="font-size:1.35rem; font-weight:700; color:var(--gold); font-family:monospace; margin-bottom:8px;">
-                        ${phone || '<span style="color:var(--text-muted); font-size:1rem;">Non renseigné</span>'}
-                    </div>
-                    ${phone ? `
-                        <a href="tel:${phone}" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; font-weight:600; padding:6px 18px;" onclick="window.markCallAttempt('${lead.id}')">
-                            ${SVG_ICONS.phone} <span>Composer ${phone}</span>
-                        </a>
-                    ` : `
-                        <div class="text-xs text-danger">Aucun numéro enregistré pour cette entreprise.</div>
-                    `}
-                </div>
-
-                <!-- Talking Points -->
-                <div style="background:rgba(223,165,58,0.04); border:1px solid rgba(223,165,58,0.15); border-radius:8px; padding:10px 14px; font-size:0.78rem; line-height:1.45;">
-                    <div class="text-gold font-bold mb-1" style="display:flex; align-items:center; gap:4px;">
-                        ${SVG_ICONS.sparkles} Points clés du pitch :
-                    </div>
-                    <ul style="margin:0; padding-left:16px; color:var(--text-main);">
-                        <li><strong>Accroche :</strong> "J'ai vu votre fiche Google avec ${lead.google_rating ? lead.google_rating + '★' : 'de super avis'} à ${lead.city || 'votre ville'}..."</li>
-                        <li><strong>Constat :</strong> ${(!lead.website || lead.leadCategory === 'no_website') ? '"Vous n\'avez pas encore de site web rattaché à votre fiche..."' : '"Votre site web met du temps à charger sur mobile..."'}</li>
-                        <li><strong>Offre :</strong> "On conçoit des sites vitrines modernes avec prise de RDV automatique livrés en 48h."</li>
-                        <li><strong>Clôture :</strong> "Auriez-vous 5 minutes pour un bref café virtuel cette semaine ?"</li>
-                    </ul>
-                </div>
-
-                <!-- Quick Status Update -->
-                <div style="display:flex; gap:8px;">
-                    <button class="btn btn-sm btn-block" onclick="window.updateLeadStatus('${lead.id}', 'CONTACTED')" style="flex:1; border:1px solid rgba(59,130,246,0.3); color:#60A5FA; background:rgba(59,130,246,0.08); font-size:0.75rem;">
-                        Marquer Contacté
-                    </button>
-                    <button class="btn btn-sm btn-block" onclick="window.updateLeadStatus('${lead.id}', 'INTERESTED')" style="flex:1; border:1px solid rgba(249,115,22,0.3); color:#FB923C; background:rgba(249,115,22,0.08); font-size:0.75rem;">
-                        Intéressé / Rappel
-                    </button>
-                </div>
-            </div>
-
-            <div style="padding:1rem 1.5rem; background:#181C24; border-top:1px solid rgba(255,255,255,0.08); display:flex; justify-content:space-between; align-items:center;">
-                <button class="btn btn-secondary btn-sm" onclick="document.getElementById('${modalId}').remove()">Fermer</button>
-                <button class="btn btn-outline-gold btn-sm" onclick="document.getElementById('${modalId}').remove(); window.location.hash='#coldcall';" style="font-size:0.78rem;">
-                    Ouvrir Cold Call Dialer &rarr;
-                </button>
-            </div>
-
-        </div>
-    </div>
-    `;
-
-    document.body.insertAdjacentHTML('beforeend', html);
-};
-
-window.markCallAttempt = async (leadId) => {
-    try {
-        await updateDoc(doc(db, "leads", leadId), {
-            last_call_date: new Date().toISOString(),
-            last_contact_channel: 'phone',
-            updated_at: new Date().toISOString()
-        });
-    } catch (e) {
-        console.error(e);
-    }
-};
+});
 
 window.enrichLeadContactsFromWebsite = async (leadId) => {
     try {
@@ -6165,3 +6109,14 @@ function leadContactLine(data) {
     const item = (icon, text) => `<span class="lead-contact-item" onclick="event.stopPropagation()" title="${escapeHtml(text)}"><span class="material-icons">${icon}</span>${escapeHtml(text)}</span>`;
     return [phone ? item('call', phone) : '', email ? item('mail', email) : ''].join('');
 }
+
+// Group actions (checkboxes + bar at the bottom), see lead_bulk.js
+initLeadBulk({
+    db, auth, apiBase: API_BASE, escapeHtml,
+    visible: () => window.currentFilteredLeads || window.allLeadsCache || [],
+    sync: (id, patch) => syncLeadInAllCaches(id, patch),
+    statusLabel: (st) => getStatusConfig(st).label,
+    demoUrl: (lead) => { const d = demosByLeadMap?.[lead.id]; return d ? (d.slug ? `https://solutionsquasar.ca/d/${d.slug}` : `https://solutionsquasar.ca/demo/index.html?id=${d.id}`) : ''; },
+    refreshCounts: () => updateFilterCounts(industryScoped(masterLeadsCache)),
+    rerender: () => filterAndRenderActiveLeads(currentMainFilter || 'ALL')
+});

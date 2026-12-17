@@ -2,6 +2,7 @@
 // client details (read, then edit), quotes and invoices. Pure rendering: no Firebase here,
 // crm.js loads the data and passes the actions (save, booking link, SMS, quotes, invoices).
 import { getCurrentLanguage } from '../services/translationService.js';
+import { openUnifiedCallModal } from './lead_call_workspace.js?v=2';
 
 const isEn = () => getCurrentLanguage() === 'en';
 const L = (fr, en) => (isEn() ? en : fr);
@@ -212,7 +213,7 @@ export function openClientSheet(host, client, ctx = {}) {
             </div>
             <div class="cs-chips">
               ${c.email ? `<a class="cs-chip" href="mailto:${esc(c.email)}" title="${L('Écrire un courriel', 'Send an email')}"><span class="material-icons">mail</span><span>${esc(c.email)}</span></a>` : `<button type="button" class="cs-chip add" data-edit="cs-email"><span class="material-icons">add</span><span>${L('Ajouter un courriel', 'Add an email')}</span></button>`}
-              ${c.phone ? `<a class="cs-chip" href="tel:${esc(String(c.phone).replace(/[^\d+]/g, ''))}" title="${L('Appeler', 'Call')}"><span class="material-icons">call</span><span>${esc(c.phone)}</span></a>` : `<button type="button" class="cs-chip add" data-edit="cs-phone"><span class="material-icons">add</span><span>${L('Ajouter un téléphone', 'Add a phone')}</span></button>`}
+              ${c.phone ? `<button type="button" class="cs-chip" data-act="call" title="${L('Appeler depuis l\'ERP (Twilio WebRTC)', 'Call from ERP (Twilio WebRTC)')}"><span class="material-icons">call</span><span>${esc(c.phone)}</span></button>` : `<button type="button" class="cs-chip add" data-edit="cs-phone"><span class="material-icons">add</span><span>${L('Ajouter un téléphone', 'Add a phone')}</span></button>`}
               ${fullAddress ? `<a class="cs-chip" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress)}" target="_blank" rel="noopener" title="${L('Voir sur la carte', 'View on map')}"><span class="material-icons">place</span><span>${esc(location || c.address)}</span></a>` : ''}
             </div>
           </div>
@@ -401,6 +402,16 @@ export function openClientSheet(host, client, ctx = {}) {
         else if (act === 'primary') editing ? save() : setEditing(true);
         else if (act === 'book') ctx.onBook?.();
         else if (act === 'sms') ctx.onSms?.();
+        else if (act === 'call' && c.phone) openUnifiedCallModal({
+            id: c.leadId || null,
+            phone: c.phone,
+            business_name: c.company || c.name || '',
+            dm_name: c.name || '',
+            email: c.email || '',
+            city: c.city || '',
+            state: c.state || '',
+            lang: c.preferredLanguage || 'fr'
+        });
         else if (act === 'quote') ctx.onNewQuote?.();
     });
     paintFoot();

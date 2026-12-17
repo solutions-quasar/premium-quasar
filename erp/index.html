@@ -4,17 +4,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
     <title>Premium Quasar ERP</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="css/style.css?v=93">
+    <link rel="stylesheet" href="css/style.css?v=99">
     <link rel="stylesheet" href="css/sidebar.css?v=2">
     <link rel="stylesheet" href="css/login.css">
 
     <!-- Material Icons -->
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
     <!-- Google Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Fredoka:wght@500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
 
     <!-- Import Map for Firebase Dependencies -->
     <script type="importmap">
@@ -27,16 +27,18 @@
     }
     </script>
 
-    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js'></script>
-    <script src='https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.10/locales/fr.global.min.js'></script>
+    <script defer src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js'></script>
+    <script defer src='https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.10/locales/fr.global.min.js'></script>
     <!-- PDF Generation Libraries -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"
         integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg=="
         crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <!-- Twilio Voice SDK for WebRTC browser calls (Headset & Mic) -->
-    <script src="https://sdk.twilio.com/js/voice/releases/2.11.1/twilio.min.js"></script>
+    <!-- Twilio Voice SDK for WebRTC browser calls (Canada) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/@twilio/voice-sdk@2.12.1/dist/twilio.min.js"></script>
+    <!-- Telnyx WebRTC SDK for browser calls (USA) -->
+    <script defer src="https://cdn.jsdelivr.net/npm/@telnyx/webrtc@2/lib/bundle.js"></script>
     <style>
         .custom-checkbox {
             appearance: none;
@@ -258,6 +260,7 @@
                     <button data-create="link"><span class="material-icons">link</span><span data-fr="Lien de réservation" data-en="Booking link">Lien de réservation</span></button>
                 </div>
             </div>
+            <a href="#seller" class="qn-switch" id="qn-to-seller" title="Passer à l'espace vendeur"><span class="material-icons">storefront</span><span class="qn-l" data-fr="Espace vendeur" data-en="Seller portal">Espace vendeur</span><span class="material-icons qn-switch-go">arrow_forward</span></a>
             <nav class="drawer-nav qn-nav">
                 <div class="qn-sec" data-fr="Aujourd'hui" data-en="Today">Aujourd'hui</div>
                 <a href="#dashboard" class="qn-item"><span class="material-icons">space_dashboard</span><span class="qn-l" data-fr="Tableau de bord" data-en="Dashboard">Tableau de bord</span></a>
@@ -268,13 +271,14 @@
                     <button class="qn-item qn-group-h" onclick="toggleNavGroup('group-prospection')"><span class="material-icons">track_changes</span><span class="qn-l" data-fr="Prospection" data-en="Prospecting">Prospection</span><span class="material-icons qn-chev">expand_more</span></button>
                     <div class="qn-sub">
                         <a href="#leads" class="qn-item"><span class="qn-l" data-fr="Pipeline" data-en="Pipeline">Pipeline</span></a>
-                        <a href="#sms" class="qn-item"><span class="qn-l" data-fr="Messages" data-en="Messages">Messages</span></a>
+                        <a href="#sms" class="qn-item"><span class="qn-l" data-fr="Boîte de réception" data-en="Inbox">Boîte de réception</span></a>
                         <a href="#coldcall" class="qn-item"><span class="qn-l" data-fr="Appels et suivis" data-en="Calls and follow-ups">Appels et suivis</span></a>
                         <a href="#prospection" class="qn-item"><span class="qn-l" data-fr="Réglages IA" data-en="AI settings">Réglages IA</span></a>
                         <a href="#prospection-stats" class="qn-item"><span class="qn-l" data-fr="Statistiques" data-en="Analytics">Statistiques</span></a>
                     </div>
                 </div>
                 <a href="#campaigns" class="qn-item"><span class="material-icons">campaign</span><span class="qn-l" data-fr="Campagnes clients" data-en="Client campaigns">Campagnes clients</span></a>
+                <a href="#marketing" class="qn-item"><span class="material-icons">movie_filter</span><span class="qn-l" data-fr="Marketing" data-en="Marketing">Marketing</span></a>
                 <a href="#demos" class="qn-item"><span class="material-icons">web</span><span class="qn-l" data-fr="Démos web" data-en="Web demos">Démos web</span></a>
                 <a href="#sales" class="qn-item"><span class="material-icons">request_quote</span><span class="qn-l" data-fr="Soumissions et factures" data-en="Quotes and invoices">Soumissions et factures</span><span class="qn-badge" id="qn-badge-sales" hidden></span></a>
                 <a href="#crm" class="qn-item"><span class="material-icons">people</span><span class="qn-l" data-fr="Clients" data-en="Clients">Clients</span></a>
@@ -322,6 +326,7 @@
             <div id="view-leadhunter" class="view"></div>
             <div id="view-coldcall" class="view"></div>
             <div id="view-campaigns" class="view"></div>
+            <div id="view-marketing" class="view"></div>
             <div id="view-automations" class="view"></div>
             <div id="view-followup" class="view"></div>
             <div id="view-account" class="view"></div>
@@ -375,7 +380,7 @@
 
     <!-- Scripts -->
     <!-- Load Firebase via Module to ensure scoped access -->
-    <script type="module" src="js/app.js?v=227"></script>
+    <script type="module" src="js/app.js?v=249"></script>
 
 </body>
 

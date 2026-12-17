@@ -103,6 +103,9 @@ async function connectMetaAssets({ projectId, userToken, pageIds = [], instagram
     // Page tokens obtained from a long-lived user token do not expire
     const longToken = await longLivedUserToken(userToken);
     const pages = await fetchPages(longToken);
+    let metaUserId = null;
+    try { metaUserId = (await axios.get(`${GRAPH}/me`, { params: { fields: 'id', access_token: longToken } })).data?.id || null; }
+    catch (err) { console.warn('[MP Connect] Could not read the Facebook user id:', metaError(err).message); }
     const agentId = await defaultAgentId(projectId);
     const results = [];
 
@@ -128,7 +131,7 @@ async function connectMetaAssets({ projectId, userToken, pageIds = [], instagram
             try {
                 const existing = await core.getChannel(type, externalId);
                 const ch = await core.saveChannel(projectId, {
-                    type, externalId, label, accessToken: page.access_token,
+                    type, externalId, label, accessToken: page.access_token, metaUserId,
                     agentId: existing?.agentId || agentId,
                     aiEnabled: existing ? existing.aiEnabled !== false : !!agentId,
                     active: true

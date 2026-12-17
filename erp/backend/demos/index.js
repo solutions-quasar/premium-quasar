@@ -164,6 +164,7 @@ async function crawl(startUrl) {
 // ---------- AI ----------
 
 const S = { type: 'string' };
+const { FONT_GUIDE, INDUSTRY_GUIDE } = require('./style-guide');
 // Curated modern type pairings, rendered by demo/template-loader.js (FONTS)
 const FONT_KEYS = ['geist', 'intertight', 'manrope', 'instrument', 'newsreader', 'bricolage', 'outfit', 'spacegrotesk'];
 const DESIGN = {
@@ -192,7 +193,7 @@ const SCHEMA = {
     properties: {
         clinicName: S, industry: S, websiteUrl: S,
         lang: { type: 'string', enum: ['en', 'fr'] },
-        lang2: { type: 'string', enum: ['fr', 'es'] },
+        lang2: { type: 'string', enum: ['fr', 'es', 'ko'] },
         designs: { type: 'array', items: DESIGN },
         heroes: { type: 'array', items: { type: 'string', enum: HERO_IDS } },
         widget: { type: 'object', additionalProperties: false, required: ['style', 'avatar'], properties: { style: { type: 'string', enum: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'] }, avatar: { type: 'string', enum: ['initial', 'logo'] } } },
@@ -210,7 +211,7 @@ const SCHEMA = {
 
 const INSTRUCTIONS = `You build a website demo for Solutions Quasar Inc. (Quebec web agency) to show a local business what a modern, premium version of ITS website would look like. Fill every field of the JSON for that business.
 
-SECOND LANGUAGE (lang2): the *_fr fields hold the second language of the site. "es" when the business is located in the United States: then EVERY *_fr text field (headline, about, services, section titles, highlights, reviews, calls to action) is written in natural, neutral Latin American Spanish (formal "usted"), never in French, and wherever these rules say Quebec French for *_fr, read Spanish; role_fr of a Google review = "Reseña de Google"; "lang" is then "en". Otherwise (Canada…) "fr": Quebec French. Only industry, notes and why_fr stay in French (for the Quasar team).
+SECOND LANGUAGE (lang2): the *_fr fields hold the second language of the site. "es" when the business is located in the United States: then EVERY *_fr text field (headline, about, services, section titles, highlights, reviews, calls to action) is written in natural, neutral Latin American Spanish (formal "usted"), never in French, and wherever these rules say Quebec French for *_fr, read Spanish; role_fr of a Google review = "Reseña de Google"; "lang" is then "en". "ko" only when the request asks for Korean: then every *_fr text field is natural, polite Korean (해요체) instead, role_fr of a Google review = "Google 리뷰", and "lang" is "en". Otherwise (Canada…) "fr": Quebec French. Only industry, notes and why_fr stay in French (for the Quasar team).
 
 Rules:
 - Use the business's REAL facts only (name, services, prices, phone, email, address, hours, story). Never invent facts, prices, phone numbers, addresses or emails: leave "" when unknown.
@@ -221,16 +222,19 @@ Rules:
   "BRAND" = material from the business itself (its logo, current website, Facebook page, flyer, menu, storefront, vehicle…): real facts readable in it count as real facts (name, services, prices, phone…), and take the brand colors from it.
   "INSPIRATION" = another website the business or the Quasar team likes: take ONLY the look from it (style editorial/immersive, font family feel, radii, how bold or calm it is), never its text, facts, colors that are not the business's, or images.
   "PHOTO" = a real photo of the business supplied by the team, listed with its URL in "Team photos": these are the best images available, prefer them for heroImage, aboutImage, services and gallery (pick the one that fits each spot, by what you see in it).
-- Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). Headline ≤ 9 words, sub-headline 1–2 sentences, CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
+- Write premium, persuasive marketing copy in BOTH languages: English fields and *_fr fields in natural Quebec French (not a literal translation). CTA 2–3 words fitting the industry (book, order, get a quote…). About text: 2–3 short paragraphs separated by \\n.
 - Services: 3 to 6 main services, each with a 2–3 sentence description; price only if published.
 - Images: use ONLY URLs from the provided image list (logo, hero, about, services, gallery). Pick large photos relevant to the content for hero/about/services, never logos or icons; "" when nothing fits. Gallery: up to 8 distinct photos.
+- HERO TEXT, as short and simple as possible (it sits on the photo, a phone shows it first):
+  heroHeadline = the main service + where, nothing else: "<main service> in <City, ST>", e.g. "Medical Aesthetics in Franklin, TN", "Dental Clinic in Laval, QC", "Landscaping in Cerritos, CA" (2-letter state / province code from the address; no city known → the main service alone). heroHeadline_fr = the same in the second language ("Esthétique médicale à Franklin, TN", "Estética médica en Franklin, TN"). No slogan, no promise, no adjective ("Refresh Your Look, Naturally" is wrong).
+  heroSubhead / heroSubhead_fr = ONE short plain sentence, at most 12 words, saying what the visitor can do or get (e.g. "Botox, fillers and skin treatments by licensed nurse injectors."). Never a paragraph, never a second sentence.
 - heroImage: the hero is ALWAYS a full-width photo with the headline over its lower part: pick the best large landscape photo (no logo, no text, no screenshot), "" only when there is none.
 - designs: EXACTLY 1 design, style "immersive" (full-width photo hero, the only design used).
   The page itself is always white with near-black text: you choose ONLY two brand colors (hex #RRGGBB), taken from the logo/brand:
   primaryColor = the ACTION color (every button): the most distinctive brand color, saturated enough and dark enough for white text on it (contrast with white ≥ 4.5:1); deepen it if the raw brand color is too light (no beige, mustard, pastel or grey buttons).
   secondaryColor = a second brand color used only for small accents and to tint the dark closing section; may be light or dark.
-  bgColor = "#FFFFFF". Stay faithful to the brand — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand.
-  headingFont (modern pairings only): "geist" (clean tech/medical/modern), "intertight" (neutral, professional, all-purpose), "manrope" (friendly, rounded, services), "instrument" (elegant editorial serif: beauty, wellness, restaurants, boutiques, real estate), "newsreader" (classic serif: law, finance, heritage), "bricolage" (bold, characterful: food, trades, events, youth), "outfit" (soft geometric: kids, fitness, cleaning), "spacegrotesk" (technical: IT, engineering, auto). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
+  bgColor = "#FFFFFF". Stay faithful to the brand — never introduce a hue that is not in the logo or website. Avoid dated combos (gold + cream, brown + beige) unless they ARE the brand. When the logo/site gives no usable colour (black, grey, white or none), take the palette of the industry from INDUSTRY STYLE.
+  headingFont + colours: follow FONTS and INDUSTRY STYLE below (font and palette must fit the industry; brand colours first). Radii 0–24: classic/luxury → small, friendly/modern → larger; btnRadius ≥ 20 means pill buttons.
   why / why_fr: one short sentence for the business owner explaining the design choice.
 - heroes: ["classic-immersive"] (the only hero design).
 - widget: the chat / call button of the site. style "auto" (follows the design; good default), "glass" (premium, photo-heavy brands), "pill" (friendly local services), "bubble" (minimal), "avatar" (personal brands: coaches, agents, therapists), "tab" (very discreet: law, finance). avatar: "logo" when the logo is a clean symbol or monogram that reads small, else "initial".
@@ -238,7 +242,11 @@ Rules:
 - copy: section titles written for THIS business and industry (no generic or clinic wording unless it is a clinic), short and punchy, EN + natural Quebec French (_fr). svcEyebrow/aboutEyebrow/galEyebrow/revEyebrow/ctEyebrow: 1–3 words. Titles ≤ 8 words. svcSub, ctaText, ctSub, formSub: one sentence. formTitle = what the visitor sends (request a quote, book an appointment, reserve a table…). aboutTitle may include the business name. highlights / highlights_fr: 4 short real selling points (≤ 6 words each) from the facts (years in business, licensed, family owned, areas served…), never invented.
 - lang: the language the demo opens in. "fr" ONLY when the business is clearly francophone (its website or listings are in French, or it is located in Quebec or a francophone community); otherwise "en" (English is the default).
 - industry: one or two words in French (ex. "clinique dentaire", "paysagement").
-- notes: in French, 1–3 short lines for the Quasar team: what was missing or uncertain and should be checked.`;
+- notes: in French, 1–3 short lines for the Quasar team: what was missing or uncertain and should be checked.
+
+${FONT_GUIDE}
+
+${INDUSTRY_GUIDE}`;
 
 let webSearchTool = { type: 'web_search' };
 async function respond(openai, params, useSearch) {
@@ -285,13 +293,12 @@ function clean(d, site, { photos = [], google = null } = {}) {
     const d1 = { ...(ds[0] || {}), style: 'immersive' };
     const d2 = d1;
     return {
-        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), lang: d.lang === 'fr' && d.lang2 !== 'es' ? 'fr' : 'en', lang2: d.lang2 === 'es' ? 'es' : 'fr', websiteUrl: site?.url || t(d.websiteUrl, 300),
+        clinicName: t(d.clinicName, 120), industry: t(d.industry, 60), lang: d.lang === 'fr' && !['es', 'ko'].includes(d.lang2) ? 'fr' : 'en', lang2: ['es', 'ko'].includes(d.lang2) ? d.lang2 : 'fr', websiteUrl: site?.url || t(d.websiteUrl, 300),
         ...designFields(d1, color, radius, t),
         altDesign: designFields(d2, color, radius, t),
         copy: Object.fromEntries([...COPY_KEYS.flatMap(k => [[k, t(d.copy?.[k], 300)], [k + '_fr', t(d.copy?.[k + '_fr'], 300)]]), ['highlights', (d.copy?.highlights || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)], ['highlights_fr', (d.copy?.highlights_fr || []).slice(0, 4).map(h => t(h, 80)).filter(Boolean)]]),
         email: t(d.email, 120), phone: t(d.phone, 40), address: t(d.address, 200), logoUrl: img(d.logoUrl),
-        heroHeadline: t(d.heroHeadline, 140), heroHeadline_fr: t(d.heroHeadline_fr, 140),
-        heroSubhead: t(d.heroSubhead, 400), heroSubhead_fr: t(d.heroSubhead_fr, 400),
+        ...shortHero(d, t),
         heroCta: t(d.heroCta, 40), heroCta_fr: t(d.heroCta_fr, 40),
         heroImage: img(d.heroImage), aboutImage: img(d.aboutImage),
         aboutText: t(d.aboutText, 3000), aboutText_fr: t(d.aboutText_fr, 3000),
@@ -302,9 +309,25 @@ function clean(d, site, { photos = [], google = null } = {}) {
         designs: [{ hero: 'classic-immersive', params: {} }],
         widget: { style: ['auto', 'pill', 'bubble', 'glass', 'tab', 'avatar'].includes(d.widget?.style) ? d.widget.style : 'auto', position: 'right', color: '', avatar: d.widget?.avatar === 'logo' && img(d.logoUrl) ? 'logo' : 'initial', photo: '', teaser: true, teaserDelay: 5, panel: 'auto' },
         // Logo on a transparent background by default (64 px computer, 48 px phone); a single-colour mark turns white on dark photos
-        logo: { bg: 'none', color: d.logoOnDark === 'original' ? 'original' : 'auto', shape: 'rounded', pad: 6, h: 64, hm: 48, darkUrl: '', show: 'logo' },
+        logo: { bg: 'none', color: 'original', shape: 'rounded', pad: 6, h: 64, hm: 48, darkUrl: '', show: 'logo' },
         gallery: [...new Set((d.gallery || []).map(img).filter(Boolean))].slice(0, 8),
         notes: t(d.notes, 600)
+    };
+}
+
+// The hero text stays short (service + where, one short sentence): a long AI headline becomes "<first service> in <City, ST>",
+// a subheading keeps its first sentence only
+const placeOf = (address) => { const m = String(address || '').match(/([^,\d][^,]*),\s*([A-Z]{2})\b(?:\s+[\w -]{3,10})?\s*(?:,\s*(?:USA?|United States|Canada))?\s*$/); return m ? `${m[1].trim()}, ${m[2]}` : ''; };
+const firstSentence = (v) => { const x = String(v || '').trim(); if (x.split(/\s+/).length <= 12) return x; const m = x.match(/^.{20,}?[.!?](?=\s)/); return (m ? m[0] : x).trim(); };
+const words = (v) => String(v || '').trim().split(/\s+/).filter(Boolean).length;
+function shortHero(d, t) {
+    const place = placeOf(d.address), svc = (d.services || []).find(s => s && s.title);
+    const head = (v, title, word) => { const h = t(v, 140); return words(h) <= 8 || !title || !place ? h : `${title} ${word} ${place}`; };
+    const w2 = d.lang2 === 'es' ? 'en' : d.lang2 === 'ko' ? '' : 'à';
+    return {
+        heroHeadline: head(d.heroHeadline, svc?.title, 'in'),
+        heroHeadline_fr: w2 ? head(d.heroHeadline_fr, svc?.title_fr, w2) : t(d.heroHeadline_fr, 140),
+        heroSubhead: t(firstSentence(d.heroSubhead), 200), heroSubhead_fr: t(firstSentence(d.heroSubhead_fr), 200)
     };
 }
 
@@ -315,7 +338,7 @@ function googleFix({ lang2, ...r }, google) {
     if (!g) return r;
     const out = { ...r, rating: Math.max(1, Math.min(5, g.rating || r.rating)) };
     const own = g.text.length > 600 ? `${g.text.slice(0, 597).replace(/\s+\S*$/, '')}…` : g.text;
-    if (g.lang === (lang2 === 'es' ? 'es' : 'fr')) out.quote_fr = own; else if (g.lang === 'en') out.quote = own;
+    if (g.lang === (['es', 'ko'].includes(lang2) ? lang2 : 'fr')) out.quote_fr = own; else if (g.lang === 'en') out.quote = own;
     return out;
 }
 
@@ -462,6 +485,18 @@ function mountDemos(app, { verifyToken }) {
     router.post('/hero-video', verifyToken, staff, async (req, res) => {
         try { res.json({ success: true, ...(await require('./hero-video').compressHeroVideo(req.body || {})) }); }
         catch (e) { console.error('[Demo hero video]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
+    });
+
+    // Hero video generated by Veo (staff click per demo only): GET = prompt + cost before the run, POST = start, /poll = finish
+    const veoErr = (res, e) => { console.error('[Hero Veo]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); };
+    router.get('/:id/hero-veo', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, ...(await require('./hero-veo').info(req.params.id)) }); } catch (e) { veoErr(res, e); }
+    });
+    router.post('/:id/hero-veo', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, job: await require('./hero-veo').start(req.params.id, req.user, req.body || {}) }); } catch (e) { veoErr(res, e); }
+    });
+    router.post('/:id/hero-veo/poll', verifyToken, staff, async (req, res) => {
+        try { res.json({ success: true, job: await require('./hero-veo').poll(req.params.id) }); } catch (e) { veoErr(res, e); }
     });
 
     // Live AI agent of a demo (public: website chat + "Test the agent"), rate limited in agent.js

@@ -106,7 +106,13 @@ async function saveChannel(projectId, input) {
         aiEnabled: input.aiEnabled !== false,
         updatedAt: nowIso()
     };
-    if (input.accessToken) data.accessToken = String(input.accessToken).trim();
+    if (input.accessToken) {
+        data.accessToken = String(input.accessToken).trim();
+        // A new token (reconnection) clears what Meta reported about the old access
+        if (input.metaUserId || type === 'whatsapp') { data.lastError = null; data.health = { broken: false, sticky: false, error: null, checkedAt: nowIso() }; }
+    }
+    // Facebook user (app-scoped id) who connected the channel: Meta's deauthorize / data deletion callbacks name them
+    if (input.metaUserId) data.metaUserId = String(input.metaUserId);
     if (input.twilioAccountSid) data.twilioAccountSid = String(input.twilioAccountSid).trim();
     if (input.twilioAuthToken) data.twilioAuthToken = String(input.twilioAuthToken).trim();
     if (type === 'whatsapp' && input.wabaId !== undefined) data.wabaId = String(input.wabaId || '').replace(/[^\d]/g, '') || null;

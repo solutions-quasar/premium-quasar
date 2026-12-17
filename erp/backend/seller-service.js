@@ -7,11 +7,14 @@
  *   with strict anti-toll-fraud lead verification.
  */
 const twilio = require('twilio');
+const axios = require('axios');
 const { admin, db } = require('./firebase-admin');
 const twilioService = require('./twilio-service');
+const smsPool = require('./sms-pool-service');
 
 const PUBLIC_URL = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
 const VALID_CALL_STATUSES = new Set(['TO_CALL', 'NO_ANSWER', 'CALLBACK', 'BOOKED', 'NOT_INTERESTED']);
+const VALID_PIPELINE_STATUSES = new Set(['NEW', 'APPROVED', 'CONTACTED', 'REPLIED', 'INTERESTED', 'NURTURING', 'MEETING_SCHEDULED', 'CLIENT', 'ARCHIVED']);
 
 function cleanStr(v, max = 500) {
     return String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().slice(0, max);
@@ -73,14 +76,73 @@ function requireStaff(req, res) {
 
 function getSellerContext(req, res) {
     if (req.user?.role === 'external_seller' && req.user?.sellerId) {
-        return { sellerId: String(req.user.sellerId), isStaff: false, email: req.user.email || '' };
+        return {
+            sellerId: String(req.user.sellerId),
+            isStaff: false,
+            uid: String(req.user.uid || ''),
+            name: String(req.user.name || req.user.displayName || ''),
+            email: req.user.email || ''
+        };
     }
     if (req.user?.staff === true) {
         const previewId = req.query.sellerId ? String(req.query.sellerId) : null;
-        return { sellerId: previewId, isStaff: true, email: req.user.email || '' };
+        return {
+            sellerId: previewId,
+            isStaff: true,
+            uid: String(req.user.uid || ''),
+            name: String(req.user.name || req.user.displayName || ''),
+            email: req.user.email || ''
+        };
     }
     res.status(403).json({ success: false, error: 'Accès non autorisé.' });
     return null;
+}
+
+// The team member a signed-in ERP account belongs to: sellerUid, then email, then name.
+// Cached a few minutes; null when the account has no team record.
+const ownMemberCache = new Map();
+async function findOwnTeamMember(user) {
+    const uid = String(user?.uid || '');
+    const hit = ownMemberCache.get(uid);
+    if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.member;
+    const pick = (snap) => (snap && !snap.empty ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null);
+    const team = db.collection('team');
+    let member = uid ? pick(await team.where('sellerUid', '==', uid).limit(1).get()) : null;
+    const email = String(user?.email || '').trim();
+    if (!member && email) {
+        member = pick(await team.where('email', '==', email).limit(1).get())
+            || (email.toLowerCase() !== email ? pick(await team.where('email', '==', email.toLowerCase()).limit(1).get()) : null);
+    }
+    if (!member) {
+        // Last resort: same email in another case, else the account's name when exactly one member has it
+        // (e.g. a team record still on an old email while the person signs in with the company one)
+        const norm = (v) => String(v || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ');
+        const all = (await team.get()).docs;
+        let d = email ? all.find(x => norm(x.data().email) === norm(email)) : null;
+        const name = norm(user?.name);
+        if (!d && name) {
+            const same = all.filter(x => norm(x.data().name) === name);
+            if (same.length === 1) d = same[0];
+        }
+        member = d ? { id: d.id, ...d.data() } : null;
+    }
+    ownMemberCache.set(uid, { at: Date.now(), member });
+    return member;
+}
+
+// Whose leads the Espace vendeur shows. Everyone sees only their own assignments;
+// a Sales Manager may open another seller's list with ?sellerId=.
+async function resolveSellerScope(req, ctx) {
+    if (!ctx.isStaff) return { sellerId: ctx.sellerId, own: null };
+    const own = await findOwnTeamMember(req.user);
+    const canPreview = own?.role === 'Sales Manager';
+    const sellerId = (ctx.sellerId && canPreview) ? ctx.sellerId : (own?.id || null);
+    return { sellerId, own };
+}
+
+function resolveAuthorLabel(ctx, lead) {
+    if (ctx.isStaff) return cleanStr(ctx.name || ctx.email || 'Équipe Quasar', 80);
+    return cleanStr(lead?.assignedSellerName || ctx.name || ctx.email || 'Vendeur', 80);
 }
 
 async function verifySellerActive(sellerId) {
@@ -275,7 +337,7 @@ function mountSellerPortal(app, { verifyToken }) {
 
                 const smsBody = cleanStr(customSmsText, 1200) || defaultBody;
                 try {
-                    smsResult = await twilioService.sendSms(sellerPhone, smsBody);
+                    smsResult = await twilioService.sendSms(sellerPhone, smsBody, { dncExempt: 'staff' });
                 } catch (smsErr) {
                     console.warn('[SellerAssign] SMS failed:', smsErr.message);
                     smsResult = { error: smsErr.message };
@@ -304,9 +366,10 @@ function mountSellerPortal(app, { verifyToken }) {
             if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
                 return res.status(403).json({ success: false, error: 'Votre accès vendeur a été désactivé.' });
             }
+            const scope = await resolveSellerScope(req, ctx);
             let name = ctx.email;
-            if (ctx.sellerId) {
-                const snap = await db.collection('team').doc(ctx.sellerId).get();
+            if (scope.sellerId) {
+                const snap = await db.collection('team').doc(scope.sellerId).get();
                 if (snap.exists) name = snap.data().name || name;
             }
             const voiceReady = Boolean(
@@ -317,8 +380,9 @@ function mountSellerPortal(app, { verifyToken }) {
             );
             res.json({
                 success: true,
-                sellerId: ctx.sellerId,
+                sellerId: scope.sellerId,
                 isStaff: ctx.isStaff,
+                unlinked: ctx.isStaff && !scope.sellerId,
                 name,
                 email: ctx.email,
                 voiceReady
@@ -335,13 +399,10 @@ function mountSellerPortal(app, { verifyToken }) {
             if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
                 return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
             }
-            let q;
-            if (ctx.sellerId) {
-                q = db.collection('leads').where('assignedSellerId', '==', ctx.sellerId);
-            } else {
-                // Admin preview without specific sellerId: show recently assigned leads
-                q = db.collection('leads').where('assignedSellerId', '!=', null).limit(100);
-            }
+            // Strictly per person: never the whole team's assignments
+            const { sellerId } = await resolveSellerScope(req, ctx);
+            if (!sellerId) return res.json({ success: true, leads: [], unlinked: true });
+            const q = db.collection('leads').where('assignedSellerId', '==', sellerId);
             const [leadsSnap, demosSnap] = await Promise.all([
                 q.get(),
                 db.collection('demos').get()
@@ -363,6 +424,176 @@ function mountSellerPortal(app, { verifyToken }) {
             res.json({ success: true, leads });
         } catch (e) {
             console.error('[SellerLeads]', e);
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    // Reuse existing demos/tracking.history() strictly scoped to this seller's assigned leads
+    app.get('/api/seller/leads/:id/views', verifyToken, async (req, res) => {
+        const ctx = getSellerContext(req, res);
+        if (!ctx) return;
+        try {
+            if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
+                return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
+            }
+            const leadSnap = await db.collection('leads').doc(String(req.params.id)).get();
+            if (!leadSnap.exists) return res.status(404).json({ success: false, error: 'Lead introuvable.' });
+            const lead = leadSnap.data();
+            if (!ctx.isStaff && lead.assignedSellerId !== ctx.sellerId) {
+                return res.status(403).json({ success: false, error: 'Ce prospect ne vous est pas attribué.' });
+            }
+
+            const demoSnap = await db.collection('demos').where('leadId', '==', String(req.params.id)).limit(5).get();
+            const demoIds = demoSnap.docs.map(d => d.id);
+            if (!demoIds.length) return res.json({ success: true, items: [] });
+
+            const tracking = require('./demos/tracking');
+            const results = await Promise.all(demoIds.map(id => tracking.history({ demoId: id, limit: 100 })));
+            const items = results.flatMap(r => r.items || [])
+                .map(i => ({ ...i, leadId: String(req.params.id) }))
+                .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+                .slice(0, 120);
+            res.json({ success: true, items });
+        } catch (e) {
+            console.error('[SellerLeadViews]', e);
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    app.get('/api/seller/views-history', verifyToken, async (req, res) => {
+        const ctx = getSellerContext(req, res);
+        if (!ctx) return;
+        try {
+            if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
+                return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
+            }
+            const filterDemoId = String(req.query.demo || '').trim();
+            const leadsQuery = ctx.sellerId
+                ? db.collection('leads').where('assignedSellerId', '==', ctx.sellerId)
+                : db.collection('leads').where('assignedSellerId', '!=', null).limit(100);
+            const [leadsSnap, demosSnap] = await Promise.all([
+                leadsQuery.get(),
+                db.collection('demos').select('leadId', 'clinicName', 'slug').get()
+            ]);
+
+            const leadsById = {};
+            leadsSnap.forEach(d => { leadsById[d.id] = { id: d.id, ...d.data() }; });
+
+            const allowedDemoToLead = {};
+            const sellerDemos = [];
+            demosSnap.forEach(d => {
+                const lid = d.get('leadId');
+                if (lid && leadsById[lid]) {
+                    allowedDemoToLead[d.id] = lid;
+                    sellerDemos.push({
+                        id: d.id,
+                        leadId: lid,
+                        name: d.get('clinicName') || leadsById[lid].business_name || d.get('slug') || d.id
+                    });
+                }
+            });
+
+            if (!sellerDemos.length) return res.json({ success: true, items: [], demos: [] });
+            if (filterDemoId && !allowedDemoToLead[filterDemoId]) {
+                return res.status(403).json({ success: false, error: 'Démo non attribuée.' });
+            }
+
+            const tracking = require('./demos/tracking');
+            const { items: rawItems } = await tracking.history({ demoId: filterDemoId || '', limit: 350 });
+            const items = (rawItems || [])
+                .filter(i => Boolean(allowedDemoToLead[i.demoId]))
+                .map(i => ({ ...i, leadId: allowedDemoToLead[i.demoId] }))
+                .slice(0, 200);
+
+            sellerDemos.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+            res.json({ success: true, items, demos: sellerDemos });
+        } catch (e) {
+            console.error('[SellerViewsHistory]', e);
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    // Reuse existing demos/tracking.history() strictly scoped to this seller's assigned leads
+    app.get('/api/seller/leads/:id/views', verifyToken, async (req, res) => {
+        const ctx = getSellerContext(req, res);
+        if (!ctx) return;
+        try {
+            if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
+                return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
+            }
+            const leadSnap = await db.collection('leads').doc(String(req.params.id)).get();
+            if (!leadSnap.exists) return res.status(404).json({ success: false, error: 'Lead introuvable.' });
+            const lead = leadSnap.data();
+            if (!ctx.isStaff && lead.assignedSellerId !== ctx.sellerId) {
+                return res.status(403).json({ success: false, error: 'Ce prospect ne vous est pas attribué.' });
+            }
+
+            const demoSnap = await db.collection('demos').where('leadId', '==', String(req.params.id)).limit(5).get();
+            const demoIds = demoSnap.docs.map(d => d.id);
+            if (!demoIds.length) return res.json({ success: true, items: [] });
+
+            const tracking = require('./demos/tracking');
+            const results = await Promise.all(demoIds.map(id => tracking.history({ demoId: id, limit: 100 })));
+            const items = results.flatMap(r => r.items || [])
+                .map(i => ({ ...i, leadId: String(req.params.id) }))
+                .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+                .slice(0, 120);
+            res.json({ success: true, items });
+        } catch (e) {
+            console.error('[SellerLeadViews]', e);
+            res.status(500).json({ success: false, error: e.message });
+        }
+    });
+
+    app.get('/api/seller/views-history', verifyToken, async (req, res) => {
+        const ctx = getSellerContext(req, res);
+        if (!ctx) return;
+        try {
+            if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
+                return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
+            }
+            const filterDemoId = String(req.query.demo || '').trim();
+            const leadsQuery = ctx.sellerId
+                ? db.collection('leads').where('assignedSellerId', '==', ctx.sellerId)
+                : db.collection('leads').where('assignedSellerId', '!=', null).limit(100);
+            const [leadsSnap, demosSnap] = await Promise.all([
+                leadsQuery.get(),
+                db.collection('demos').select('leadId', 'clinicName', 'slug').get()
+            ]);
+
+            const leadsById = {};
+            leadsSnap.forEach(d => { leadsById[d.id] = { id: d.id, ...d.data() }; });
+
+            const allowedDemoToLead = {};
+            const sellerDemos = [];
+            demosSnap.forEach(d => {
+                const lid = d.get('leadId');
+                if (lid && leadsById[lid]) {
+                    allowedDemoToLead[d.id] = lid;
+                    sellerDemos.push({
+                        id: d.id,
+                        leadId: lid,
+                        name: d.get('clinicName') || leadsById[lid].business_name || d.get('slug') || d.id
+                    });
+                }
+            });
+
+            if (!sellerDemos.length) return res.json({ success: true, items: [], demos: [] });
+            if (filterDemoId && !allowedDemoToLead[filterDemoId]) {
+                return res.status(403).json({ success: false, error: 'Démo non attribuée.' });
+            }
+
+            const tracking = require('./demos/tracking');
+            const { items: rawItems } = await tracking.history({ demoId: filterDemoId || '', limit: 350 });
+            const items = (rawItems || [])
+                .filter(i => Boolean(allowedDemoToLead[i.demoId]))
+                .map(i => ({ ...i, leadId: allowedDemoToLead[i.demoId] }))
+                .slice(0, 200);
+
+            sellerDemos.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+            res.json({ success: true, items, demos: sellerDemos });
+        } catch (e) {
+            console.error('[SellerViewsHistory]', e);
             res.status(500).json({ success: false, error: e.message });
         }
     });
@@ -468,7 +699,7 @@ function mountSellerPortal(app, { verifyToken }) {
             }
 
             const nowIso = new Date().toISOString();
-            const author = lead.assignedSellerName || ctx.email || 'Vendeur';
+            const author = resolveAuthorLabel(ctx, lead);
             const msgs = Array.isArray(convData.messages) ? [...convData.messages] : [];
             const newMsg = {
                 role: 'assistant',
@@ -536,7 +767,7 @@ function mountSellerPortal(app, { verifyToken }) {
             notes.push({
                 id: `n_${Date.now()}`,
                 text: `Lien de la démo envoyé par SMS au prospect (${demoUrl}).`,
-                author: lead.assignedSellerName || ctx.email || 'Vendeur',
+                author: resolveAuthorLabel(ctx, lead),
                 createdAt: new Date().toISOString()
             });
             await leadRef.set({ sellerNotes: notes.slice(-50), updated_at: new Date().toISOString() }, { merge: true });
@@ -563,7 +794,7 @@ function mountSellerPortal(app, { verifyToken }) {
                 return res.status(403).json({ success: false, error: 'Ce prospect ne vous est pas attribué.' });
             }
 
-            const { note, callStatus, callbackAt } = req.body || {};
+            const { note, callStatus, callbackAt, pipelineStatus } = req.body || {};
             const patch = { updated_at: new Date().toISOString() };
             const notes = Array.isArray(lead.sellerNotes) ? [...lead.sellerNotes] : [];
 
@@ -572,7 +803,7 @@ function mountSellerPortal(app, { verifyToken }) {
                 notes.push({
                     id: `n_${Date.now()}`,
                     text: cleanNote,
-                    author: lead.assignedSellerName || ctx.email || 'Vendeur',
+                    author: resolveAuthorLabel(ctx, lead),
                     createdAt: new Date().toISOString()
                 });
                 patch.sellerNotes = notes.slice(-50);
@@ -581,16 +812,68 @@ function mountSellerPortal(app, { verifyToken }) {
             if (callStatus && VALID_CALL_STATUSES.has(callStatus)) {
                 patch.sellerCallStatus = callStatus;
             }
+            if (ctx.isStaff && pipelineStatus && VALID_PIPELINE_STATUSES.has(pipelineStatus)) {
+                patch.status = pipelineStatus;
+            }
             if (callbackAt !== undefined) {
                 patch.sellerCallbackAt = callbackAt ? cleanStr(callbackAt, 60) : null;
             }
 
             await leadRef.set(patch, { merge: true });
-            res.json({ success: true, sellerNotes: patch.sellerNotes || notes, sellerCallStatus: patch.sellerCallStatus || lead.sellerCallStatus || 'TO_CALL' });
+            res.json({
+                success: true,
+                sellerNotes: patch.sellerNotes || notes,
+                sellerCallStatus: patch.sellerCallStatus || lead.sellerCallStatus || 'TO_CALL',
+                status: patch.status || lead.status || 'NEW'
+            });
         } catch (e) {
             res.status(500).json({ success: false, error: e.message });
         }
     });
+
+    // Call recording made in the browser (staff or external seller): the audio goes through the server,
+    // which checks the lead is the seller's own, then keeps it in Storage (sellers have no Storage access)
+    app.post('/api/seller/leads/:id/call-recording', verifyToken,
+        require('express').raw({ type: () => true, limit: '40mb' }),
+        async (req, res) => {
+            const ctx = getSellerContext(req, res);
+            if (!ctx) return;
+            try {
+                const leadId = String(req.params.id);
+                const snap = await db.collection('leads').doc(leadId).get();
+                if (!snap.exists) return res.status(404).json({ success: false, error: 'Lead introuvable.' });
+                if (!ctx.isStaff && snap.data().assignedSellerId !== ctx.sellerId) {
+                    return res.status(403).json({ success: false, error: 'Ce prospect ne vous est pas attribué.' });
+                }
+                // Cloud Functions has already read the body (req.rawBody); locally express.raw fills req.body
+                const buf = Buffer.isBuffer(req.body) && req.body.length ? req.body : (Buffer.isBuffer(req.rawBody) ? req.rawBody : null);
+                if (!buf || buf.length < 500) return res.status(400).json({ success: false, error: 'Enregistrement vide.' });
+                const type = String(req.get('content-type') || 'audio/webm').split(';')[0].trim();
+                if (!/^audio\//.test(type)) return res.status(400).json({ success: false, error: 'Format audio attendu.' });
+                const ext = /ogg/.test(type) ? 'ogg' : /mp4|m4a|aac/.test(type) ? 'm4a' : 'webm';
+                const bucket = process.env.DEMO_IMAGE_BUCKET || 'quasar-erp-b26d5.firebasestorage.app';
+                const path = `call_recordings/${leadId.replace(/[^\w-]/g, '_')}/${new Date().toISOString().replace(/[:.]/g, '-')}_${(ctx.sellerId || ctx.uid || 'staff').replace(/[^\w-]/g, '_').slice(0, 40)}.${ext}`;
+                const token = require('crypto').randomUUID();
+                await admin.storage().bucket(bucket).file(path).save(buf, {
+                    resumable: false,
+                    metadata: {
+                        contentType: type,
+                        metadata: {
+                            firebaseStorageDownloadTokens: token,
+                            leadId,
+                            by: ctx.isStaff ? `staff:${ctx.uid}` : `seller:${ctx.sellerId}`,
+                            durationSec: String(parseInt(req.query.durationSec, 10) || 0),
+                            provider: cleanStr(req.query.provider || '', 20)
+                        }
+                    }
+                });
+                const url = `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+                res.json({ success: true, url, path, sizeKb: Math.round(buf.length / 1024) });
+            } catch (e) {
+                console.error('[Call recording upload]', e.message);
+                res.status(500).json({ success: false, error: e.message });
+            }
+        });
 
     app.post('/api/seller/leads/:id/call-log', verifyToken, async (req, res) => {
         const ctx = getSellerContext(req, res);
@@ -603,20 +886,26 @@ function mountSellerPortal(app, { verifyToken }) {
             if (!ctx.isStaff && lead.assignedSellerId !== ctx.sellerId) {
                 return res.status(403).json({ success: false, error: 'Ce prospect ne vous est pas attribué.' });
             }
-            const { durationSec = 0, status = 'completed' } = req.body || {};
+            const { durationSec = 0, status = 'completed', recordingUrl = '', recordingPath = '', recordingKb = 0 } = req.body || {};
+            const recOk = /^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/quasar-erp-b26d5[^/]*\/o\/call_recordings%2F/.test(String(recordingUrl));
+            const nowIso = new Date().toISOString();
             const logs = Array.isArray(lead.sellerCallLogs) ? [...lead.sellerCallLogs] : [];
             logs.push({
                 id: `c_${Date.now()}`,
                 durationSec: Math.max(0, parseInt(durationSec, 10) || 0),
                 status: cleanStr(status, 40),
-                caller: lead.assignedSellerName || ctx.email || 'Vendeur',
-                createdAt: new Date().toISOString()
+                caller: resolveAuthorLabel(ctx, lead),
+                createdAt: nowIso,
+                ...(recOk ? { recordingUrl: String(recordingUrl).slice(0, 1000), recordingPath: cleanStr(recordingPath, 300), recordingKb: Math.max(0, parseInt(recordingKb, 10) || 0) } : {})
             });
             await leadRef.set({
                 sellerCallLogs: logs.slice(-30),
-                lastSellerCallAt: new Date().toISOString()
+                lastSellerCallAt: nowIso,
+                last_call_date: nowIso,
+                last_contact_channel: 'phone',
+                updated_at: nowIso
             }, { merge: true });
-            res.json({ success: true, sellerCallLogs: logs.slice(-30) });
+            res.json({ success: true, sellerCallLogs: logs.slice(-30), last_call_date: nowIso });
         } catch (e) {
             res.status(500).json({ success: false, error: e.message });
         }
@@ -639,7 +928,7 @@ function mountSellerPortal(app, { verifyToken }) {
             notes.push({
                 id: `n_${Date.now()}`,
                 text: `RDV appel de découverte réservé${fmt ? ` (${fmt})` : ''}.`,
-                author: lead.assignedSellerName || ctx.email || 'Vendeur',
+                author: resolveAuthorLabel(ctx, lead),
                 createdAt: new Date().toISOString()
             });
 
@@ -679,7 +968,8 @@ function mountSellerPortal(app, { verifyToken }) {
             }
             const AccessToken = twilio.jwt.AccessToken;
             const VoiceGrant = AccessToken.VoiceGrant;
-            const identity = ctx.isStaff ? 'staff_preview' : `seller_${ctx.sellerId}`;
+            const staffKey = cleanStr(ctx.uid || ctx.email || 'admin', 40).replace(/[^a-zA-Z0-9_-]/g, '_') || 'admin';
+            const identity = ctx.isStaff ? `staff_${staffKey}` : `seller_${ctx.sellerId}`;
             const token = new AccessToken(sid, apiKey, apiSecret, { identity, ttl: 3600 });
             token.addGrant(new VoiceGrant({ outgoingApplicationSid: appSid, incomingAllow: false }));
             res.json({ success: true, token: token.toJwt(), identity });
@@ -688,11 +978,190 @@ function mountSellerPortal(app, { verifyToken }) {
         }
     });
 
-    // Twilio Webhook for outgoing browser calls — strict anti-toll-fraud validation
-    app.post('/api/seller/voice/twiml', async (req, res) => {
+    // ---------------- TELNYX WEBRTC (US Outbound Browser Calls) ----------------
+
+    let cachedTelnyxCred = { connectionId: null, credentialId: null };
+
+    async function getOrCreateTelnyxCredentialId(apiKey, connectionId, forceRecreate = false) {
+        if (!forceRecreate && cachedTelnyxCred.connectionId === connectionId && cachedTelnyxCred.credentialId) {
+            return cachedTelnyxCred.credentialId;
+        }
+        const cfgRef = db.collection('settings').doc('telnyx_webrtc_config');
+        if (!forceRecreate) {
+            const snap = await cfgRef.get();
+            if (snap.exists) {
+                const d = snap.data();
+                if (d.connectionId === connectionId && d.credentialId) {
+                    cachedTelnyxCred = { connectionId, credentialId: d.credentialId };
+                    return d.credentialId;
+                }
+            }
+        }
+        const createRes = await axios.post(
+            'https://api.telnyx.com/v2/telephony_credentials',
+            { connection_id: String(connectionId), name: 'quasar-erp-webrtc' },
+            { headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, timeout: 12000 }
+        );
+        const credentialId = createRes.data?.data?.id;
+        if (!credentialId) throw new Error('Impossible de créer la credential Telnyx WebRTC.');
+        cachedTelnyxCred = { connectionId, credentialId };
+        await cfgRef.set({ connectionId, credentialId, updatedAt: new Date().toISOString() }, { merge: true });
+        return credentialId;
+    }
+
+    async function fetchTelnyxWebRtcJwt(apiKey, credentialId) {
+        const tokRes = await axios.post(
+            `https://api.telnyx.com/v2/telephony_credentials/${encodeURIComponent(credentialId)}/token`,
+            {},
+            { headers: { Authorization: `Bearer ${apiKey}` }, responseType: 'text', timeout: 12000 }
+        );
+        const raw = typeof tokRes.data === 'string' ? tokRes.data.trim() : '';
+        if (raw.startsWith('{')) {
+            const parsed = JSON.parse(raw);
+            return parsed?.data?.token || parsed?.token || '';
+        }
+        return raw;
+    }
+
+    async function resolveUsTelnyxCaller(lead) {
+        let pool = smsPool.DEFAULT_US_TELNYX_PHONES;
+        try {
+            const cfgSnap = await db.collection('settings').doc('sms_sequence_config').get();
+            const custom = cfgSnap.exists ? cfgSnap.data()?.usTelnyxPhones : null;
+            if (Array.isArray(custom) && custom.length) pool = custom;
+        } catch (_) { /* fallback to default pool */ }
+
+        const activePool = pool.filter(p => p && p.active !== false && p.number);
+        const norm = (n) => toNorthAmericaE164(n) || String(n || '').trim();
+
+        // 1. Sticky sender: reuse the exact local Telnyx number that already texted this prospect
+        const stickyRaw = lead?.smsFromNumber || lead?.lastSmsFrom || '';
+        if (stickyRaw) {
+            const sticky = norm(stickyRaw);
+            const match = activePool.find(p => norm(p.number) === sticky);
+            if (match) return { number: norm(match.number), label: match.label || match.state || 'Telnyx US' };
+        }
+
+        // 2. Match by prospect US state (2-letter code or full state name)
+        const stateRaw = String(lead?.state || '').trim().toUpperCase();
+        const STATE_ALIASES = {
+            TEXAS: 'TX', FLORIDA: 'FL', GEORGIA: 'GA', 'NORTH CAROLINA': 'NC',
+            ARIZONA: 'AZ', TENNESSEE: 'TN', PENNSYLVANIA: 'PA'
+        };
+        const stateCode = STATE_ALIASES[stateRaw] || stateRaw.slice(0, 2);
+        if (stateCode) {
+            const byState = activePool.find(p => String(p.state || '').trim().toUpperCase() === stateCode);
+            if (byState) return { number: norm(byState.number), label: byState.label || stateCode };
+        }
+
+        // 3. Default primary US number
+        const fallbackNum = process.env.TELNYX_PHONE_NUMBER || '+18327436292';
+        const fallbackEntry = activePool.find(p => norm(p.number) === norm(fallbackNum));
+        return { number: norm(fallbackNum), label: fallbackEntry?.label || 'Houston, TX' };
+    }
+
+    app.get('/api/seller/voice/telnyx-token', verifyToken, async (req, res) => {
+        const ctx = getSellerContext(req, res);
+        if (!ctx) return;
+        try {
+            if (!ctx.isStaff && !(await verifySellerActive(ctx.sellerId))) {
+                return res.status(403).json({ success: false, error: 'Accès vendeur désactivé.' });
+            }
+            const apiKey = process.env.TELNYX_API_KEY;
+            const connectionId = process.env.TELNYX_WEBRTC_CONNECTION_ID || '';
+            if (!apiKey || !connectionId) {
+                return res.status(503).json({
+                    success: false,
+                    fallback: 'twilio',
+                    error: 'Telnyx WebRTC non configuré (TELNYX_WEBRTC_CONNECTION_ID requis).'
+                });
+            }
+
+            // Load lead (for anti-toll-fraud check + local state/sticky Caller ID matching)
+            const toRaw = String(req.query.to || '');
+            const leadId = String(req.query.leadId || '');
+            let leadData = null;
+            if (leadId) {
+                const snap = await db.collection('leads').doc(leadId).get();
+                if (snap.exists) leadData = snap.data();
+            }
+
+            if (toRaw) {
+                const e164 = toNorthAmericaE164(toRaw);
+                if (!e164) {
+                    return res.status(400).json({ success: false, error: 'Numéro invalide (+1 Amérique du Nord requis).' });
+                }
+                if (!ctx.isStaff) {
+                    const target10 = digitsOnly(e164).slice(-10);
+                    const l10 = leadData ? digitsOnly(leadData.phone || leadData.phone_number).slice(-10) : '';
+                    const authorized = Boolean(leadData && leadData.assignedSellerId === ctx.sellerId && l10 === target10);
+                    if (!authorized) {
+                        return res.status(403).json({ success: false, error: 'Ce numéro ne correspond pas à un prospect qui vous est attribué.' });
+                    }
+                }
+            }
+
+            let credentialId = await getOrCreateTelnyxCredentialId(apiKey, connectionId, false);
+            let jwt = '';
+            try {
+                jwt = await fetchTelnyxWebRtcJwt(apiKey, credentialId);
+            } catch (err) {
+                if (err.response?.status === 404) {
+                    credentialId = await getOrCreateTelnyxCredentialId(apiKey, connectionId, true);
+                    jwt = await fetchTelnyxWebRtcJwt(apiKey, credentialId);
+                } else {
+                    throw err;
+                }
+            }
+            if (!jwt) throw new Error('Token Telnyx WebRTC vide.');
+
+            const caller = await resolveUsTelnyxCaller(leadData);
+            res.json({
+                success: true,
+                token: jwt,
+                callerNumber: caller.number,
+                callerLabel: caller.label,
+                callerName: 'Solutions Quasar',
+                provider: 'telnyx'
+            });
+        } catch (e) {
+            console.error('[TelnyxWebRTCToken]', e.response?.data || e.message);
+            res.status(500).json({ success: false, fallback: 'twilio', error: e.message });
+        }
+    });
+
+    const VOICE_HOOK_BASE = process.env.SMS_LINE_WEBHOOK_BASE || 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api';
+
+    function verifyTwilioWebhook(req, webhookPath) {
+        const expectedSid = process.env.TWILIO_ACCOUNT_SID;
+        if (expectedSid && req.body?.AccountSid && req.body.AccountSid !== expectedSid) {
+            return false;
+        }
+        const authToken = process.env.TWILIO_AUTH_TOKEN;
+        if (!authToken) return true; // API-key-only local env without AuthToken
+        const sig = req.get('X-Twilio-Signature');
+        if (!sig) return false;
+        const candidates = new Set([
+            `${VOICE_HOOK_BASE}${webhookPath}`,
+            `${VOICE_HOOK_BASE}${webhookPath.replace(/^\/api/, '')}`,
+            `https://${req.get('host')}${req.originalUrl}`,
+            `${req.protocol}://${req.get('host')}${req.originalUrl}`
+        ]);
+        for (const url of candidates) {
+            if (twilio.validateRequest(authToken, sig, url, req.body || {})) return true;
+        }
+        return false;
+    }
+
+    // Twilio Webhook for outgoing browser calls — strict anti-toll-fraud + signature validation
+    app.post(['/api/seller/voice/twiml', '/seller/voice/twiml'], async (req, res) => {
         const VoiceResponse = twilio.twiml.VoiceResponse;
         const vr = new VoiceResponse();
         try {
+            if (!verifyTwilioWebhook(req, '/api/seller/voice/twiml')) {
+                console.warn('[SellerVoiceTwiML] Rejected unsigned or invalid Twilio webhook request');
+                return res.status(403).type('text/plain').send('Forbidden');
+            }
             const fromClient = String(req.body?.From || '');
             const toRaw = String(req.body?.To || '');
             const leadId = String(req.body?.leadId || '');
@@ -703,7 +1172,7 @@ function mountSellerPortal(app, { verifyToken }) {
                 return res.type('text/xml').send(vr.toString());
             }
 
-            const isStaffCall = fromClient === 'client:staff_preview';
+            const isStaffCall = fromClient === 'client:staff_preview' || /^client:staff_[a-zA-Z0-9_-]{1,64}$/.test(fromClient);
             const sellerMatch = fromClient.match(/^client:seller_(.+)$/);
             if (!isStaffCall && !sellerMatch) {
                 vr.say({ language: 'fr-CA' }, 'Appel non autorisé.');
@@ -746,8 +1215,6 @@ function mountSellerPortal(app, { verifyToken }) {
 
     // ---------------- TWILIO INCOMING CALL ROUTING (Prospect → Assigned Seller GSM + Instant SMS + Whisper) ----------------
 
-    const VOICE_HOOK_BASE = process.env.SMS_LINE_WEBHOOK_BASE || 'https://us-central1-quasar-erp-b26d5.cloudfunctions.net/api';
-
     app.post('/api/seller/voice/whisper', (req, res) => {
         const vr = new twilio.twiml.VoiceResponse();
         const company = cleanStr(req.query.company || 'Prospect', 60);
@@ -755,7 +1222,7 @@ function mountSellerPortal(app, { verifyToken }) {
         res.type('text/xml').send(vr.toString());
     });
 
-    app.post('/api/seller/voice/incoming', async (req, res) => {
+    app.post(['/api/seller/voice/incoming', '/seller/voice/incoming'], async (req, res) => {
         const vr = new twilio.twiml.VoiceResponse();
         try {
             const fromRaw = String(req.body?.From || '');
@@ -795,11 +1262,12 @@ function mountSellerPortal(app, { verifyToken }) {
                 // Instant SMS banner to seller's phone while it rings
                 twilioService.sendSms(
                     seller.phone,
-                    `📞 Appel entrant Quasar : ${company}${lead.city ? ` (${lead.city})` : ''} · ${from}\nFiche : ${cardUrl}`
+                    `📞 Appel entrant Quasar : ${company}${lead.city ? ` (${lead.city})` : ''} · ${from}\nFiche : ${cardUrl}`,
+                    { dncExempt: 'staff' }
                 ).catch(err => console.warn('[SellerIncoming] Alert SMS failed:', err.message));
             } else if (fallbackAdmin && cfg.adminAlertsEnabled !== false) {
                 const label = lead ? `${lead.business_name || lead.name}${lead.city ? ` (${lead.city})` : ''}` : from;
-                twilioService.sendSms(fallbackAdmin, `📞 Appel entrant sur ${toRaw} : ${label} (${from})`).catch(() => {});
+                twilioService.sendSms(fallbackAdmin, `📞 Appel entrant sur ${toRaw} : ${label} (${from})`, { dncExempt: 'staff' }).catch(() => {});
             }
 
             if (!forwardTo) {
@@ -845,7 +1313,8 @@ function mountSellerPortal(app, { verifyToken }) {
             const cardUrl = leadId ? `${PUBLIC_URL}/erp/#seller?lead=${encodeURIComponent(leadId)}` : `${PUBLIC_URL}/erp/#seller`;
             twilioService.sendSms(
                 sellerPhone,
-                `📞 Appel manqué Quasar : ${company} (${from}) vient de rappeler. Fiche : ${cardUrl}`
+                `📞 Appel manqué Quasar : ${company} (${from}) vient de rappeler. Fiche : ${cardUrl}`,
+                { dncExempt: 'staff' }
             ).catch(() => {});
         }
         vr.say({ language: 'fr-CA' }, 'Bonjour, Solutions Quasar ne peut prendre votre appel pour le moment. Veuillez laisser votre nom et un court message après le bip.');

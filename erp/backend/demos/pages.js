@@ -1,8 +1,8 @@
 /**
  * Pages of a demo, as in the website offer: Home, main service page, About, Contact (ERP › Démos Web › Pages).
  *   POST /api/demos/pages      { demo, mode: 'offer' | 'all' }   → { pages }  'all' = one page for every service
- * Second language of a demo (the *_fr fields): French, or Spanish for US businesses (demo.lang2 === 'es').
- *   POST /api/demos/translate  { demo, to: 'es' | 'fr' }         → { demo }   only the second-language texts change
+ * Second language of a demo (the *_fr fields): French, Spanish for US businesses (demo.lang2 === 'es'), or Korean ('ko').
+ *   POST /api/demos/translate  { demo, to: 'es' | 'fr' | 'ko' }         → { demo }   only the second-language texts change
  * Nothing is saved here: the editor shows the result, the team saves.
  */
 const OpenAI = require('openai');
@@ -13,8 +13,8 @@ const err = (m, status = 400) => Object.assign(new Error(m), { status });
 const S = { type: 'string' };
 const obj = (properties) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
 const slugify = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
-const L2 = (d) => (d.lang2 === 'es' ? 'es' : 'fr');
-const L2_NAME = { fr: 'natural Quebec French', es: 'natural, neutral Latin American Spanish for customers in the United States (formal "usted")' };
+const L2 = (d) => (['es', 'ko'].includes(d.lang2) ? d.lang2 : 'fr');
+const L2_NAME = { fr: 'natural Quebec French', es: 'natural, neutral Latin American Spanish for customers in the United States (formal "usted")', ko: 'natural, polite Korean (해요체, as Korean businesses write for their customers)' };
 const openai = () => { if (!process.env.OPENAI_API_KEY) throw err('OPENAI_API_KEY manquant sur le serveur.', 500); const c = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 120000, maxRetries: 1 }); const create = c.responses.create.bind(c.responses); c.responses.create = (p, o) => create(p, o).then(require('./cost').addResponse); return c; };
 
 // ---------- service pages ----------
@@ -25,9 +25,9 @@ const PAGE_SCHEMA = obj({
 });
 const RULES = (l2) => `You write ONE service page of a local business's website, for the demo a web agency shows to that business. Premium, clear, persuasive copy, short sentences, no hype words, no exclamation marks, no emojis, no markdown.
 
-- Language: fields without suffix in English; the *_fr fields are the SECOND language of the site: ${L2_NAME[l2]}, not a literal translation${l2 === 'es' ? ' (the suffix is "_fr" for technical reasons, but the text must be Spanish, never French)' : ''}.
+- Language: fields without suffix in English; the *_fr fields are the SECOND language of the site: ${L2_NAME[l2]}, not a literal translation${l2 !== 'fr' ? ` (the suffix is "_fr" for technical reasons, but the text must be ${l2 === 'ko' ? 'Korean' : 'Spanish'}, never French)` : ''}.
 - Facts: use only the facts given. NEVER invent prices, delays, years of experience, numbers, guarantees, certifications, insurance, brands, medical or legal results, staff names, hours or areas served. What is not known stays general ("we confirm the details with you before starting").
-- navLabel: 1–3 words, at most 22 characters. heroHeadline ≤ 9 words, what the customer gets; include the city only if it is in the address. heroSubhead: 1–2 sentences.
+- navLabel: 1–3 words, at most 22 characters. heroHeadline: as short as possible, the service + where ("Botox in Franklin, TN"; the city only if it is in the address), no slogan. heroSubhead: ONE short plain sentence, at most 12 words.
 - content: 2 paragraphs (40–70 words each) separated by \\n: the customer's situation, then how this service answers it.
 - points: exactly 4, what is included or what the customer gains (title ≤ 5 words, text 1–2 sentences).
 - steps: exactly 3, how it goes from first contact to the result (title ≤ 4 words, text 1–2 sentences).
@@ -80,14 +80,14 @@ async function buildPages({ demo, mode } = {}) {
     results.filter(r => r.status === 'rejected').forEach(r => console.error('[Demo pages]', r.reason?.message));
     if (todo.length && !written.length) throw err('L\'IA n\'a pas pu rédiger les pages, réessayez.');
 
-    const second = (fr, es) => (L2(d) === 'es' ? es : fr);
+    const second = (fr, es, ko) => ({ es, ko }[L2(d)] || fr);
     const en = d.lang !== 'fr';
     const used = new Set(existing.map(p => p.slug));
     const slugOf = (base) => { const b = slugify(base) || 'page'; let s = b, n = 2; while (!s || used.has(s) || ['erp', 'video'].includes(s)) s = `${b}-${n++}`; used.add(s); return s; };
     const id = (k) => `p_${k}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const page = (k, x) => ({ id: id(k), isHome: false, showInNav: true, navLabel: '', navLabel_fr: '', heroHeadline: '', heroHeadline_fr: '', heroSubhead: '', heroSubhead_fr: '', heroImage: '', heroImageOpacity: 40, content: '', content_fr: '', ...x });
 
-    const home = existing.find(p => p.isHome || p.slug === '') || page('home', { isHome: true, slug: '', title: 'Home', title_fr: second('Accueil', 'Inicio'), sections: ['hero', 'services', 'about', 'reviews', 'gallery', 'contact'] });
+    const home = existing.find(p => p.isHome || p.slug === '') || page('home', { isHome: true, slug: '', title: 'Home', title_fr: second('Accueil', 'Inicio', '홈'), sections: ['hero', 'services', 'about', 'reviews', 'gallery', 'contact'] });
     const rest = existing.filter(p => p !== home);
     const isAbout = (p) => /^(about|a-propos|apropos|approche|notre-histoire|our-story|nosotros|sobre-nosotros)/.test(p.slug || '');
     const isContact = (p) => /^(contact|nous-joindre|contacto)/.test(p.slug || '');
@@ -96,16 +96,16 @@ async function buildPages({ demo, mode } = {}) {
     // The main service is in the menu; the other service pages open from their card
     const aboutPages = rest.filter(isAbout), contactPages = rest.filter(isContact), others = rest.filter(p => !isAbout(p) && !isContact(p));
     if (!aboutPages.length && (d.aboutText || d.aboutText_fr)) aboutPages.push(page('about', {
-        slug: slugOf(en ? 'about' : 'a-propos'), title: 'About', title_fr: second('À propos', 'Nosotros'),
-        heroHeadline: str(d.copy?.aboutTitle, 140) || `About ${d.clinicName || ''}`.trim(), heroHeadline_fr: str(d.copy?.aboutTitle_fr, 140) || second('À propos', 'Nosotros'), sections: ['about', 'gallery', 'reviews', 'contact']
+        slug: slugOf(en ? 'about' : 'a-propos'), title: 'About', title_fr: second('À propos', 'Nosotros', '소개'),
+        heroHeadline: str(d.copy?.aboutTitle, 140) || `About ${d.clinicName || ''}`.trim(), heroHeadline_fr: str(d.copy?.aboutTitle_fr, 140) || second('À propos', 'Nosotros', '소개'), sections: ['about', 'gallery', 'reviews', 'contact']
     }));
-    if (!contactPages.length) contactPages.push(page('contact', { slug: slugOf('contact'), title: 'Contact', title_fr: second('Contact', 'Contacto'), heroHeadline: 'Contact us', heroHeadline_fr: second('Nous joindre', 'Contáctenos'), sections: ['contact'] }));
+    if (!contactPages.length) contactPages.push(page('contact', { slug: slugOf('contact'), title: 'Contact', title_fr: second('Contact', 'Contacto', '문의'), heroHeadline: 'Contact us', heroHeadline_fr: second('Nous joindre', 'Contáctenos', '문의하기'), sections: ['contact'] }));
     return { pages: [home, ...svc, ...others, ...aboutPages, ...contactPages].slice(0, 15), written: written.length, failed: todo.length - written.length };
 }
 
 // ---------- second language ----------
 // Never translated: the Quasar offer, notes for the team, the demo ERP
-const SKIP = new Set(['pricing', 'erp', 'altDesign', 'designs', 'sectionHistory', 'video', 'google', 'designWhy_fr', 'why_fr']);
+const SKIP = new Set(['pricing', 'booking', 'erp', 'altDesign', 'designs', 'sectionHistory', 'video', 'google', 'designWhy_fr', 'why_fr']);
 function collect(node, out, depth = 0) {
     if (!node || typeof node !== 'object' || depth > 6) return;
     if (Array.isArray(node)) return node.forEach(x => collect(x, out, depth + 1));
@@ -126,7 +126,7 @@ function collect(node, out, depth = 0) {
 const BACK_SCHEMA = obj({ items: { type: 'array', items: obj({ i: { type: 'integer' }, t: S }) } });
 
 async function translateDemo({ demo, to } = {}) {
-    const lang = to === 'es' ? 'es' : 'fr';
+    const lang = ['es', 'ko'].includes(to) ? to : 'fr';
     const d = JSON.parse(JSON.stringify(demo && typeof demo === 'object' ? demo : {}));
     const list = [];
     collect(d, list);

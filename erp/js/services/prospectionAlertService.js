@@ -1,6 +1,6 @@
 // Premium Quasar ERP - Real-Time Prospection Alert Service
 // 100% Visual Real-Time Alerts for Key Prospection Milestones
-import { onSnapshot, collection, query, doc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { onSnapshot, collection, query, doc, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 
 let isServiceInitialized = false;
 let sessionStartTime = Date.now() - 5000; // 5-second buffer for clock skew
@@ -159,7 +159,7 @@ export function initProspectionAlertService(db) {
     initSequenceInstancesListener(db);
 
     // 4. Listen for Approved Leads (INFORMATIONAL: BATCHED & AUTO-DISMISS)
-    initLeadApprovalsListener(db);
+    initLeadApprovalsListener();
 }
 
 // --- 1. APPOINTMENTS (RDV FIXÉ) ---
@@ -169,7 +169,8 @@ function initAppointmentsListener(db) {
     let isInitialSnapshot = true;
 
     try {
-        const q = query(collection(db, "appointments"));
+        // Only appointments created in this session (an alert is only shown for those): not the whole history
+        const q = query(collection(db, "appointments"), where('created_at', '>=', new Date(sessionStartTime - 30000).toISOString()));
         onSnapshot(q, (snapshot) => {
             if (isInitialSnapshot) {
                 snapshot.forEach(docSnap => {
@@ -233,12 +234,24 @@ function initAppointmentsListener(db) {
 }
 
 // --- 2. CONVERSATIONS (RÉPONSES PROSPECT SMS) ---
+// Reply pop-ups follow the server's decision (conversations.replyAlert, see reply-intent.shouldAlertOnReply):
+// sure refusals and auto-replies are muted, STOP never alerts, anything undecided after the wait alerts.
+const REPLY_ALERT_WAIT_MS = 25000;
+const pendingReplyAlerts = new Map(); // convId -> { msgTime, show, timer }
+// Same carrier keywords the server treats as STOP: never an alert, even before the server marks the thread
+const STOP_KEYWORDS = new Set(['STOP', 'STOPALL', 'UNSUBSCRIBE', 'CANCEL', 'END', 'QUIT', 'OPTOUT', 'REVOKE', 'ARRET', 'ARRÊT', 'DESABONNER', 'DÉSABONNER', 'DESINSCRIRE', 'DÉSINSCRIRE', 'ALTO', 'PARAR', 'BAJA']);
+function isStopKeyword(text) {
+    const t = String(text || '').trim().toUpperCase().replace(/[\s.!,;:'"-]+/g, '');
+    return STOP_KEYWORDS.has(t);
+}
+
 function initConversationsListener(db) {
     const lastSeenMessageTimestamps = new Map();
     let isInitialSnapshot = true;
 
     try {
-        const q = query(collection(db, "conversations"));
+        // Only threads touched since the ERP opened (inbound SMS and emails write updatedAt): not every conversation
+        const q = query(collection(db, "conversations"), where('updatedAt', '>=', new Date(sessionStartTime - 60000).toISOString()));
         onSnapshot(q, (snapshot) => {
             if (isInitialSnapshot) {
                 snapshot.forEach(docSnap => {
@@ -265,16 +278,28 @@ function initConversationsListener(db) {
                     const msgTimestampMs = msgTime ? new Date(msgTime).getTime() : Date.now();
                     const previousTimestamp = lastSeenMessageTimestamps.get(convId);
 
+                    // The server decided on the latest reply (replyAlert.at after the message): follow it
+                    const pending = pendingReplyAlerts.get(convId);
+                    if (pending && data.replyAlert?.at && data.replyAlert.at >= pending.msgTime) {
+                        clearTimeout(pending.timer);
+                        pendingReplyAlerts.delete(convId);
+                        if (data.replyAlert.show !== false) pending.show();
+                        return;
+                    }
+
                     // Check if this is a newly arrived user/prospect message
                     if (lastMsg.role === 'user' && msgTimestampMs > sessionStartTime && msgTime !== previousTimestamp) {
                         lastSeenMessageTimestamps.set(convId, msgTime);
+
+                        // STOP / opt-out in their own words: never an alert
+                        if (data.optedOut === true || data.hostileOptOut === true || isStopKeyword(lastMsg.content)) return;
 
                         const senderName = data.clientName || data.companyName || (data.phone || convId.replace('sms_', '+'));
                         const snippet = lastMsg.content && lastMsg.content.length > 120
                             ? lastMsg.content.substring(0, 120) + '...'
                             : (lastMsg.content || 'Nouveau message reçu');
 
-                        displayProspectionAlert({
+                        const show = () => displayProspectionAlert({
                             alertId: `reply_${convId}`, // one row per prospect, latest message
                             type: 'reply',
                             pinned: true, // IMPORTANT: Stays displayed until clicked/dismissed
@@ -286,6 +311,20 @@ function initConversationsListener(db) {
                                 window.location.hash = `#sms?id=${encodeURIComponent(convId)}`;
                             }
                         });
+
+                        // Already decided by the server, or test message: no wait
+                        if (data.isTest || (data.replyAlert?.at && data.replyAlert.at >= msgTime)) {
+                            if (data.isTest || data.replyAlert.show !== false) show();
+                            return;
+                        }
+                        // Wait for the server's classification (a few seconds); none in time = alert anyway, never a missed lead
+                        const prev = pendingReplyAlerts.get(convId);
+                        if (prev) clearTimeout(prev.timer);
+                        const timer = setTimeout(() => { pendingReplyAlerts.delete(convId); show(); }, REPLY_ALERT_WAIT_MS);
+                        pendingReplyAlerts.set(convId, { msgTime, show, timer });
+                    } else if (pendingReplyAlerts.has(convId) && (data.optedOut === true || data.hostileOptOut === true)) {
+                        clearTimeout(pendingReplyAlerts.get(convId).timer);
+                        pendingReplyAlerts.delete(convId);
                     }
                 }
             });
@@ -303,7 +342,8 @@ function initSequenceInstancesListener(db) {
     let isInitialSnapshot = true;
 
     try {
-        const q = query(collection(db, "sequence_instances"));
+        // Only sequences started in this session: not the whole history
+        const q = query(collection(db, "sequence_instances"), where('createdAt', '>=', new Date(sessionStartTime - 10000).toISOString()));
         onSnapshot(q, (snapshot) => {
             if (isInitialSnapshot) {
                 snapshot.forEach(docSnap => knownInstanceIds.add(docSnap.id));
@@ -353,78 +393,55 @@ function initSequenceInstancesListener(db) {
 let pendingApprovedLeads = [];
 let approvalDebounceTimer = null;
 
-function initLeadApprovalsListener(db) {
+// No listener on the whole "leads" collection here (12 000+ documents downloaded on every page): the Pipeline,
+// which already holds the leads, reports the ones that just turned APPROVED (leads.js > notifyLeadApproved).
+function initLeadApprovalsListener() {
     const knownApprovedLeadIds = new Set();
-    let isInitialSnapshot = true;
-
-    try {
-        const q = query(collection(db, "leads"));
-        onSnapshot(q, (snapshot) => {
-            if (isInitialSnapshot) {
-                snapshot.forEach(docSnap => {
-                    const data = docSnap.data() || {};
-                    if ((data.status || '').toUpperCase() === 'APPROVED') {
-                        knownApprovedLeadIds.add(docSnap.id);
-                    }
-                });
-                isInitialSnapshot = false;
-                return;
-            }
-
-            snapshot.docChanges().forEach((change) => {
-                if (change.type === 'added' || change.type === 'modified') {
-                    const data = change.doc.data() || {};
-                    const id = change.doc.id;
-                    const status = (data.status || '').toUpperCase();
-
-                    if (status === 'APPROVED' && !knownApprovedLeadIds.has(id)) {
-                        knownApprovedLeadIds.add(id);
-                        pendingApprovedLeads.push({
-                            id,
-                            name: data.business_name || data.name || 'Prospect'
-                        });
-
-                        // Debounce batch notifications
-                        if (approvalDebounceTimer) clearTimeout(approvalDebounceTimer);
-                        approvalDebounceTimer = setTimeout(() => {
-                            if (pendingApprovedLeads.length === 0) return;
-
-                            if (pendingApprovedLeads.length === 1) {
-                                const lead = pendingApprovedLeads[0];
-                                displayProspectionAlert({
-                                    type: 'approval',
-                                    pinned: false, // Auto-dismiss after 6s
-                                    title: 'Prospect Approuvé',
-                                    leadName: lead.name,
-                                    details: `Audit IA validé. Prêt pour l'engagement par SMS/Courriel.`,
-                                    actionText: 'Ouvrir Pipeline',
-                                    onAction: () => {
-                                        window.location.hash = '#leads';
-                                    }
-                                });
-                            } else {
-                                const count = pendingApprovedLeads.length;
-                                displayProspectionAlert({
-                                    type: 'approval',
-                                    pinned: false, // Auto-dismiss after 6s
-                                    title: `${count} Prospects Approuvés`,
-                                    leadName: `Campagne de prospection`,
-                                    details: `${count} entreprises qualifiées et ajoutées dans la file d'attente d'envoi.`,
-                                    actionText: 'Voir les Approuvés',
-                                    onAction: () => {
-                                        window.location.hash = '#leads';
-                                    }
-                                });
-                            }
-                            pendingApprovedLeads = [];
-                        }, 1200);
-                    }
-                }
+    window.__notifyLeadApproved = (lead) => {
+        const id = lead && lead.id;
+        if (!id) return;
+        const data = lead;
+        if (!knownApprovedLeadIds.has(id)) {
+            knownApprovedLeadIds.add(id);
+            pendingApprovedLeads.push({
+                id,
+                name: data.business_name || data.name || 'Prospect'
             });
-        }, (err) => {
-            console.warn("[ProspectionAlertService] Leads approvals listener notice:", err.message);
-        });
-    } catch (e) {
-        console.warn("[ProspectionAlertService] Setup approvals listener error:", e);
-    }
+
+            // Debounce batch notifications
+            if (approvalDebounceTimer) clearTimeout(approvalDebounceTimer);
+            approvalDebounceTimer = setTimeout(() => {
+                if (pendingApprovedLeads.length === 0) return;
+
+                if (pendingApprovedLeads.length === 1) {
+                    const lead = pendingApprovedLeads[0];
+                    displayProspectionAlert({
+                        type: 'approval',
+                        pinned: false, // Auto-dismiss after 6s
+                        title: 'Prospect Approuvé',
+                        leadName: lead.name,
+                        details: `Audit IA validé. Prêt pour l'engagement par SMS/Courriel.`,
+                        actionText: 'Ouvrir Pipeline',
+                        onAction: () => {
+                            window.location.hash = '#leads';
+                        }
+                    });
+                } else {
+                    const count = pendingApprovedLeads.length;
+                    displayProspectionAlert({
+                        type: 'approval',
+                        pinned: false, // Auto-dismiss after 6s
+                        title: `${count} Prospects Approuvés`,
+                        leadName: `Campagne de prospection`,
+                        details: `${count} entreprises qualifiées et ajoutées dans la file d'attente d'envoi.`,
+                        actionText: 'Voir les Approuvés',
+                        onAction: () => {
+                            window.location.hash = '#leads';
+                        }
+                    });
+                }
+                pendingApprovedLeads = [];
+            }, 1200);
+        }
+    };
 }

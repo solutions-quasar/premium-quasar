@@ -232,6 +232,7 @@ export function renderChannelConnect(container, opts) {
                             <div style="flex:1; min-width:0;">
                                 <div style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(ch.label || ch.externalId)}</div>
                                 <div class="mpc-dim" style="color:${t.color};">${t.label}${ch.active ? '' : ` · ${L('en pause', 'paused')}`}</div>
+                                ${!ok && ch.lastError ? `<div class="mpc-dim" style="color:#f5a524; white-space:normal;">${esc(ch.lastError)}</div>` : ''}
                             </div>
                         </div>
                         <div class="mpc-row-side">

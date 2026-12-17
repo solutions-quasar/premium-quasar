@@ -23,18 +23,41 @@ const ICONS = {
     award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>`
 };
 
-// LANGUAGE STATE MANAGEMENT
-let currentLang = localStorage.getItem('lang') || 'en';
+// LANGUAGE STATE MANAGEMENT (URL-first for SEO; no forced IP redirects)
+const IS_SSR_PAGE = document.documentElement.dataset.ssr === '1';
+let currentLang = (() => {
+    const htmlLang = (document.documentElement.lang || '').toLowerCase();
+    if (IS_SSR_PAGE && (htmlLang === 'fr' || htmlLang === 'en')) return htmlLang;
+    if (window.location.pathname.startsWith('/fr/')) return 'fr';
+    try { return localStorage.getItem('lang') || 'en'; } catch (_) { return 'en'; }
+})();
 
 function setLanguage(lang) {
-    currentLang = lang;
-    localStorage.setItem('lang', lang);
-    document.documentElement.lang = lang;
+    currentLang = lang === 'fr' ? 'fr' : 'en';
+    try { localStorage.setItem('lang', currentLang); } catch (_) { }
+
+    // On static bilingual pages, navigate to the reciprocal hreflang URL for clean international SEO
+    if (IS_SSR_PAGE) {
+        const alt = document.querySelector(`link[rel="alternate"][hreflang="${currentLang}"]`);
+        if (alt && alt.href) {
+            try {
+                const target = new URL(alt.href, window.location.origin);
+                const dest = target.pathname + target.search + window.location.hash;
+                if (target.pathname !== window.location.pathname) {
+                    window.location.href = dest;
+                    return;
+                }
+            } catch (_) { }
+        }
+        return;
+    }
+
+    document.documentElement.lang = currentLang;
 
     // Update toggle button states immediately
     document.querySelectorAll('.lang-opt').forEach(btn => {
         const btnLang = btn.textContent.toLowerCase();
-        if (btnLang === lang) {
+        if (btnLang === currentLang) {
             btn.classList.add('active');
         } else {
             btn.classList.remove('active');
@@ -42,6 +65,20 @@ function setLanguage(lang) {
     });
 
     renderSite();
+}
+window.setLanguage = setLanguage;
+
+// Deduplicated GA4 Conversion Event Helper (never fires twice for the same action within 2s)
+const _trackedEvents = new Map();
+function trackEvent(eventName, params = {}) {
+    if (typeof window.gtag !== 'function') return;
+    const key = `${eventName}:${params.event_label || params.link_url || ''}`;
+    const now = Date.now();
+    if (_trackedEvents.has(key) && (now - _trackedEvents.get(key)) < 2000) return;
+    _trackedEvents.set(key, now);
+    try {
+        window.gtag('event', eventName, { ...params, page_language: currentLang });
+    } catch (_) { }
 }
 
 function t(textObj) {
@@ -93,6 +130,11 @@ const CONFIG = {
         trust: { en: "Mobile-first • Performance-focused • Clean SEO foundations", fr: "Mobile d'abord • Axé sur la performance • Fondations SEO solides" },
         imageDesktop: "hero-desktop.png",
         imageMobile: "hero-desktop.png"
+    },
+    explainer: {
+        label: { en: "60-Second Overview", fr: "Aperçu en 60 secondes" },
+        heading: { en: "How a Quasar System Works for You", fr: "Comment un système Quasar travaille pour vous" },
+        sub: { en: "A premium website, an AI assistant and an ERP, working together, from the first click to the paid invoice.", fr: "Un site premium, un assistant IA et un ERP qui travaillent ensemble, du premier clic à la facture payée. (Vidéo en anglais, sous-titres disponibles.)" }
     },
     services: {
         label: { en: "Expertise", fr: "Expertise" },
@@ -689,21 +731,42 @@ const CONFIG = {
 // ICONS object moved to top of file
 
 document.addEventListener('DOMContentLoaded', () => {
-    renderSite();
+    if (!IS_SSR_PAGE) {
+        renderSite();
+        injectSchema();
+        if (window.location.pathname.includes('about.html')) {
+            renderAboutPage();
+        }
+        if (window.location.pathname.includes('clients.html')) {
+            renderClientsPage();
+        }
+    } else {
+        // Persist user language preference on click of crawlable EN/FR links (no forced redirects)
+        document.querySelectorAll('.lang-opt[href]').forEach(a => {
+            a.addEventListener('click', () => {
+                const l = (a.getAttribute('hreflang') || a.textContent || '').trim().toLowerCase();
+                if (l === 'en' || l === 'fr') {
+                    try { localStorage.setItem('lang', l); } catch (_) { }
+                }
+            });
+        });
+    }
     setupInteractions();
     setupForm();
-    injectSchema();
-
-    // Render About page if on about.html
-    if (window.location.pathname.includes('about.html')) {
-        renderAboutPage();
-    }
-
-    // Render Clients page if on clients.html
-    if (window.location.pathname.includes('clients.html')) {
-        renderClientsPage();
-    }
+    setupConversionTracking();
 });
+
+function setupConversionTracking() {
+    document.querySelectorAll('a[href^="tel:"]').forEach(a => {
+        a.addEventListener('click', () => trackEvent('click_phone', { event_category: 'conversion', link_url: a.href }));
+    });
+    document.querySelectorAll('a[href*="/rdv"]').forEach(a => {
+        a.addEventListener('click', () => trackEvent('click_booking', { event_category: 'conversion', link_url: a.href }));
+    });
+    document.querySelectorAll('a.btn-primary').forEach(a => {
+        a.addEventListener('click', () => trackEvent('click_cta', { event_category: 'engagement', event_label: (a.textContent || '').trim().slice(0, 60) }));
+    });
+}
 
 function renderAboutPage() {
     // Hero
@@ -999,7 +1062,8 @@ function renderSite() {
     // Mobile Top Bar
     const mobileCallBtn = document.querySelector('.mobile-call-btn');
     if (mobileCallBtn) {
-        mobileCallBtn.href = `tel:${CONFIG.business.phoneClean} `;
+        mobileCallBtn.href = `tel:${CONFIG.business.phoneClean}`;
+        mobileCallBtn.setAttribute('aria-label', currentLang === 'fr' ? 'Appeler Solutions Quasar' : 'Call Solutions Quasar');
         mobileCallBtn.innerHTML = ICONS.phone;
     }
 
@@ -1167,7 +1231,7 @@ function renderSite() {
         <div class="footer-bottom">
             <div class="footer-cred">&copy; ${new Date().getFullYear()} ${CONFIG.business.name} • ${t(CONFIG.footer.rights)}</div>
             <div class="footer-links">
-                <a href="privacy.html">${t(CONFIG.footer.privacy)}</a> &nbsp;•&nbsp; <a href="terms.html">${t(CONFIG.footer.terms)}</a> &nbsp;•&nbsp; <a href="/erp/" class="text-muted" style="text-decoration:none; opacity:0.5; font-size:0.8rem;">ERP Login</a> &nbsp;•&nbsp; <span style="opacity:0.5">${t(CONFIG.footer.designedBy)}</span>
+                <a href="privacy.html">${t(CONFIG.footer.privacy)}</a> &nbsp;•&nbsp; <a href="terms.html">${t(CONFIG.footer.terms)}</a> &nbsp;•&nbsp; <a href="/erp/" style="text-decoration:none; font-size:0.85rem;">ERP Login</a> &nbsp;•&nbsp; <span>${t(CONFIG.footer.designedBy)}</span>
             </div>
         </div>
     `;
@@ -1254,17 +1318,16 @@ function renderContactForm() {
     const infoEmail = document.querySelector('.info-email');
     const infoAddress = document.querySelector('.info-address');
 
-    if (infoPhone) infoPhone.innerHTML = `< strong > ${t(CONFIG.contact.info.phone)}</strong > <a href="tel:${CONFIG.business.phoneClean}">${CONFIG.business.phone}</a>`;
-    if (infoEmail) infoEmail.innerHTML = `< strong > ${t(CONFIG.contact.info.email)}</strong > <a href="mailto:${CONFIG.business.email}">${CONFIG.business.email}</a>`;
+    if (infoPhone) infoPhone.innerHTML = `<strong>${t(CONFIG.contact.info.phone)}</strong> <a href="tel:${CONFIG.business.phoneClean}">${CONFIG.business.phone}</a>`;
+    if (infoEmail) infoEmail.innerHTML = `<strong>${t(CONFIG.contact.info.email)}</strong> <a href="mailto:${CONFIG.business.email}">${CONFIG.business.email}</a>`;
     if (infoAddress) {
-        // Display both office addresses
         const officesHTML = CONFIG.business.offices.map(office =>
-            `< div style = "margin-top: 1rem;" >
+            `<div style="margin-top: 1rem;">
                 <strong>${t(office.name)}:</strong><br>
                 <span style="opacity: 0.8;">${office.address}</span>
             </div>`
         ).join('');
-        infoAddress.innerHTML = `< strong > ${t(CONFIG.contact.info.address)}</strong > ${officesHTML} `;
+        infoAddress.innerHTML = `<strong>${t(CONFIG.contact.info.address)}</strong> ${officesHTML}`;
     }
 
 }
@@ -1361,8 +1424,15 @@ function setupInteractions() {
 
     // Mobile Menu Event Listener (Restored)
     if (menuBtn) {
+        menuBtn.removeAttribute('onclick');
         menuBtn.addEventListener('click', (e) => {
-            e.stopPropagation(); // Prevent bubbling issues
+            e.stopPropagation();
+            toggleMenu();
+        });
+    }
+    if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
             toggleMenu();
         });
     }
@@ -1392,6 +1462,7 @@ function setupInteractions() {
     // Message Button Scroll
     const btnMsg = document.getElementById('btn-msg');
     if (btnMsg) {
+        btnMsg.removeAttribute('onclick');
         btnMsg.addEventListener('click', (e) => {
             e.preventDefault();
             window.scrollToContact();
@@ -1420,6 +1491,17 @@ function setupForm() {
         else if (pagePath.includes('ai')) pageTopic = 'AI Solutions';
         else if (pagePath.includes('marketing')) pageTopic = 'Marketing & SEO';
         else if (pagePath.includes('clients')) pageTopic = 'Client Inquiry';
+
+        // --- ANTI-SPAM CLIENT CHECKS (Honeypot + Cyrillic Filter) ---
+        const gotcha = String(formData.get('_gotcha') || '').trim();
+        const combinedText = `${formData.get('name') || ''} ${formData.get('company') || ''} ${formData.get('message') || ''}`;
+        if (gotcha || /[\u0400-\u04FF]/.test(combinedText)) {
+            const fakeOk = currentLang === 'fr'
+                ? { title: 'Demande Reçue', desc: 'Nous vous contacterons sous peu.' }
+                : { title: 'Request Received', desc: 'We\'ll get back to you shortly.' };
+            form.innerHTML = `<div class="success-message" style="text-align:center; padding:2rem;"><h3 style="color:var(--gold); margin-bottom:1rem;">${fakeOk.title}</h3><p>${fakeOk.desc}</p></div>`;
+            return;
+        }
 
         // --- HANDLE SUBMISSION ---
         const payload = {
@@ -1452,6 +1534,7 @@ function setupForm() {
             });
 
             if (response.ok) {
+                trackEvent('generate_lead', { event_category: 'conversion', event_label: pageTopic });
                 const successMsg = currentLang === 'fr'
                     ? { title: 'Demande Reçue', desc: 'Nous vous contacterons sous peu.' }
                     : { title: 'Request Received', desc: 'We\'ll get back to you shortly.' };

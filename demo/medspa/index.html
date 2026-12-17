@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Aube — Médecine esthétique</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,300;1,6..72,400&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#F4EFE8; --sand:#E9E1D6; --ink:#1F1C19; --muted:#6B635A; --clay:#8A573F;
+  --cta:#D46249; --cta-hover:#DE765E;  /* CTA only. Never use for text, icons or accents. */
+  --line:rgba(31,28,25,.14); --line-light:rgba(244,239,232,.28);
+  --serif:'Newsreader',Georgia,serif; --sans:'Hanken Grotesk',system-ui,sans-serif;
+  --pad:clamp(20px,4.5vw,64px); --max:1320px;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* paper grain: tiny, inline, no image request */
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:100;opacity:.05;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+img{display:block;width:100%;height:100%;object-fit:cover}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:var(--clay);color:var(--paper)}
+:focus-visible{outline:2px solid var(--clay);outline-offset:3px}
+
+.wrap{max-width:var(--max);margin:0 auto;padding:0 var(--pad)}
+.grid{display:grid;grid-template-columns:repeat(12,1fr);column-gap:clamp(16px,2vw,32px)}
+
+/* type: four sizes, that's all */
+.display{font:300 clamp(3rem,7vw,6.4rem)/.96 var(--serif);letter-spacing:-.025em}
+.h2{font:300 clamp(2.2rem,4.6vw,4rem)/1.02 var(--serif);letter-spacing:-.02em}
+.lead{font:300 clamp(1.45rem,2.5vw,2.15rem)/1.28 var(--serif);letter-spacing:-.01em}
+.label{font:500 12px/1.4 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+em{font-style:italic}
+h1,h2,.lead,.faq summary{text-wrap:balance}
+p{text-wrap:pretty}
+.muted{color:var(--muted)}
+
+/* button: a rectangle, a hairline, a word */
+.btn{display:inline-flex;align-items:center;gap:14px;padding:15px 22px;border:1px solid currentColor;border-radius:2px;font:500 15px/1 var(--sans);letter-spacing:.01em;transition:background .3s var(--ease),color .3s var(--ease)}
+.btn .arr{transition:transform .3s var(--ease)}
+.btn:hover .arr{transform:translateX(4px)}
+.btn-ink{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.btn-ink:hover{background:var(--clay);border-color:var(--clay)}
+.btn-line:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.on-photo.btn-line:hover{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+
+/* CTA: the one action of the page. Its colour (--cta) is used for nothing else on the site,
+   so "this colour = I can book" reads at a glance. Mid-tone + ink text: 4.5:1 for the label,
+   3.2–3.6:1 against paper, ink and the hero photo alike, so it needs no inversion. */
+.btn-cta{position:relative;background:var(--cta);color:var(--ink);border-color:var(--cta);padding:17px 26px;font-size:15.5px;font-weight:600;
+  background-image:linear-gradient(110deg,transparent 38%,rgba(255,255,255,.3) 50%,transparent 62%);background-size:260% 100%;background-position:130% 0;background-repeat:no-repeat;
+  box-shadow:0 10px 26px -12px rgba(0,0,0,.45);--ring:color-mix(in srgb,var(--cta) 70%,transparent)}
+.btn-cta:hover{background-color:var(--cta-hover);border-color:var(--cta-hover)}
+.btn-cta.sm{padding:12px 18px;font-size:14px;gap:10px}
+.btn-cta::after{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none}
+
+/* which buttons move: the one in view (hero on load, header once scrolled, phone bar). Never two at once. */
+.cta-live{animation:cta-in .9s var(--ease) .5s both}
+@keyframes cta-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* A — souffle: a soft ring breathes out every few seconds */
+.anim-a .cta-live::after,.anim-a .top.solid .btn-cta::after{animation:cta-ring 3.8s ease-out 1.6s infinite}
+@keyframes cta-ring{0%{box-shadow:0 0 0 0 var(--ring)}55%,100%{box-shadow:0 0 0 14px transparent}}
+/* B — reflet: a light sweeps across */
+.anim-b .cta-live,.anim-b .top.solid .btn-cta{animation:cta-in .9s var(--ease) .5s both,cta-sheen 5.5s ease-in-out 1.8s infinite}
+.anim-b .top.solid .btn-cta{animation:cta-sheen 5.5s ease-in-out 1s infinite}
+@keyframes cta-sheen{0%{background-position:130% 0}28%,100%{background-position:-30% 0}}
+/* C — élan: the arrow leans forward, like an invitation */
+.anim-c .cta-live .arr,.anim-c .top.solid .btn-cta .arr{animation:cta-nudge 3s var(--ease) 1.6s infinite}
+@keyframes cta-nudge{0%,58%,100%{transform:none}68%{transform:translateX(6px)}78%{transform:none}86%{transform:translateX(3px)}}
+
+@media (prefers-reduced-motion:reduce){
+  html:not(.motion) .btn-cta,html:not(.motion) .btn-cta::after,html:not(.motion) .btn-cta .arr{animation:none!important}
+}
+.link{border-bottom:1px solid currentColor;padding-bottom:2px;transition:color .2s}
+.link:hover{color:var(--clay)}
+
+/* photo slot: shows the photo, or until one is set a quiet tone with the brief for the shot */
+.ph{position:relative;overflow:hidden;background:var(--sand)}
+.ph.empty{background:linear-gradient(160deg,#D9CDBE,#C9B9A6)}
+.ph.empty::after{content:attr(data-brief);position:absolute;left:16px;bottom:14px;right:16px;font:500 11px/1.4 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:rgba(31,28,25,.5)}
+
+/* ---------- header ---------- */
+.top{position:fixed;inset:0 0 auto;z-index:50;color:var(--paper);transition:background .4s var(--ease),color .4s var(--ease),border-color .4s;border-bottom:1px solid transparent}
+.top .wrap{display:flex;align-items:center;justify-content:space-between;height:76px}
+.brand{font:400 26px/1 var(--serif);letter-spacing:-.01em}
+.brand small{font:500 10px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;margin-left:10px;opacity:.7;vertical-align:middle}
+.top nav{display:flex;gap:34px;font-size:15px}
+.top nav a{opacity:.85;transition:opacity .2s}
+.top nav a:hover{opacity:1}
+.top .right{display:flex;align-items:center;gap:22px;font-size:15px}
+.lang{opacity:.7;font-size:13px;letter-spacing:.08em}
+.lang:hover{opacity:1}
+/* header CTA: only once the hero's own button has scrolled away (one CTA on screen at a time) */
+.top .book{transition:opacity .4s var(--ease),transform .4s var(--ease),background-color .3s}
+.top:not(.solid) .book{opacity:0;transform:translateY(-6px);pointer-events:none}
+.top.solid{background:var(--paper);color:var(--ink);border-color:var(--line)}
+
+/* ---------- hero ---------- */
+.hero{position:relative;height:100svh;min-height:620px;color:var(--paper);overflow:hidden}
+.hero .ph{position:absolute;inset:0}
+.hero .ph img{transform:scale(1.06);transition:transform 2.4s var(--ease)}
+.loaded .hero .ph img{transform:scale(1)}
+.hero::after{content:"";position:absolute;inset:auto 0 0;height:62%;background:linear-gradient(to top,rgba(24,20,17,.62),rgba(24,20,17,0));pointer-events:none}
+.hero-in{position:absolute;inset:auto 0 0;z-index:2;padding-bottom:clamp(36px,7vh,72px)}
+.hero h1{max-width:none}
+.hero-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-top:clamp(28px,4vh,44px);padding-top:22px;border-top:1px solid var(--line-light)}
+.hero-foot p{max-width:38ch;font-size:16px;opacity:.88}
+.hero-foot .acts{display:flex;align-items:center;gap:26px;flex-shrink:0}
+
+/* ---------- sections ---------- */
+section{padding:clamp(88px,13vw,180px) 0}
+.sec-label{grid-column:1/4}
+
+/* intro */
+.intro .lead{grid-column:4/12}
+.intro .lead + p{grid-column:4/9;margin-top:34px;color:var(--muted)}
+.intro-pic{grid-column:4/13;aspect-ratio:16/9;margin-top:clamp(56px,7vw,96px)}
+
+/* treatments */
+.treat{background:var(--sand)}
+.treat-head,.steps-head{align-items:baseline}
+.treat-head{margin-bottom:clamp(48px,6vw,80px)}
+.treat-head .h2{grid-column:4/11}
+.treat-body{align-items:start}
+.treat-pic{grid-column:1/5;position:sticky;top:110px;aspect-ratio:4/5}
+.treat-pic .ph{position:absolute;inset:0;opacity:0;transition:opacity .6s var(--ease)}
+.treat-pic .ph.on{opacity:1}
+.menu{grid-column:6/13;list-style:none;border-top:1px solid var(--line)}
+.menu li{border-bottom:1px solid var(--line)}
+.menu a{display:grid;grid-template-columns:1fr auto;gap:6px 24px;padding:28px 0;transition:padding .4s var(--ease)}
+.menu .nm{font:300 clamp(1.6rem,2.6vw,2.3rem)/1.1 var(--serif);letter-spacing:-.01em;transition:color .3s}
+.menu .pr{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap;align-self:center;text-align:right}
+.menu .pr small{display:block;color:var(--muted);font-size:13px}
+.menu .ds{color:var(--muted);font-size:15px;max-width:46ch}
+.menu a:hover .nm,.menu li.on .nm{color:var(--clay)}
+.menu li.on a{padding-left:14px}
+.treat-note{grid-column:6/13;margin-top:28px;font-size:14px}
+
+/* first visit */
+.steps-head .h2{grid-column:4/11}
+.steps{grid-column:1/13;display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(24px,3vw,48px);margin-top:clamp(56px,7vw,96px);list-style:none}
+.steps li{border-top:1px solid var(--ink);padding-top:22px}
+.steps .n{font:300 italic 44px/1 var(--serif);color:var(--clay)}
+.steps h3{font:400 22px/1.25 var(--serif);margin:26px 0 10px}
+.steps p{color:var(--muted);font-size:16px;max-width:34ch}
+
+/* words */
+.words{background:var(--ink);color:var(--paper)}
+.words .sec-label{color:rgba(244,239,232,.6)}
+.quote{grid-column:4/12;min-height:clamp(260px,26vw,340px)}
+.quote blockquote{font:300 clamp(1.8rem,3.6vw,3.1rem)/1.18 var(--serif);letter-spacing:-.015em;transition:opacity .45s var(--ease)}
+.quote blockquote::before{content:"«\00a0"}.quote blockquote::after{content:"\00a0»"}
+html[lang=en] .quote blockquote::before{content:"“"}html[lang=en] .quote blockquote::after{content:"”"}
+.quote-foot{grid-column:4/12;display:flex;justify-content:space-between;align-items:center;margin-top:40px;padding-top:20px;border-top:1px solid var(--line-light);font-size:15px}
+.quote-foot .who b{font-weight:500}
+.quote-foot .sim{color:rgba(244,239,232,.55);margin-left:12px;font-size:13px}
+.quote-nav{display:flex;gap:22px;align-items:center}
+.quote-nav button{opacity:.7;transition:opacity .2s}.quote-nav button:hover{opacity:1}
+.quote-nav .count{font-variant-numeric:tabular-nums;opacity:.55;font-size:14px}
+
+/* faq */
+.faq .h2{grid-column:1/5}
+.faq-list{grid-column:6/13;border-top:1px solid var(--line)}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;display:flex;justify-content:space-between;gap:24px;padding:24px 0;cursor:pointer;font:400 20px/1.35 var(--serif)}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary i{font-style:normal;font-family:var(--sans);font-weight:300;font-size:24px;line-height:1;transition:transform .35s var(--ease);color:var(--clay)}
+.faq details[open] summary i{transform:rotate(45deg)}
+.faq details p{padding:0 0 26px;color:var(--muted);max-width:58ch}
+
+/* footer: closes the page. Visit info first (the last thing people look for), then links, then legal. */
+.foot{background:var(--ink);color:var(--paper);padding:clamp(88px,12vw,160px) 0 0;--line:rgba(244,239,232,.16)}
+.foot .label{color:rgba(244,239,232,.55)}
+.foot a{transition:color .2s}
+.foot a:hover{color:#D9A88C}
+.foot .visit-in{align-items:start}
+.foot .display{grid-column:1/8;font-size:clamp(3rem,7vw,6.4rem)}
+.foot .side{grid-column:9/13;padding-top:12px}
+.foot dl{display:grid;grid-template-columns:auto 1fr;gap:8px 28px;font-size:16px}
+.foot dt{color:rgba(244,239,232,.6)}
+.foot .block{margin-bottom:28px;font-size:16px}
+.foot .block .label{display:block;margin-bottom:8px}
+.foot .dir{display:inline-block;margin-top:10px;font-size:15px}
+.foot .tel{font:300 30px/1.1 var(--serif)}
+.foot .cols{margin-top:clamp(72px,9vw,128px);padding-top:48px;border-top:1px solid var(--line);row-gap:40px}
+.foot .about{grid-column:1/5}
+.foot .about .brand{font-size:34px;display:block;margin-bottom:14px}
+.foot .about p{color:rgba(244,239,232,.7);font-size:15px;max-width:34ch}
+.foot .col{grid-column:span 2;font-size:15px}
+.foot .col:nth-of-type(2){grid-column:6/9}
+.foot .col .label{display:block;margin-bottom:16px}
+.foot .col ul{list-style:none;display:grid;gap:10px}
+.foot .col button{text-align:left;font-size:15px}
+.foot .note{grid-column:1/13;margin-top:56px;font-size:13px;color:rgba(244,239,232,.55);max-width:96ch}
+.foot .legal{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;margin-top:28px;padding:22px 0 30px;border-top:1px solid var(--line);font-size:13px;color:rgba(244,239,232,.6)}
+.foot .legal nav{display:flex;flex-wrap:wrap;gap:8px 24px}
+.foot .legal button{font-size:13px;color:inherit}
+.foot .legal button:hover{color:#D9A88C}
+
+/* legal texts: an in-page panel (no browser pop-ups) */
+.sheet{border:0;padding:0;max-width:680px;width:calc(100% - 24px);max-height:86vh;margin:auto;background:var(--paper);color:var(--ink);border-radius:2px}
+.sheet::backdrop{background:rgba(31,28,25,.55)}
+.sheet .in{padding:clamp(28px,5vw,52px)}
+.sheet h2{font:300 34px/1.1 var(--serif);margin-bottom:22px}
+.sheet h3{font:500 13px/1.4 var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:26px 0 8px}
+.sheet p{font-size:15.5px;color:#3A352F}
+/* booking panel: same sheet, a form. Chosen days/times in ink (a state, not an action): the CTA colour stays for the send button */
+.book-sheet{max-width:620px;--bg:var(--paper);--accent:var(--ink);--on-accent:var(--paper);--accent-soft:var(--sand);--accent-ink:var(--ink)}
+.book-sheet h2{margin-bottom:8px}
+.book-sheet .bk-day,.book-sheet .bk-time{border-radius:2px}
+.book-sheet .bk-ok{border-radius:2px}
+.book-sheet .sub{color:var(--muted);margin-bottom:26px}
+.bform{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 14px}
+.bform>*{min-width:0}  /* the row of days scrolls inside, it never widens the form */
+.bform .full{grid-column:1/-1}
+.bform label,.bform .lab{display:block;font:500 12.5px/1.4 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+.bform input,.bform select,.bform textarea{width:100%;font:400 16px/1.4 var(--sans);color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:2px;padding:12px 13px}
+.bform textarea{resize:vertical;min-height:84px}
+.bform input:focus,.bform select:focus,.bform textarea:focus{outline:2px solid var(--ink);outline-offset:1px}
+.bform [aria-invalid=true]{border-color:#B42318}
+.bform .hint{font-size:13px;color:var(--muted);margin-top:6px}
+.bform .send{width:100%;justify-content:center;margin-top:6px}
+.bform .err{color:#B42318;font-weight:600;font-size:14.5px}
+.bform .legal-note{font-size:13px;color:var(--muted)}
+.bform .legal-note button{text-decoration:underline;text-underline-offset:3px;color:inherit}
+.book-ok{padding:8px 0 4px}
+.book-ok .bk-ok{margin:4px 0 16px}
+.book-ok .dry{font-size:13px;color:var(--muted);margin-top:18px}
+@media (max-width:560px){.bform{grid-template-columns:minmax(0,1fr)}}
+.sheet .x{position:sticky;top:0;float:right;margin:14px 14px 0 0;width:44px;height:44px;font-size:22px;background:var(--paper)}
+
+/* phone: one button, fixed, after the hero */
+.mbar{display:none}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(14px);transition:opacity .7s var(--ease),transform .7s var(--ease)}
+.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){
+  html:not(.motion) .rv{opacity:1;transform:none;transition:none}
+  html:not(.motion) .hero .ph img{transform:none;transition:none}
+  html:not(.motion){scroll-behavior:auto}
+}
+
+/* ---------- smaller screens ---------- */
+@media (max-width:980px){
+  .top nav{display:none}
+  .sec-label{grid-column:1/13;margin-bottom:28px}
+  .intro .lead,.intro .lead + p,.treat-head .h2,.steps-head .h2,.quote,.quote-foot{grid-column:1/13}
+  .treat-pic{display:none}
+  .menu,.treat-note{grid-column:1/13}
+  .faq .h2{grid-column:1/13;margin-bottom:36px}
+  .faq-list{grid-column:1/13}
+  .foot .display,.foot .side{grid-column:1/13}
+  .foot .side{margin-top:44px}
+  .foot .about{grid-column:1/13}
+  .foot .col,.foot .col:nth-of-type(2){grid-column:span 6}
+  .steps{grid-template-columns:1fr;gap:44px}
+}
+@media (max-width:680px){
+  body{font-size:16px}
+  .top .wrap{height:64px}
+  .top .right .book{display:none}
+  .hero-foot{flex-direction:column;align-items:flex-start}
+  .hero-foot .acts .btn{display:none}
+  .hero-in{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+  .hero .ph img{object-position:var(--hero-focus-m,78% 50%)}
+  .intro-pic{grid-column:1/13;aspect-ratio:4/3}
+  .menu a{grid-template-columns:1fr;padding:22px 0}
+  .menu .pr{text-align:left;order:3}
+  .menu .pr small{display:inline;margin-left:8px}
+  .quote-foot{flex-direction:column;align-items:flex-start;gap:18px}
+  .mbar{display:block;position:fixed;left:12px;right:calc(12px + 56px + 8px);bottom:calc(12px + env(safe-area-inset-bottom));z-index:60;transform:translateY(140%);transition:transform .45s var(--ease)}
+  .mbar.show{transform:none}
+  .mbar .btn{width:100%;height:56px;justify-content:center;padding:0 18px;font-size:16px}
+  .foot .legal{padding-bottom:calc(96px + env(safe-area-inset-bottom));flex-direction:column}
+}
+
+/* drawer (phone menu) */
+.drawer{position:fixed;inset:0;z-index:70;background:var(--paper);color:var(--ink);padding:0 var(--pad);display:flex;flex-direction:column;justify-content:flex-end;transform:translateY(100%);transition:transform .5s var(--ease),visibility 0s .5s;visibility:hidden}
+.drawer.open{transform:none;visibility:visible;transition:transform .5s var(--ease)}
+.drawer .brand{position:absolute;top:22px;left:var(--pad)}
+.drawer nav{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.drawer nav a{font:300 34px/1 var(--serif);padding:22px 0;border-bottom:1px solid var(--line)}
+/* the book button sits exactly where the phone bar sits, next to the menu button */
+.drawer .btn{margin:28px calc(56px + 8px + 12px - var(--pad)) calc(12px + env(safe-area-inset-bottom)) calc(12px - var(--pad));justify-content:center;padding:18px;font-size:16px}
+
+/* floating menu button: bottom right, the easiest spot for a thumb; always there on phones and tablets */
+.fab{display:flex;position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:80;width:56px;height:56px;align-items:center;justify-content:center;
+  background:var(--ink);color:var(--paper);border-radius:2px;box-shadow:0 0 0 1px rgba(244,239,232,.22),0 10px 30px -12px rgba(31,28,25,.45)}
+.fab i{position:absolute;left:18px;right:18px;height:1.5px;background:currentColor;transition:transform .4s var(--ease)}
+.fab i:first-child{transform:translateY(-4px)}.fab i:last-child{transform:translateY(4px)}
+@media (min-width:981px){.fab{display:none}}
+.fab.on-dark{background:var(--paper);color:var(--ink)}
+.fab[aria-expanded=true]{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.fab[aria-expanded=true] i:first-child{transform:rotate(45deg)}.fab[aria-expanded=true] i:last-child{transform:rotate(-45deg)}
+
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* All copy and photos in one place. The ERP can fill this later. Prices are sample prices. */
+const CONTENT = {
+  name: 'Aube',
+  phone: '514 555-0142',
+  email: 'info@cliniqueaube.ca',
+  social: { instagram: 'https://www.instagram.com/', facebook: 'https://www.facebook.com/' },  // ERP fills the clinic's own pages; empty = hidden
+  agency: { name: 'Solutions Quasar', url: 'https://solutionsquasar.ca' },
+  bookingUrl: '',  // online booking link from the ERP; empty = phone booking
+  bookUrl: '#visite',  // no-JS fallback; with JS every CTA opens the booking panel
+  /* Booking panel. demoId (or ?id=, set by the ERP) = requests go to that demo in the ERP, like the other demos.
+     Without it the panel is a preview: nothing is sent. booking = free slots shown when the demo has none set. */
+  demoId: '',
+  booking: { enabled: true, days: [1, 2, 3, 4, 5], start: '10:00', end: '18:00', duration: 60, horizon: 14, notice: 2 },
+  ctaColor: 'corail',  // CTA colour, chosen default: corail (lagune | rose)
+  ctaAnim: 'a',   // CTA animation, chosen default: a = souffle (b = reflet, c = élan, none)
+  mapsQuery: 'Plateau-Mont-Royal, Montréal, QC',
+  /* Photos: Unsplash (free licence), hotlinked from images.unsplash.com. by = photographer, for the credit line. */
+  images: {
+    hero:   { url: 'https://images.unsplash.com/photo-1693578538512-fc66f318c833', by: 'Sherzod Gulomov', brief: 'Hero — calm treatment room, soft daylight, darker lower third' },
+    room:   { url: 'https://images.unsplash.com/photo-1693578616322-c8abe6c7393d', by: 'Sherzod Gulomov', brief: 'The clinic — reception or lounge, calm light' },
+    t1: { url: 'https://images.unsplash.com/photo-1581182815808-b6eb627a8798', by: 'Fleur Kaan', brief: 'Injectables — close portrait, natural skin' },
+    t2: { url: 'https://images.unsplash.com/photo-1765607476376-9574ea76b2ee', by: 'Eze Joseph', brief: 'Fillers — profile, soft light' },
+    t3: { url: 'https://images.unsplash.com/photo-1761718210089-ba3bb5ccb54f', by: 'kimia kazemi', brief: 'Facial — treatment in progress' },
+    t4: { url: 'https://images.unsplash.com/photo-1761718209708-9ab9ba1c7252', by: 'kimia kazemi', brief: 'Microneedling — skin, close' },
+    t5: { url: 'https://images.unsplash.com/photo-1767884022378-7909a74a15ab', by: 'Alef Morais', brief: 'Light therapy — face in warm light' },
+    t6: { url: 'https://images.unsplash.com/photo-1761718209835-c8586b7dcac0', by: 'kimia kazemi', brief: 'Peel — product being applied' },
+  },
+  fr: {
+    nav: ['Soins', 'Questions', 'Nous trouver'],
+    book: 'Prendre rendez-vous', call: 'Appeler',
+    tagline: 'Médecine esthétique',
+    heroTitle: 'Votre peau,<br><em>en mieux.</em><br>Pas autrement.',
+    heroText: 'Une clinique de médecine esthétique où l’on prend le temps de vous écouter avant de proposer quoi que ce soit.',
+    introLabel: 'La clinique',
+    intro: 'On ne cherche pas à vous changer. On cherche ce qui vous ferait du bien, et on vous dit honnêtement quand rien n’est nécessaire.',
+    introMore: 'Infirmières et médecin travaillent ensemble, dans un espace calme et lumineux. Une seule personne vous suit, du premier rendez-vous au suivi.',
+    treatLabel: 'Soins',
+    treatTitle: 'Des soins simples, faits <em>avec précision.</em>',
+    from: 'dès',
+    treatments: [
+      ['Neuromodulateurs', 'Adoucit les rides d’expression du front et du regard.', '30 min', '11 $ / unité', true],
+      ['Agents de comblement', 'Redonne du volume aux lèvres, aux joues ou au contour.', '45 min', '650 $', true],
+      ['Soin hydratant profond', 'Nettoie, exfolie et hydrate. Résultat visible le jour même.', '60 min', '190 $'],
+      ['Microponcture', 'Stimule le collagène pour une peau plus ferme et plus lisse.', '60 min', '375 $'],
+      ['Photorajeunissement', 'Atténue les taches et les rougeurs à la lumière pulsée.', '45 min', '350 $', true],
+      ['Peeling', 'Unifie le teint et affine le grain de peau.', '45 min', '150 $']
+    ],
+    treatNote: 'Prix indicatifs. Le plan exact est établi avec vous lors de la consultation.',
+    stepsLabel: 'Première visite',
+    stepsTitle: 'Trois étapes, <em>aucune pression.</em>',
+    steps: [
+      ['On vous écoute', 'Vous nous dites ce qui vous dérange, ce que vous aimez, ce que vous voulez garder.'],
+      ['On vous explique', 'On vous propose un plan clair, avec le prix total, avant tout soin.'],
+      ['On fait le suivi', 'Un rendez-vous de contrôle est prévu après chaque soin, sans frais.']
+    ],
+    wordsLabel: 'Leurs mots',
+    sim: 'Avis simulé',
+    reviews: [
+      ['On m’a conseillé de ne pas faire le soin que je demandais. J’ai rarement autant fait confiance à une clinique.', 'Julie M.'],
+      ['Résultat très naturel. Mes collègues m’ont juste dit que j’avais l’air reposée.', 'Sophie L.'],
+      ['Tout était expliqué, le prix aussi. Aucune surprise, et un suivi deux semaines après.', 'Nadia B.']
+    ],
+    prev: 'Précédent', next: 'Suivant',
+    faqTitle: 'Vos <em>questions.</em>',
+    faq: [
+      ['Est-ce que ça fait mal?', 'La plupart des soins sont peu douloureux. On applique une crème anesthésiante quand c’est utile, et on s’arrête dès que vous le demandez.'],
+      ['Combien de temps durent les résultats?', 'Cela dépend du soin : environ 3 à 4 mois pour les neuromodulateurs, 9 à 18 mois pour les agents de comblement. On vous le précise à la consultation.'],
+      ['La consultation est-elle payante?', 'La première consultation est offerte. Elle dure environ 30 minutes, sans obligation.', true],
+      ['Qui fait les soins?', 'Des infirmières formées en médecine esthétique, sous la supervision d’un médecin présent à la clinique.', true],
+      ['Puis-je reprendre mes activités tout de suite?', 'Pour la plupart des soins, oui. Pour quelques-uns, on conseille d’éviter le sport et le soleil pendant 24 à 48 heures.']
+    ],
+    visitLabel: 'Nous trouver',
+    visitTitle: 'Venez <em>nous voir.</em>',
+    address: 'Plateau-Mont-Royal<br>Montréal (Québec)',
+    addrLabel: 'Adresse', directions: 'Itinéraire', telLabel: 'Téléphone', hoursLabel: 'Heures',
+    hours: [['Lun – mer', '10 h – 18 h'], ['Jeu – ven', '10 h – 20 h'], ['Samedi', '9 h – 15 h'], ['Dimanche', 'Fermé']],
+    emailLabel: 'Courriel',
+    footAbout: 'Médecine esthétique · Montréal',
+    footCredential: 'Soins prodigués par des infirmières formées en médecine esthétique, sous la supervision d’un médecin présent à la clinique.',
+    footClinic: 'La clinique', footFollow: 'Suivre',
+    footLinks: [['Notre approche', '#clinique'], ['Première visite', '#premiere-visite'], ['Avis', '#avis'], ['Questions', '#questions']],
+    otherLang: 'English',
+    footNote: 'Les résultats varient d’une personne à l’autre. Une consultation est requise avant tout soin. Les prix affichés sont indicatifs. Ce site ne remplace pas un avis médical.',
+    privacy: 'Politique de confidentialité', terms: 'Conditions d’utilisation', close: 'Fermer',
+    siteBy: 'Site', photos: 'Photos\u00a0:',
+    privacyText: [
+      ['Ce que nous recueillons', 'Votre nom, vos coordonnées et les renseignements de santé nécessaires à vos soins, que vous nous donnez au moment de prendre rendez-vous ou en consultation.'],
+      ['Pourquoi', 'Pour planifier vos rendez-vous, vous soigner en sécurité et assurer votre suivi. Rien d’autre.'],
+      ['Partage', 'Nous ne vendons ni ne louons vos renseignements. Ils ne sont communiqués à un tiers qu’avec votre consentement ou lorsque la loi l’exige.'],
+      ['Conservation et sécurité', 'Votre dossier est conservé de façon confidentielle, accessible au seul personnel soignant, pendant la durée prévue par nos obligations professionnelles.'],
+      ['Témoins (cookies)', 'Ce site n’utilise aucun témoin publicitaire ni outil de suivi.'],
+      ['Vos droits', 'Vous pouvez consulter et faire corriger vos renseignements, ou retirer votre consentement, en tout temps.'],
+      ['Responsable', 'La personne responsable de la protection des renseignements personnels est la direction de la clinique. Pour toute demande : ']
+    ],
+    termsText: [
+      ['Information générale', 'Le contenu de ce site est fourni à titre informatif. Il ne remplace pas une consultation avec un professionnel de la santé.'],
+      ['Prix', 'Les prix sont indicatifs et peuvent varier selon le plan de traitement établi avec vous lors de la consultation.'],
+      ['Rendez-vous', 'Merci de nous prévenir au moins 24 heures à l’avance pour annuler ou déplacer un rendez-vous.'],
+      ['Propriété', 'Les textes et le nom de la clinique lui appartiennent. Les photos sont utilisées sous licence Unsplash.']
+    ],
+    bk: {
+      title: 'Prendre <em>rendez-vous.</em>',
+      sub: 'Choisissez un moment. On vous confirme par courriel, et on vous appelle si quelque chose doit changer.',
+      fn: 'Prénom', ln: 'Nom', tel: 'Téléphone', email: 'Courriel',
+      care: 'Soin', careAny: 'Je ne sais pas encore (consultation)',
+      msg: 'Une précision ? (facultatif)', msgHint: 'Inutile d’écrire des détails médicaux : on en parlera ensemble en consultation.',
+      send: 'Confirmer le rendez-vous', sendNoSlot: 'Envoyer la demande', sending: 'Envoi…',
+      legal: 'Vos coordonnées servent uniquement à organiser votre visite.',
+      required: 'Remplissez les champs en rouge.', error: 'L’envoi n’a pas fonctionné. Réessayez, ou appelez-nous au ',
+      okTitle: 'C’est noté.', okText: 'Un courriel de confirmation est en route. À bientôt.', okNoSlot: 'Nous vous rappelons très vite pour fixer le moment.',
+      dry: 'Aperçu : rien n’a été envoyé (page non liée à une démo).', done: 'Fermer'
+    },
+    rights: 'Tous droits réservés.',
+    lang: 'EN'
+  },
+  en: {
+    nav: ['Treatments', 'Questions', 'Find us'],
+    book: 'Book a visit', call: 'Call',
+    tagline: 'Aesthetic medicine',
+    heroTitle: 'Your skin,<br><em>only better.</em><br>Never different.',
+    heroText: 'An aesthetic medicine clinic where we take the time to listen before we suggest anything.',
+    introLabel: 'The clinic',
+    intro: 'We are not trying to change you. We look for what would actually help, and we tell you honestly when nothing is needed.',
+    introMore: 'Nurses and a physician work together in a calm, bright space. One person looks after you, from the first visit to the follow-up.',
+    treatLabel: 'Treatments',
+    treatTitle: 'Simple treatments, done <em>with precision.</em>',
+    from: 'from',
+    treatments: [
+      ['Neuromodulators', 'Softens expression lines on the forehead and around the eyes.', '30 min', '$11 / unit', true],
+      ['Dermal fillers', 'Restores volume to lips, cheeks or jawline.', '45 min', '$650', true],
+      ['Deep hydration facial', 'Cleanses, exfoliates and hydrates. Visible the same day.', '60 min', '$190'],
+      ['Microneedling', 'Boosts collagen for firmer, smoother skin.', '60 min', '$375'],
+      ['Photofacial', 'Fades sun spots and redness with pulsed light.', '45 min', '$350', true],
+      ['Chemical peel', 'Evens tone and refines skin texture.', '45 min', '$150']
+    ],
+    treatNote: 'Sample prices. Your exact plan is set with you at the consultation.',
+    stepsLabel: 'First visit',
+    stepsTitle: 'Three steps, <em>no pressure.</em>',
+    steps: [
+      ['We listen', 'Tell us what bothers you, what you like, and what you want to keep.'],
+      ['We explain', 'You get a clear plan with the full price before any treatment.'],
+      ['We follow up', 'A check-up visit is booked after every treatment, at no charge.']
+    ],
+    wordsLabel: 'In their words',
+    sim: 'Sample review',
+    reviews: [
+      ['They advised me against the treatment I asked for. I have rarely trusted a clinic this much.', 'Julie M.'],
+      ['Very natural result. My coworkers just said I looked rested.', 'Sophie L.'],
+      ['Everything was explained, the price too. No surprises, and a follow-up two weeks later.', 'Nadia B.']
+    ],
+    prev: 'Previous', next: 'Next',
+    faqTitle: 'Your <em>questions.</em>',
+    faq: [
+      ['Does it hurt?', 'Most treatments cause little discomfort. We use a numbing cream when it helps, and we stop whenever you ask.'],
+      ['How long do results last?', 'It depends on the treatment: about 3 to 4 months for neuromodulators, 9 to 18 months for fillers. We tell you at the consultation.'],
+      ['Is the consultation free?', 'Your first consultation is free. It takes about 30 minutes, with no obligation.', true],
+      ['Who does the treatments?', 'Nurses trained in aesthetic medicine, supervised by a physician on site.', true],
+      ['Can I go back to my day right away?', 'For most treatments, yes. For a few, we suggest avoiding exercise and sun for 24 to 48 hours.']
+    ],
+    visitLabel: 'Find us',
+    visitTitle: 'Come <em>see us.</em>',
+    address: 'Plateau-Mont-Royal<br>Montréal, Québec',
+    addrLabel: 'Address', directions: 'Directions', telLabel: 'Phone', hoursLabel: 'Hours',
+    hours: [['Mon – Wed', '10am – 6pm'], ['Thu – Fri', '10am – 8pm'], ['Saturday', '9am – 3pm'], ['Sunday', 'Closed']],
+    emailLabel: 'Email',
+    footAbout: 'Aesthetic medicine · Montréal',
+    footCredential: 'Treatments by nurses trained in aesthetic medicine, supervised by a physician on site.',
+    footClinic: 'The clinic', footFollow: 'Follow',
+    footLinks: [['Our approach', '#clinique'], ['First visit', '#premiere-visite'], ['Reviews', '#avis'], ['Questions', '#questions']],
+    otherLang: 'Français',
+    footNote: 'Results vary from person to person. A consultation is required before any treatment. Prices shown are indicative. This site does not replace medical advice.',
+    privacy: 'Privacy policy', terms: 'Terms of use', close: 'Close',
+    siteBy: 'Site', photos: 'Photos:',
+    privacyText: [
+      ['What we collect', 'Your name, contact details and the health information needed for your care, which you give us when booking or during a consultation.'],
+      ['Why', 'To schedule your visits, treat you safely and follow up. Nothing else.'],
+      ['Sharing', 'We never sell or rent your information. It is shared with a third party only with your consent or when the law requires it.'],
+      ['Storage and security', 'Your file is kept confidential, accessible only to the care team, for the period our professional obligations require.'],
+      ['Cookies', 'This site uses no advertising cookies or tracking tools.'],
+      ['Your rights', 'You can see and correct your information, or withdraw your consent, at any time.'],
+      ['Contact', 'The person in charge of protecting personal information is the clinic’s management. For any request: ']
+    ],
+    termsText: [
+      ['General information', 'The content of this site is for information only. It does not replace a consultation with a health professional.'],
+      ['Prices', 'Prices are indicative and may change with the treatment plan set with you at the consultation.'],
+      ['Appointments', 'Please let us know at least 24 hours ahead to cancel or move an appointment.'],
+      ['Ownership', 'The texts and the clinic’s name belong to the clinic. Photos are used under the Unsplash licence.']
+    ],
+    bk: {
+      title: 'Book a <em>visit.</em>',
+      sub: 'Pick a time. We confirm by email, and we call you if anything needs to change.',
+      fn: 'First name', ln: 'Last name', tel: 'Phone', email: 'Email',
+      care: 'Treatment', careAny: 'Not sure yet (consultation)',
+      msg: 'Anything to add? (optional)', msgHint: 'No need to share medical details here: we will talk about them at the consultation.',
+      send: 'Confirm the appointment', sendNoSlot: 'Send the request', sending: 'Sending…',
+      legal: 'Your details are used only to arrange your visit.',
+      required: 'Please fill in the fields in red.', error: 'Sending failed. Please try again, or call us at ',
+      okTitle: 'You are booked.', okText: 'A confirmation email is on its way. See you soon.', okNoSlot: 'We will call you shortly to set the time.',
+      dry: 'Preview: nothing was sent (page not linked to a demo).', done: 'Close'
+    },
+    rights: 'All rights reserved.',
+    lang: 'FR'
+  }
+};
+</script>
+
+<script>
+(function () {
+  const C = CONTENT;
+  if (C.bookingUrl) C.bookUrl = C.bookingUrl;  // the clinic's own booking tool: CTAs go there, no panel
+  const q = new URLSearchParams(location.search);
+  if (q.get('motion') === '1') document.documentElement.classList.add('motion');
+  const anim = ['a', 'b', 'c', 'none'].includes(q.get('cta')) ? q.get('cta') : (C.ctaAnim || 'a');
+  document.documentElement.classList.add('anim-' + anim);
+  const CTA_COLORS = { lagune: ['#4B9184', '#5BA597'], corail: ['#D46249', '#DE765E'], rose: ['#C56778', '#D17C8B'] };
+  const cc = CTA_COLORS[q.get('ctac')] || CTA_COLORS[C.ctaColor] || CTA_COLORS.corail;
+  document.documentElement.style.setProperty('--cta', cc[0]); document.documentElement.style.setProperty('--cta-hover', cc[1]);
+  C.langs = ['fr', 'en'];
+  let lang = q.get('lang') === 'en' ? 'en' : (localStorage.getItem('aube-lang') || 'fr');
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  let tel = '';
+  const setTel = () => { const n = String(C.phone || '').replace(/\D/g, ''); tel = 'tel:+' + (n.length === 11 && n[0] === '1' ? n : '1' + n); };
+  setTel();
+  const arr = '<span class="arr" aria-hidden="true">→</span>';
+  const ph = (key, cls = '', extra = '') => {
+    const im = C.images[key] || {};
+    // Unsplash URLs get a size; any other URL is used as is
+    const src = (w) => /images\.unsplash\.com/.test(im.url) ? `${im.url}?w=${w}&q=72&auto=format&fit=crop` : im.url;
+    const wide = key === 'hero' || key === 'room';
+    return im.url
+      ? `<div class="ph ${cls}" ${extra}><img src="${esc(src(wide ? 1600 : 900))}" srcset="${esc(src(wide ? 900 : 600))} ${wide ? 900 : 600}w, ${esc(src(wide ? 1600 : 900))} ${wide ? 1600 : 900}w, ${esc(src(wide ? 2400 : 1400))} ${wide ? 2400 : 1400}w" sizes="${wide ? '100vw' : '(max-width:680px) 100vw, 45vw'}" alt="" loading="${key === 'hero' ? 'eager' : 'lazy'}" ${key === 'hero' ? 'fetchpriority="high"' : ''}></div>`
+      : `<div class="ph empty ${cls}" data-brief="${esc(im.brief || '')}" ${extra}></div>`;
+  };
+  const ids = ['soins', 'questions', 'visite'];
+
+  function render() {
+    const T = C[lang];
+    document.documentElement.lang = lang;
+    document.title = `${C.name} — ${T.tagline}`;
+    const navLinks = T.nav.map((n, i) => `<a href="#${ids[i]}">${n}</a>`).join('');
+    const credits = [...new Set(Object.values(C.images).filter(i => i.url && i.by).map(i => i.by))].join(', ');
+
+    document.getElementById('app').innerHTML = `
+<header class="top" id="top">
+  <div class="wrap">
+    <a href="#" class="brand">${esc(C.name)}<small>${T.tagline}</small></a>
+    <nav aria-label="Navigation">${navLinks}</nav>
+    <div class="right">
+      ${C.langs.length > 1 ? `<button class="lang" data-lang>${T.lang}</button>` : ''}
+      <a href="${C.bookUrl}" class="btn btn-cta sm book" data-book>${T.book} ${arr}</a>
+    </div>
+  </div>
+</header>
+
+<div class="drawer" id="drawer" aria-hidden="true">
+  <span class="brand">${esc(C.name)}</span>
+  <nav>${navLinks}</nav>
+  <a href="${C.bookUrl}" class="btn btn-cta" data-close data-book>${T.book} ${arr}</a>
+</div>
+
+<main>
+  <section class="hero" style="padding:0">
+    ${ph('hero')}
+    <div class="hero-in"><div class="wrap">
+      <h1 class="display">${T.heroTitle}</h1>
+      <div class="hero-foot">
+        <p>${T.heroText}</p>
+        <div class="acts">
+          <a href="${tel}" class="link">${esc(C.phone)}</a>
+          <a href="${C.bookUrl}" class="btn btn-cta cta-live" data-book>${T.book} ${arr}</a>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="intro" id="clinique"><div class="wrap grid">
+    <p class="label sec-label rv">${T.introLabel}</p>
+    <p class="lead rv">${T.intro}</p>
+    ${T.introMore ? `<p class="rv">${T.introMore}</p>` : ''}
+    ${ph('room', 'intro-pic rv')}
+  </div></section>
+
+  <section class="treat" id="soins"><div class="wrap">
+    <div class="grid treat-head">
+      <p class="label sec-label rv">${T.treatLabel}</p>
+      <h2 class="h2 rv">${T.treatTitle}</h2>
+    </div>
+    <div class="grid treat-body">
+      <div class="treat-pic">${T.treatments.map((_, i) => ph('t' + (i + 1), i === 0 ? 'on' : '', `data-i="${i}"`)).join('')}</div>
+      <ul class="menu">
+        ${T.treatments.map((t, i) => `<li class="rv${i === 0 ? ' on' : ''}" data-i="${i}"><a href="${C.bookUrl}" data-book="${i}">
+          <span class="nm">${t[0]}</span>
+          <span class="pr">${t[4] ? T.from + ' ' : ''}${t[3]}${t[2] ? `<small>${t[2]}</small>` : ''}</span>
+          <span class="ds">${t[1]}</span>
+        </a></li>`).join('')}
+      </ul>
+      <p class="treat-note muted rv">${T.treatNote}</p>
+    </div>
+  </div></section>
+
+  <section id="premiere-visite"><div class="wrap grid">
+    <div class="grid steps-head" style="grid-column:1/13">
+      <p class="label sec-label rv">${T.stepsLabel}</p>
+      <h2 class="h2 rv">${T.stepsTitle}</h2>
+    </div>
+    <ol class="steps">
+      ${T.steps.map((s, i) => `<li class="rv" style="transition-delay:${i * 90}ms"><span class="n">${['i', 'ii', 'iii'][i]}.</span><h3>${s[0]}</h3><p>${s[1]}</p></li>`).join('')}
+    </ol>
+  </div></section>
+
+  ${T.reviews.length ? `<section class="words" id="avis"><div class="wrap grid">
+    <p class="label sec-label rv">${T.wordsLabel}</p>
+    <div class="quote rv"><blockquote id="qt"></blockquote></div>
+    <div class="quote-foot rv">
+      <span class="who"><b id="qw"></b><span class="sim" id="qs">${T.sim}</span></span>
+      <span class="quote-nav">
+        <button data-q="-1">${T.prev}</button>
+        <span class="count" id="qc"></span>
+        <button data-q="1">${T.next}</button>
+      </span>
+    </div>
+  </div></section>` : ''}
+
+  <section class="faq" id="questions"><div class="wrap grid">
+    <h2 class="h2 rv">${T.faqTitle}</h2>
+    <div class="faq-list">
+      ${T.faq.map(f => `<details class="rv"><summary>${f[0]}<i aria-hidden="true">+</i></summary><p>${f[1]}</p></details>`).join('')}
+    </div>
+  </div></section>
+
+</main>
+
+<footer class="foot" id="visite"><div class="wrap">
+  <div class="grid visit-in">
+    <h2 class="display rv">${T.visitTitle}</h2>
+    <div class="side rv">
+      <div class="block"><span class="label">${T.telLabel}</span><a href="${tel}" class="tel">${esc(C.phone)}</a></div>
+      ${C.email ? `<div class="block"><span class="label">${T.emailLabel}</span><a href="mailto:${esc(C.email)}" class="link">${esc(C.email)}</a></div>` : ''}
+      <div class="block"><span class="label">${T.addrLabel}</span>${T.address}<br><a class="link dir" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(C.mapsQuery || T.address.replace(/<br>/g, ', '))}" target="_blank" rel="noopener">${T.directions} ↗</a></div>
+      ${T.hours.length ? `<div class="block"><span class="label">${T.hoursLabel}</span>
+        <dl>${T.hours.map(h => `<dt>${h[0]}</dt><dd>${h[1]}</dd>`).join('')}</dl></div>` : ''}
+      <a href="${C.bookUrl}" class="btn btn-cta" data-book>${T.book} ${arr}</a>
+    </div>
+  </div>
+
+  <div class="grid cols">
+    <div class="about"><span class="brand">${esc(C.name)}</span><p>${T.footAbout}</p>${T.footCredential ? `<p style="margin-top:10px">${T.footCredential}</p>` : ''}</div>
+    <div class="col"><span class="label">${T.treatLabel}</span><ul>${T.treatments.map(t => `<li><a href="#soins">${t[0]}</a></li>`).join('')}</ul></div>
+    <div class="col"><span class="label">${T.footClinic}</span><ul>${T.footLinks.filter(l => l[1] !== '#avis' || T.reviews.length).map(l => `<li><a href="${l[1]}">${l[0]}</a></li>`).join('')}</ul></div>
+    <div class="col"><span class="label">${T.footFollow}</span><ul>
+      ${C.social && C.social.instagram ? `<li><a href="${esc(C.social.instagram)}" target="_blank" rel="noopener">Instagram ↗</a></li>` : ''}
+      ${C.social && C.social.facebook ? `<li><a href="${esc(C.social.facebook)}" target="_blank" rel="noopener">Facebook ↗</a></li>` : ''}
+      ${C.langs.length > 1 ? `<li><button data-lang lang="${lang === 'fr' ? 'en' : 'fr'}">${T.otherLang}</button></li>` : ''}
+    </ul></div>
+    <p class="note">${T.footNote}</p>
+  </div>
+
+  <div class="legal">
+    <nav aria-label="${lang === 'fr' ? 'Mentions légales' : 'Legal'}">
+      <span>© ${new Date().getFullYear()} ${esc(C.name)}. ${T.rights}</span>
+      <button data-sheet="privacy">${T.privacy}</button>
+      <button data-sheet="terms">${T.terms}</button>
+    </nav>
+    <span>${credits ? `${T.photos} ${esc(credits)} · Unsplash · ` : ''}${C.agency ? `${T.siteBy} : <a href="${esc(C.agency.url)}" target="_blank" rel="noopener">${esc(C.agency.name)}</a>` : ''}</span>
+  </div>
+</div></footer>
+
+<dialog class="sheet book-sheet" id="book" aria-labelledby="book-t"><button class="x" data-book-close aria-label="${T.close}">×</button><div class="in" id="book-in"></div></dialog>
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-t"><button class="x" data-sheet-close aria-label="${T.close}">×</button><div class="in" id="sheet-in"></div></dialog>
+
+<button class="fab" id="fab" aria-expanded="false" aria-controls="drawer" aria-label="Menu"><i></i><i></i></button>
+<div class="mbar" id="mbar"><a href="${C.bookUrl}" class="btn btn-cta cta-live" data-book>${T.book} ${arr}</a></div>`;
+
+    wire();
+  }
+
+  function openSheet(k) {
+    const T = C[lang], rows = k === 'privacy' ? T.privacyText : T.termsText;
+    document.getElementById('sheet-in').innerHTML = `<h2 id="sheet-t">${k === 'privacy' ? T.privacy : T.terms}</h2>` +
+      rows.map((r, i) => `<h3>${r[0]}</h3><p>${r[1]}${k === 'privacy' && i === rows.length - 1 && C.email ? `<a class="link" href="mailto:${esc(C.email)}">${esc(C.email)}</a>.` : ''}</p>`).join('');
+    document.getElementById('sheet').showModal();
+  }
+
+  // ---------- booking ----------
+  // Same flow as the other demos (/demo/template-loader.js): free slots from /demo/booking.js, then the request and
+  // the slot's hold written in one batch under demos/{id} (refused if someone took the slot meanwhile), then the
+  // confirmation email. No demo linked (no ?id= or CONTENT.demoId) = preview: nothing leaves the page.
+  const PREVIEW = q.get('preview') === '1' && window.parent !== window;
+  const DEMO_ID = PREVIEW ? '' : /^[\w-]{1,64}$/.test(q.get('id') || '') ? q.get('id') : (C.demoId || '');
+  let BK = null, FS = null, DEMO = null, bookReady = null;
+  const bookSetup = () => bookReady || (bookReady = (async () => {
+    BK = await import('/demo/booking.js?v=2');
+    if (DEMO_ID) {
+      const [cfg, fs] = await Promise.all([import('/erp/js/firebase-config.js'), import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js')]);
+      FS = { ...fs, db: cfg.db };
+      const snap = await fs.getDoc(fs.doc(cfg.db, 'demos', DEMO_ID));
+      DEMO = snap.exists() ? snap.data() : {};
+    }
+  })().catch(e => { console.warn('Booking setup failed:', e); bookReady = null; }));
+  const takenSlots = async () => {
+    if (!FS) return new Set();
+    const from = BK.slotKey(new Date(new Date().setHours(0, 0, 0, 0)));
+    const s = await FS.getDocs(FS.query(FS.collection(FS.db, 'demos', DEMO_ID, 'booked_slots'), FS.where(FS.documentId(), '>=', from), FS.limit(300)));
+    return new Set(s.docs.map(x => x.id));
+  };
+
+  async function openBook(care) {
+    const T = C[lang], B = T.bk;
+    const dlg = document.getElementById('book'), box = document.getElementById('book-in');
+    box.innerHTML = `<h2 id="book-t">${B.title}</h2><p class="sub">${B.sub}</p>
+      <form class="bform" id="bform" novalidate>
+        <div><label for="b-fn">${B.fn}</label><input id="b-fn" name="firstName" required autocomplete="given-name"></div>
+        <div><label for="b-ln">${B.ln}</label><input id="b-ln" name="lastName" required autocomplete="family-name"></div>
+        <div><label for="b-tel">${B.tel}</label><input id="b-tel" name="phone" type="tel" required autocomplete="tel"></div>
+        <div><label for="b-em">${B.email}</label><input id="b-em" name="email" type="email" required autocomplete="email"></div>
+        <div class="full"><label for="b-care">${B.care}</label><select id="b-care" name="service"><option value="">${B.careAny}</option>${T.treatments.map((t, i) => `<option${i === care ? ' selected' : ''}>${t[0]}</option>`).join('')}</select></div>
+        <div class="full" id="b-slot"></div>
+        <div class="full"><label for="b-msg">${B.msg}</label><textarea id="b-msg" name="message" rows="3"></textarea><p class="hint">${B.msgHint}</p></div>
+        <div class="full"><p class="err" id="b-err" role="alert" hidden></p>
+          <button class="btn btn-cta send" type="submit">${B.sendNoSlot} ${arr}</button>
+          <p class="legal-note" style="margin-top:12px">${B.legal} <button type="button" data-sheet="privacy">${T.privacy}</button></p></div>
+      </form>`;
+    box.querySelector('[data-sheet]').onclick = () => openSheet('privacy');
+    if (!dlg.open) dlg.showModal();
+
+    const form = box.querySelector('form'), btn = form.querySelector('.send'), err = form.querySelector('#b-err');
+    await bookSetup();
+    // the ERP's booking settings when a demo is linked (off there = a plain request), else the page's own
+    const cfg = BK ? BK.bookingConfig(DEMO_ID ? DEMO : { booking: C.booking }) : null;
+    let booker = null;
+    if (cfg && form.isConnected) {
+      document.getElementById('b-slot').innerHTML = BK.bookingFieldHtml(lang);
+      booker = BK.mountBooking({ cfg, lang, loadTaken: takenSlots });
+      btn.innerHTML = `${B.send} ${arr}`;
+    }
+    const label = btn.innerHTML;
+    const fail = (html) => { err.innerHTML = html; err.hidden = false; };
+
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      let bad = null;
+      form.querySelectorAll('[required]').forEach(i => {
+        const v = i.value.trim(), ko = !v || (i.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) || (i.type === 'tel' && v.replace(/\D/g, '').length < 10);
+        i.setAttribute('aria-invalid', String(ko)); if (ko && !bad) bad = i;
+      });
+      if (bad) { fail(B.required); bad.focus(); return; }
+      if (booker && !booker.require()) return;
+      const slot = booker ? booker.value() : '';
+      const done = (sent) => {
+        box.innerHTML = `<div class="book-ok"><h2 id="book-t">${B.okTitle}</h2>
+          ${slot ? `<p class="bk-ok">${esc(BK.formatSlot(slot, lang))}</p>` : ''}<p>${slot ? B.okText : B.okNoSlot}</p>
+          ${sent ? '' : `<p class="dry">${B.dry}</p>`}<button class="btn" style="margin-top:24px" data-done>${B.done}</button></div>`;
+        box.querySelector('[data-done]').onclick = () => dlg.close();
+      };
+      if (!DEMO_ID) return done(false);
+      const callUs = `${B.error}<a class="link" href="${tel}">${esc(C.phone)}</a>.`;
+      if (!FS) return fail(callUs);
+      const f = Object.fromEntries(new FormData(form));
+      const lead = { firstName: f.firstName.trim(), lastName: f.lastName.trim(), email: f.email.trim(), phone: f.phone.trim(), service: f.service || '', message: (f.message || '').trim(), lang, status: 'NEW', createdAt: FS.serverTimestamp() };
+      if (slot) lead.slot = slot;
+      btn.disabled = true; btn.textContent = B.sending;
+      try {
+        let added;
+        if (slot) {
+          added = FS.doc(FS.collection(FS.db, 'demos', DEMO_ID, 'mockup_appointments'));
+          const batch = FS.writeBatch(FS.db);
+          batch.set(added, lead);
+          batch.set(FS.doc(FS.db, 'demos', DEMO_ID, 'booked_slots', slot), { createdAt: FS.serverTimestamp() });
+          try { await batch.commit(); } catch (x) {
+            if (x?.code !== 'permission-denied') throw x;
+            btn.disabled = false; btn.innerHTML = label;
+            return booker.taken();   // someone took it meanwhile: the picker refreshes and says so
+          }
+        } else added = await FS.addDoc(FS.collection(FS.db, 'demos', DEMO_ID, 'mockup_appointments'), lead);
+        fetch(`/api/demos/${encodeURIComponent(DEMO_ID)}/mockup-email`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ appointmentId: added.id }) }).catch(x => console.warn('Confirmation email failed:', x));
+        done(true);
+      } catch (x) {
+        console.error('Booking request failed:', x);
+        btn.disabled = false; btn.innerHTML = label;
+        fail(callUs);
+      }
+    };
+  }
+
+  function wire() {
+    const T = C[lang];
+    const top = document.getElementById('top');
+    const hero = document.querySelector('.hero');
+    const mbar = document.getElementById('mbar');
+    const drawer = document.getElementById('drawer');
+    const fab = document.getElementById('fab');
+
+    // header goes solid once the photo is behind us; phone button shows after the hero
+    const onScroll = () => {
+      const past = hero.getBoundingClientRect().bottom < 80;
+      top.classList.toggle('solid', past);
+      // phone: the book button is there from the start, except while the visit section (which has its own) is on screen
+      const v = document.getElementById('visite').getBoundingClientRect();
+      mbar.classList.toggle('show', !(v.top < innerHeight * .6 && v.bottom > 0));
+      const fb = fab.getBoundingClientRect();
+      const under = document.elementsFromPoint(fb.left + fb.width / 2, fb.top + fb.height / 2).find(el => el !== fab && !fab.contains(el) && !mbar.contains(el));
+      fab.classList.toggle('on-dark', !!(under && under.closest('.words, .foot, .hero')));
+    };
+    window.onscroll = onScroll; onScroll();
+
+    document.querySelectorAll('[data-lang]').forEach(b => b.onclick = () => {
+      lang = lang === 'fr' ? 'en' : 'fr';
+      if (!DEMO_ID) localStorage.setItem('aube-lang', lang);
+      const y = scrollY; render(); scrollTo(0, y);
+    });
+
+    // legal texts in an in-page panel
+    const sheet = document.getElementById('sheet');
+    document.querySelectorAll('[data-sheet]').forEach(b => b.onclick = () => openSheet(b.dataset.sheet));
+    document.querySelector('[data-sheet-close]').onclick = () => sheet.close();
+    sheet.onclick = (e) => { if (e.target === sheet) sheet.close(); };
+
+    // booking: every CTA (and each treatment row, with its treatment chosen) opens the panel
+    const book = document.getElementById('book');
+    document.querySelectorAll('[data-book]').forEach(a => a.addEventListener('click', (e) => {
+      if (C.bookingUrl) return;
+      e.preventDefault();
+      openBook(a.dataset.book === '' ? -1 : +a.dataset.book);
+    }));
+    document.querySelector('[data-book-close]').onclick = () => book.close();
+    book.onclick = (e) => { if (e.target === book) book.close(); };
+    const setMenu = (open) => {
+      drawer.classList.toggle('open', open); drawer.setAttribute('aria-hidden', String(!open));
+      fab.setAttribute('aria-expanded', String(open)); fab.setAttribute('aria-label', open ? (lang === 'fr' ? 'Fermer le menu' : 'Close menu') : 'Menu');
+      mbar.style.visibility = open ? 'hidden' : '';
+    };
+    fab.onclick = () => setMenu(!drawer.classList.contains('open'));
+    drawer.querySelectorAll('[data-close], nav a').forEach(a => a.addEventListener('click', () => setMenu(false)));
+    document.onkeydown = (e) => { if (e.key === 'Escape') setMenu(false); };
+
+    // treatments: the photo follows the row you look at
+    const pics = document.querySelectorAll('.treat-pic .ph');
+    document.querySelectorAll('.menu li').forEach(li => li.addEventListener('mouseenter', () => {
+      document.querySelectorAll('.menu li').forEach(x => x.classList.toggle('on', x === li));
+      pics.forEach(p => p.classList.toggle('on', p.dataset.i === li.dataset.i));
+    }));
+
+    // one quote at a time
+    let qi = 0;
+    const qt = document.getElementById('qt'), qw = document.getElementById('qw'), qc = document.getElementById('qc');
+    const show = (i) => {
+      qi = (i + T.reviews.length) % T.reviews.length;
+      qt.style.opacity = 0;
+      setTimeout(() => { qt.textContent = T.reviews[qi][0]; qw.textContent = T.reviews[qi][1]; document.getElementById('qs').hidden = T.reviews[qi][2] === false; qc.textContent = `${qi + 1} / ${T.reviews.length}`; qt.style.opacity = 1; }, qt.textContent ? 300 : 0);
+    };
+    document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => show(qi + +b.dataset.q));
+    if (qt) show(0);
+
+    // gentle reveal, once
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.rv').forEach(el => io.observe(el));
+  }
+
+  // ---------- a demo from the ERP (Design › Modèle de site › Médecine esthétique, chosen by hand) ----------
+  // Its name, contact, hours, treatments, photos and reviews replace Aube's. Aube's lines that would be claims about
+  // the clinic (who treats, free consultation, free follow-up, physician credential) are left out.
+  const hoursOf = (s) => String(s || '').split(/\n|[,;]\s*(?=[^,;:\n]+:\s)/).map(x => x.trim().replace(/\.$/, '')).filter(Boolean)
+    .map(x => { const i = x.indexOf(': '); return i > 0 ? [esc(x.slice(0, i)), esc(x.slice(i + 2))] : ['', esc(x)]; });
+  const cut = (t, n = 240) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length <= n ? t : t.slice(0, t.lastIndexOf(' ', n)) + '…'; };
+  function fromDemo(d) {
+    // unsuffixed fields = English, *_fr = the second language (French unless lang2 says es / ko: then English only here)
+    C.langs = !d.lang2 || d.lang2 === 'fr' ? ['fr', 'en'] : ['en'];
+    lang = C.langs.includes(q.get('lang')) ? q.get('lang') : (C.langs.includes(d.lang) ? d.lang : 'en');
+    C.name = d.clinicName || C.name; C.phone = d.phone || ''; C.email = d.email || ''; setTel();
+    C.social = d.social || {}; C.mapsQuery = d.address || '';
+    const im = C.images, stock = { ...im }, gal = Array.isArray(d.gallery) ? d.gallery : [];
+    if (d.heroImage) im.hero = { url: d.heroImage };
+    if (d.aboutImage || gal[0]) im.room = { url: d.aboutImage || gal[0] };
+    const svcs = (Array.isArray(d.services) ? d.services : []).filter(x => x && (x.title || x.title_fr)).slice(0, 8);
+    svcs.forEach((x, i) => { const u = x.image || gal[i + 1]; im['t' + (i + 1)] = u ? { url: u } : stock['t' + (i % 6 + 1)]; });
+    ['fr', 'en'].forEach(l => {
+      const T = C[l], pick = (o, k) => (l === 'fr' ? o[k + '_fr'] || o[k] : o[k] || o[k + '_fr']) || '';
+      if (pick(d, 'heroHeadline')) T.heroTitle = esc(pick(d, 'heroHeadline'));
+      if (pick(d, 'heroSubhead')) T.heroText = esc(pick(d, 'heroSubhead'));
+      const ab = String(pick(d, 'aboutText')).trim();
+      if (ab) { const m = ab.match(/^([\s\S]{40,260}?[.!?])\s+([\s\S]+)$/); T.intro = esc(m ? m[1] : ab); T.introMore = m ? esc(m[2]) : ''; }
+      if (svcs.length) T.treatments = svcs.map(x => [esc(pick(x, 'title')), esc(pick(x, 'description')), '', esc(x.price || ''), false]);
+      if (d.address) { const a = String(d.address).split(/,\s*/); T.address = esc(a[0]) + (a.length > 1 ? '<br>' + esc(a.slice(1).join(', ')) : ''); }
+      T.hours = hoursOf(pick(d, 'hours'));
+      T.reviews = (Array.isArray(d.reviews) ? d.reviews : []).filter(r => r && r.quote).slice(0, 5).map(r => [cut(pick(r, 'quote')), r.author || '', !!r.sample]);
+      T.footAbout = T.tagline; T.footCredential = '';
+      T.faq = T.faq.filter(f => !f[2]);
+      T.steps = T.steps.map((x, i) => (i === 2 ? [x[0], l === 'fr' ? 'On reste disponibles après chaque soin pour répondre à vos questions.' : 'We stay available after each treatment to answer your questions.'] : x));
+      T.termsText = T.termsText.slice(0, -1);
+    });
+  }
+  async function loadDemo(id) {
+    try {
+      const [cfg, fs] = await Promise.all([import('/erp/js/firebase-config.js'), import('https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js')]);
+      const snap = await fs.getDoc(fs.doc(cfg.db, 'demos', id));
+      if (snap.exists()) return snap.data();
+    } catch (e) { console.warn('Demo read failed, trying the API:', e); }
+    try { const r = await fetch(`/api/demos/public/${encodeURIComponent(id)}`); if (r.ok) return (await r.json()).demo || null; } catch (_) { }
+    return null;
+  }
+
+  // ---------- live preview of the ERP editor (iframe, ?preview=1): the draft arrives by message ----------
+  // No demo id here: nothing is read, tracked or booked (the booking panel stays in its dry mode).
+  if (PREVIEW) {
+    const pristine = JSON.stringify(CONTENT);
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.source !== window.parent || e.data?.type !== 'quasar-demo-preview' || !e.data.demo) return;
+      const fresh = JSON.parse(pristine);
+      Object.keys(C).forEach(k => delete C[k]); Object.assign(C, fresh);   // a cleared field goes back to Aube's
+      fromDemo(e.data.demo);
+      if (C.langs.includes(e.data.lang)) lang = e.data.lang;
+      const y = scrollY; render(); scrollTo(0, y);
+      document.body.style.visibility = '';
+    });
+    window.parent.postMessage({ type: 'quasar-demo-preview-ready' }, location.origin);
+    document.body.style.visibility = 'hidden';   // no flash of Aube before the draft
+  }
+
+  if (!PREVIEW) (async () => {
+    if (DEMO_ID) {
+      document.body.style.visibility = 'hidden';   // no flash of Aube before the clinic's own content
+      const d = await loadDemo(DEMO_ID);
+      if (d) {
+        fromDemo(d);
+        // came from /d/<slug>: the address stays the demo's link
+        const slug = q.get('slug');
+        if (/^[a-z0-9-]+$/i.test(slug || '')) { const u = new URLSearchParams(q); u.delete('slug'); u.delete('id'); history.replaceState(null, '', `/d/${slug}${u.toString() ? '?' + u : ''}`); }
+        // the prospect's visit, as on the other demos (never the team's: ?staff=1, see /demo/track.js)
+        import('/demo/track.js?v=2').then(m => m.trackTime(m.startVisit(DEMO_ID, 'site'))).catch(() => { });
+      }
+      document.body.style.visibility = '';
+    }
+    render();
+  })();
+  // fetch the booking module ahead of the first click
+  (window.requestIdleCallback || setTimeout)(() => { if (!C.bookingUrl) bookSetup(); });
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('loaded')));
+})();
+</script>
+</body>
+</html>

@@ -26,6 +26,8 @@ exports.sequenceWorker = onSchedule({
 }, async () => {
     await smsSequenceService.enrollApprovedUnsequencedLeads(15).catch(err => console.error("[Cron Enroll Error]", err.message));
     await smsSequenceService.processDueSequenceSteps().catch(err => console.error("[Cron Sequence Error]", err.message));
+    // Email queue: emails that stepped aside so the SMS after them keep going (sent while the daily cap leaves room)
+    await smsSequenceService.processDeferredEmails().catch(err => console.error("[Cron Email Queue Error]", err.message));
     await leadAuditService.runAuditBatch(5).catch(err => console.error("[Cron Audit Error]", err.message));
     await followupService.processDueFollowups().catch(err => console.error("[Cron Followup Error]", err.message));
     await stalledRecoveryService.processStalledConversations().catch(err => console.error("[Cron Stalled Error]", err.message));
@@ -116,6 +118,20 @@ exports.demoLogoTone = require("firebase-functions/v2/firestore").onDocumentWrit
     const after = event.data?.after;
     if (!after?.exists) return;
     await require("./demos/logo-tone").onDemoWrite(after.data(), after.ref);
+});
+
+// Queue fields of a sequence (when it is next due, email reply checks, email queue): kept in step with every write
+// so the 2-minute worker reads only the sequences it has something to do on (see sms-sequence-service computeQueueFields).
+// Writes only when a field changes, so its own write does not loop.
+exports.sequenceQueueFields = require("firebase-functions/v2/firestore").onDocumentWritten({
+    document: "sequence_instances/{id}",
+    region: "northamerica-northeast1",
+    timeoutSeconds: 60,
+    memory: "256MiB"
+}, async (event) => {
+    const after = event.data?.after;
+    if (!after?.exists) return;
+    await smsSequenceService.syncQueueFields(after.ref, after.data());
 });
 
 // Lead Hunter Auto-Pilot (Google Maps): every 15 min it checks whether a cycle is due (frequency, cycle quota and

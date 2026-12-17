@@ -1,0 +1,1354 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const ROOT = path.resolve('d:/Antigravity projects/Premium-Quasar');
+const BASE_URL = 'https://solutionsquasar.ca';
+const TODAY = new Date().toISOString().slice(0, 10);
+const IMG = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts/image-manifest.json'), 'utf8'));
+
+// Minify styles.css once at build time so every page inlines it with ZERO render-blocking CSS requests (~6.5 KiB gzipped)
+// Keep spaces around + and - so CSS calc(...) expressions stay 100% valid
+const INLINE_CSS = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s+/g, ' ')
+  .replace(/\s*([{}:;,>~])\s*/g, '$1')
+  .replace(/;}/g, '}')
+  .trim();
+
+// Load existing CONFIG & ICONS from script.js so we stay 100% faithful to real company data
+function loadScriptData() {
+  const src = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+  const start = src.indexOf('const ICONS = {');
+  const end = src.indexOf('document.addEventListener(\'DOMContentLoaded\'');
+  if (start === -1 || end === -1) throw new Error('Could not extract CONFIG from script.js');
+  const snippet = src.slice(start, end) + '\n;({ ICONS, CONFIG });';
+  const sandbox = {
+    localStorage: { getItem: () => 'en', setItem: () => {} },
+    document: { documentElement: { lang: 'en', dataset: {} }, querySelectorAll: () => [] },
+    window: { location: { pathname: '/' } },
+  };
+  return vm.runInNewContext(snippet, sandbox);
+}
+
+// Load OFFER & PRICES from offer.js so pricing & service pages pre-render real offer cards
+function loadOfferData() {
+  const src = fs.readFileSync(path.join(ROOT, 'offer.js'), 'utf8');
+  const mPrices = src.match(/var PRICES = (\{[\s\S]*?\});/);
+  const mFixed = src.match(/var FIXED = (\{[\s\S]*?\});/);
+  const mOffer = src.match(/var OFFER = (\{[\s\S]*?\});\s*var T =/);
+  const mT = src.match(/var T = (\{[\s\S]*?\});\s*var lang =/);
+  if (!mPrices || !mOffer || !mT) throw new Error('Could not extract OFFER from offer.js');
+  return vm.runInNewContext(`var FIXED = ${mFixed[1]}; var PRICES = ${mPrices[1]}; var OFFER = ${mOffer[1]}; var T = ${mT[1]}; ({ PRICES, OFFER, T });`, {});
+}
+
+const { ICONS, CONFIG } = loadScriptData();
+const { PRICES, OFFER, T: OFFER_T } = loadOfferData();
+
+const esc = (s = '') => String(s)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+const tr = (obj, lang) => (typeof obj === 'string' ? obj : (obj?.[lang] || obj?.en || ''));
+
+// Route map: every public page has an EN canonical path and an independent FR canonical path
+const ROUTES = {
+  home:      { en: '/',               fr: '/fr/',                    enFile: 'index.html',       frFile: 'fr/index.html',           priority: '1.0', changefreq: 'weekly' },
+  websites:  { en: '/websites.html',  fr: '/fr/sites-web.html',      enFile: 'websites.html',    frFile: 'fr/sites-web.html',       priority: '0.9', changefreq: 'monthly' },
+  apps:      { en: '/apps.html',      fr: '/fr/applications.html',   enFile: 'apps.html',        frFile: 'fr/applications.html',    priority: '0.9', changefreq: 'monthly' },
+  ai:        { en: '/ai.html',        fr: '/fr/ia.html',             enFile: 'ai.html',          frFile: 'fr/ia.html',              priority: '0.9', changefreq: 'monthly' },
+  marketing: { en: '/marketing.html', fr: '/fr/marketing.html',      enFile: 'marketing.html',   frFile: 'fr/marketing.html',       priority: '0.9', changefreq: 'monthly' },
+  seoGrowth: { en: '/seo-growth.html',fr: '/fr/refonte-seo.html',    enFile: 'seo-growth.html',  frFile: 'fr/refonte-seo.html',     priority: '0.9', changefreq: 'monthly' },
+  mobile:    { en: '/mobile.html',    fr: '/fr/mobile.html',         enFile: 'mobile.html',      frFile: 'fr/mobile.html',          priority: '0.8', changefreq: 'monthly' },
+  pricing:   { en: '/pricing',        fr: '/fr/tarifs.html',         enFile: 'pricing.html',     frFile: 'fr/tarifs.html',          priority: '0.9', changefreq: 'monthly' },
+  about:     { en: '/about.html',     fr: '/fr/a-propos.html',       enFile: 'about.html',       frFile: 'fr/a-propos.html',        priority: '0.7', changefreq: 'monthly' },
+  clients:   { en: '/clients.html',   fr: '/fr/realisations.html',   enFile: 'clients.html',     frFile: 'fr/realisations.html',    priority: '0.8', changefreq: 'monthly' },
+  privacy:   { en: '/privacy.html',   fr: '/fr/confidentialite.html',enFile: 'privacy.html',     frFile: 'fr/confidentialite.html', priority: '0.2', changefreq: 'yearly' },
+  terms:     { en: '/terms.html',     fr: '/fr/conditions.html',     enFile: 'terms.html',       frFile: 'fr/conditions.html',      priority: '0.2', changefreq: 'yearly' },
+};
+
+function imgTag(pngName, { alt, className = '', loading = 'lazy', fetchpriority = '', sizes = '(max-width:768px) 100vw, 600px' } = {}) {
+  const info = IMG[pngName];
+  if (!info) {
+    return `<img src="/${pngName}" alt="${esc(alt)}"${className ? ` class="${className}"` : ''} loading="${loading}" decoding="async">`;
+  }
+  const srcset = info.webpSmall ? ` srcset="${info.webpSmall} ${info.smallWidth}w, ${info.webp} ${info.width}w" sizes="${sizes}"` : '';
+  const fp = fetchpriority ? ` fetchpriority="${fetchpriority}"` : '';
+  const ld = loading ? ` loading="${loading}"` : '';
+  return `<img src="${info.webp}"${srcset} alt="${esc(alt)}" width="${info.width}" height="${info.height}"${className ? ` class="${className}"` : ''}${ld}${fp} decoding="async">`;
+}
+
+function webpUrl(pngName) {
+  return IMG[pngName]?.webp || `/${pngName}`;
+}
+
+function moneyFmt(n, l) {
+  const v = Number(n).toLocaleString(l === 'fr' ? 'fr-CA' : 'en-CA', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+  return l === 'fr' ? `${v}\u00a0$ CAD` : `$${v} CAD`;
+}
+
+function renderOfferCards(keys, l, { compact = false, images = false } = {}) {
+  const amount = (k) => { const p = PRICES[k]; return moneyFmt(p.monthly != null ? p.monthly : p.price, l); };
+  const rest = (o, list, more) =>
+    (list ? `<h4>${OFFER_T[l].included}</h4>${list}` : '') +
+    (o.blocks || []).map(b => `<p class="of-soft"><strong>${b[0]}</strong> — ${b[1]}</p>`).join('') +
+    more.map(m => `<p class="of-soft">${m}</p>`).join('') +
+    (o.note ? `<p class="of-soft">${o.note}</p>` : '');
+  const fold = (html) => (html ? `<details><summary>${OFFER_T[l].details}</summary>${html}</details>` : '');
+
+  const cards = keys.map((k, n) => {
+    const o = OFFER[k]?.[l];
+    const p = PRICES[k];
+    if (!o || !p) return '';
+    const wide = !compact && (o.list || k === 'site_service_page');
+    const price = p.monthly != null
+      ? (p.setup ? `${moneyFmt(p.setup, l)}${OFFER_T[l].setup}<br>+ ` : '') + (o.from ? OFFER_T[l].from.toLowerCase() : '') + moneyFmt(p.monthly, l) + OFFER_T[l].month
+      : (o.from ? OFFER_T[l].from : '') + moneyFmt(p.price, l) + (o.per || '');
+    const list = o.list ? `<ul>${o.list.map(x => `<li>${x}</li>`).join('')}</ul>` : '';
+    const more = (o.more || []).filter(m => PRICES[m[1]]).map(m => m[0].replace(`{${m[1]}}`, amount(m[1])));
+    const hosting = o.more && PRICES[o.more[0][1]] && /^(host_site|erp_hosting)$/.test(o.more[0][1]);
+    const coverHtml = images
+      ? `<div class="of-cover${OFFER[k].noImg ? ' of-noimg' : ''}">${OFFER[k].noImg ? '<div class="of-img"></div>' : `<img class="of-img" src="/offer-img/${k}-800.webp" srcset="/offer-img/${k}-800.webp 800w, /offer-img/${k}.webp 1600w" sizes="(max-width:700px) 100vw, (max-width:1050px) 50vw, 480px" width="1600" height="628" alt="${esc(o.title)}"${n ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async">`}<div class="of-cover-text">${o.tag ? `<span class="of-tag">${o.tag}</span>` : ''}<h3>${o.title}</h3></div></div>`
+      : `${o.tag ? `<span class="of-tag">${o.tag}</span>` : ''}<h3>${o.title}</h3>`;
+    const extraHead = compact && (hosting || o.plans) ? more.splice(0, o.plans ? more.length : 1).map(m => `<p class="of-soft">${m}</p>`).join('') : '';
+    return `<article class="of-card${wide ? ` of-wide${o.list ? '' : ' of-opt'}` : ''}" id="${k}">${coverHtml}<div class="of-price">${price}${o.unit ? `<small>${o.unit}</small>` : ''}</div>${o.intro ? `<p>${o.intro}</p>` : ''}${o.text ? `<p class="of-soft">${o.text}</p>` : ''}${extraHead}${compact ? fold(rest(o, list, more)) : rest(o, list, more)}</article>`;
+  }).join('');
+
+  const access = keys.includes('chat_internal')
+    ? `<div class="of-access"><strong>${OFFER_T[l].access[0]}</strong><p>${OFFER_T[l].access[1]}</p></div>`
+    : '';
+  return `<div class="of-grid">${cards}</div>${access}`;
+}
+
+function organizationSchema(lang) {
+  return {
+    '@type': 'Organization',
+    '@id': `${BASE_URL}/#organization`,
+    name: 'Solutions Quasar Inc.',
+    url: `${BASE_URL}/`,
+    logo: {
+      '@type': 'ImageObject',
+      url: `${BASE_URL}/img/logo.webp`,
+      width: IMG['logo.png']?.width || 240,
+      height: IMG['logo.png']?.height || 236,
+    },
+    image: `${BASE_URL}/img/hero-desktop.webp`,
+    telephone: '+1-506-233-7006',
+    email: 'info@solutionsquasar.ca',
+    description: lang === 'fr'
+      ? 'Solutions Quasar Inc. conçoit des sites web professionnels bilingues, des applications web et ERP sur mesure, des réceptionnistes et agents vocaux IA et des stratégies SEO/Google Ads au Canada et aux États-Unis.'
+      : 'Solutions Quasar Inc. engineers professional bilingual websites, custom web applications and ERP systems, AI receptionists and voice agents, and SEO & Google Ads strategies across Canada and the United States.',
+    areaServed: [
+      { '@type': 'Country', name: 'Canada' },
+      { '@type': 'Country', name: 'United States' }
+    ],
+    address: [
+      {
+        '@type': 'PostalAddress',
+        streetAddress: '131 Rue Montambault',
+        addressLocality: 'Deschambault',
+        addressRegion: 'QC',
+        postalCode: 'G0A 1S0',
+        addressCountry: 'CA'
+      },
+      {
+        '@type': 'PostalAddress',
+        streetAddress: '1611 Route 950',
+        addressLocality: 'Trois-Ruisseaux',
+        addressRegion: 'NB',
+        postalCode: 'E4N 2Y7',
+        addressCountry: 'CA'
+      }
+    ],
+    contactPoint: {
+      '@type': 'ContactPoint',
+      telephone: '+1-506-233-7006',
+      email: 'info@solutionsquasar.ca',
+      contactType: 'sales',
+      areaServed: ['CA', 'US'],
+      availableLanguage: ['English', 'French']
+    }
+  };
+}
+
+function breadcrumbSchema(items) {
+  return {
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((it, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      name: it.name,
+      item: it.url ? `${BASE_URL}${it.url}` : undefined,
+    }))
+  };
+}
+
+function renderBreadcrumbs(items) {
+  return `<nav class="breadcrumb-nav" aria-label="Breadcrumb">${items.map((it, idx) => {
+    const last = idx === items.length - 1;
+    if (last) return `<span class="crumb-current" aria-current="page">${esc(it.name)}</span>`;
+    return `<a href="${it.url}">${esc(it.name)}</a><span class="crumb-sep" aria-hidden="true">›</span>`;
+  }).join('')}</nav>`;
+}
+
+const SERVICE_NAV_ITEMS = [
+  { key: 'websites',  icon: 'monitor',    title: { en: 'Professional & Bilingual Websites', fr: 'Sites Web Professionnels & Bilingues' }, desc: { en: 'Custom high-speed websites built to convert.', fr: 'Sites web sur mesure ultra-rapides conçus pour convertir.' } },
+  { key: 'apps',      icon: 'layout',     title: { en: 'Custom Web Apps & ERP', fr: 'Applications Web & ERP Sur Mesure' }, desc: { en: 'Tailored ERP, client portals and workflow automation.', fr: 'ERP sur mesure, portails clients et automatisation.' } },
+  { key: 'ai',        icon: 'database',   title: { en: 'AI Receptionists & Voice Agents', fr: 'Réceptionnistes IA & Agents Vocaux' }, desc: { en: '24/7 bilingual AI chat, voice agents and automation.', fr: 'Chat et agents vocaux IA bilingues 24/7 et automatisation.' } },
+  { key: 'marketing', icon: 'search',     title: { en: 'SEO & Google Ads Management', fr: 'SEO & Gestion Google Ads' }, desc: { en: 'Search engine optimization and targeted Google Ads.', fr: 'Référencement naturel et campagnes Google Ads ciblées.' } },
+  { key: 'seoGrowth', icon: 'zap',        title: { en: 'Website Redesign & Launch SEO', fr: 'Refonte de Site Web & SEO' }, desc: { en: 'Turn an existing website into a client acquisition tool.', fr: 'Transformez un site existant en outil d’acquisition.' } },
+  { key: 'mobile',    icon: 'smartphone', title: { en: 'Mobile App Development', fr: 'Applications Mobiles (iOS & Android)' }, desc: { en: 'Native and cross-platform mobile apps for businesses.', fr: 'Applications mobiles natives et multiplateformes.' } },
+];
+
+function renderHeader(routeKey, lang) {
+  const r = ROUTES[routeKey];
+  const homeHref = ROUTES.home[lang];
+  const pricingHref = ROUTES.pricing[lang];
+  const aboutHref = ROUTES.about[lang];
+  const clientsHref = ROUTES.clients[lang];
+  const contactHref = routeKey === 'home' ? '#contact' : `${homeHref}#contact`;
+  const servicesHref = routeKey === 'home' ? '#services' : `${homeHref}#services`;
+  const logoInfo = IMG['logo.png'] || { width: 240, height: 236, webp: '/img/logo.webp' };
+
+  const serviceDropdown = SERVICE_NAV_ITEMS.map(s => `
+    <a href="${ROUTES[s.key][lang]}" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true">${ICONS[s.icon]}</span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">${esc(s.title[lang])}</span>
+        <span class="dropdown-desc">${esc(s.desc[lang])}</span>
+      </div>
+    </a>`).join('');
+
+  const aboutDropdown = `
+    <a href="${aboutHref}" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true">${ICONS.info}</span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">${lang === 'fr' ? 'Qui nous sommes' : 'About Us'}</span>
+        <span class="dropdown-desc">${lang === 'fr' ? 'L’équipe et notre façon de travailler.' : 'The team and how we work.'}</span>
+      </div>
+    </a>
+    <a href="${clientsHref}" class="dropdown-item">
+      <span class="dropdown-icon" aria-hidden="true">${ICONS.star}</span>
+      <div class="dropdown-text">
+        <span class="dropdown-title">${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</span>
+        <span class="dropdown-desc">${lang === 'fr' ? 'Des projets réalisés pour nos clients.' : 'Projects built for our clients.'}</span>
+      </div>
+    </a>`;
+
+  const logoHtml = `<a href="${homeHref}" style="text-decoration:none; display:flex; align-items:center; color:inherit; gap:0.5rem;"><img src="${logoInfo.webp}" alt="Solutions Quasar Inc." width="${logoInfo.width}" height="${logoInfo.height}" class="nav-logo" decoding="async"><span class="brand-text">SOLUTIONS QUASAR</span></a>`;
+
+  return `
+    <header id="top-bar">
+      <div class="nav-content">
+        <div class="brand">${logoHtml}</div>
+        <nav class="desktop-nav" aria-label="${lang === 'fr' ? 'Navigation principale' : 'Primary navigation'}">
+          <a href="${homeHref}">${lang === 'fr' ? 'Accueil' : 'Home'}</a>
+          <div class="dropdown-container">
+            <a href="${servicesHref}">Services <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px; opacity:0.7" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></a>
+            <div class="dropdown-menu">${serviceDropdown}</div>
+          </div>
+          <a href="${pricingHref}">${lang === 'fr' ? 'Tarifs' : 'Pricing'}</a>
+          <div class="dropdown-container">
+            <a href="${aboutHref}">${lang === 'fr' ? 'À Propos' : 'About'} <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="margin-left:4px; opacity:0.7" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></a>
+            <div class="dropdown-menu">${aboutDropdown}</div>
+          </div>
+          <a href="${contactHref}">Contact</a>
+        </nav>
+        <div class="contact-actions">
+          <a href="tel:15062337006" class="contact-phone">+1 506 233 7006</a>
+          <a href="${contactHref}" class="contact-email" aria-label="${lang === 'fr' ? 'Nous écrire' : 'Email Us'}" title="${lang === 'fr' ? 'Nous écrire' : 'Email Us'}" style="display:flex;align-items:center;">${ICONS.message}</a>
+          <a href="/portal.html" class="contact-portal" aria-label="${lang === 'fr' ? 'Portail Client' : 'Client Portal'}" title="${lang === 'fr' ? 'Portail Client' : 'Client Portal'}">${ICONS.user}</a>
+          <div class="lang-toggle" aria-label="${lang === 'fr' ? 'Choix de la langue' : 'Language switcher'}">
+            <a href="${r.en}" hreflang="en" class="lang-opt ${lang === 'en' ? 'active' : ''}"${lang === 'en' ? ' aria-current="page"' : ''}>EN</a>
+            <a href="${r.fr}" hreflang="fr" class="lang-opt ${lang === 'fr' ? 'active' : ''}"${lang === 'fr' ? ' aria-current="page"' : ''}>FR</a>
+          </div>
+        </div>
+      </div>
+    </header>
+    <header class="mobile-top-bar">
+      <div class="mobile-logo brand">${logoHtml}</div>
+      <a href="tel:15062337006" class="mobile-call-btn" aria-label="${lang === 'fr' ? 'Appeler Solutions Quasar' : 'Call Solutions Quasar'}">${ICONS.phone}</a>
+    </header>`;
+}
+
+function renderFooter(routeKey, lang) {
+  const r = ROUTES[routeKey];
+  const homeHref = ROUTES.home[lang];
+  const logoInfo = IMG['logo.png'] || { width: 240, height: 236, webp: '/img/logo.webp' };
+
+  const mobileLinks = `
+    <a href="${homeHref}" class="menu-link">${ICONS.home} ${lang === 'fr' ? 'Accueil' : 'Home'}</a>
+    <div style="width:100%">
+      <button type="button" class="mobile-dropdown-trigger">
+        <div style="display:flex;align-items:center;gap:1rem;"><div style="display:flex;align-items:center;justify-content:center;min-width:24px;">${ICONS.layers}</div>Services</div>
+        <span class="trigger-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></span>
+      </button>
+      <div class="mobile-dropdown-content">
+        ${SERVICE_NAV_ITEMS.map(s => `<a href="${ROUTES[s.key][lang]}" class="mobile-dropdown-item"><span class="mobile-dropdown-icon">${ICONS[s.icon]}</span>${esc(s.title[lang])}</a>`).join('')}
+      </div>
+    </div>
+    <a href="${ROUTES.pricing[lang]}" class="menu-link">${ICONS.star} ${lang === 'fr' ? 'Tarifs' : 'Pricing'}</a>
+    <a href="${ROUTES.about[lang]}" class="menu-link">${ICONS.info} ${lang === 'fr' ? 'À Propos' : 'About'}</a>
+    <a href="${ROUTES.clients[lang]}" class="menu-link">${ICONS.award} ${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</a>
+    <a href="${routeKey === 'home' ? '#contact' : `${homeHref}#contact`}" class="menu-link">${ICONS.message} Contact</a>
+    <a href="/portal.html" class="menu-link">${ICONS.user} ${lang === 'fr' ? 'Portail Client' : 'Client Portal'}</a>
+    <div class="mobile-menu-contact mobile-contact-info">
+      <p style="margin-bottom:0.5rem;color:var(--gold);">${esc(CONFIG.business.tagline[lang])}</p>
+      <a href="tel:15062337006">${ICONS.phone} +1 506 233 7006</a>
+      <a href="mailto:info@solutionsquasar.ca">${ICONS.message} info@solutionsquasar.ca</a>
+    </div>`;
+
+  return `
+    <footer>
+      <div class="container">
+        <div class="footer-grid">
+          <div class="footer-col footer-brand">
+            <div class="brand" style="display:flex;align-items:center;gap:10px;">
+              <img src="${logoInfo.webp}" alt="Solutions Quasar Inc." width="${logoInfo.width}" height="${logoInfo.height}" style="height:32px;width:auto;" loading="lazy" decoding="async">
+              <span class="brand-text" style="font-size:1.1rem;">SOLUTIONS QUASAR</span>
+            </div>
+            <p>${esc(CONFIG.footer.desc[lang])}</p>
+          </div>
+          <div class="footer-col">
+            <h4>Services</h4>
+            <ul>
+              ${SERVICE_NAV_ITEMS.map(s => `<li><a href="${ROUTES[s.key][lang]}">${esc(s.title[lang])}</a></li>`).join('')}
+              <li><a href="${ROUTES.pricing[lang]}">${lang === 'fr' ? 'Tarifs' : 'Pricing'}</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>${lang === 'fr' ? 'Entreprise' : 'Company'}</h4>
+            <ul>
+              <li><a href="${ROUTES.about[lang]}">${lang === 'fr' ? 'À Propos' : 'About Us'}</a></li>
+              <li><a href="${ROUTES.clients[lang]}">${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</a></li>
+              <li><a href="/rdv">${lang === 'fr' ? 'Réserver un appel' : 'Book a Discovery Call'}</a></li>
+              <li><a href="${ROUTES.privacy[lang]}">${esc(CONFIG.footer.privacy[lang])}</a></li>
+              <li><a href="${ROUTES.terms[lang]}">${esc(CONFIG.footer.terms[lang])}</a></li>
+            </ul>
+          </div>
+          <div class="footer-col">
+            <h4>Contact</h4>
+            <ul>
+              <li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:15062337006">+1 506 233 7006</a></li>
+              <li><a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a></li>
+              <li style="color:var(--text-muted);margin-top:0.75rem;">${esc(CONFIG.business.address[lang])}</li>
+              <li style="color:var(--text-muted);font-size:0.85rem;">131 Rue Montambault, Deschambault, QC</li>
+              <li style="color:var(--text-muted);font-size:0.85rem;">1611 Route 950, Trois-Ruisseaux, NB</li>
+            </ul>
+          </div>
+        </div>
+        <div class="footer-bottom">
+          <div class="footer-cred">&copy; ${new Date().getFullYear()} Solutions Quasar Inc. &bull; ${esc(CONFIG.footer.rights[lang])}</div>
+          <div class="footer-links">
+            <a href="${ROUTES.privacy[lang]}">${esc(CONFIG.footer.privacy[lang])}</a> &nbsp;&bull;&nbsp;
+            <a href="${ROUTES.terms[lang]}">${esc(CONFIG.footer.terms[lang])}</a> &nbsp;&bull;&nbsp;
+            <a href="/erp/" style="text-decoration:none;font-size:0.85rem;" rel="nofollow">ERP Login</a> &nbsp;&bull;&nbsp;
+            <span>${esc(CONFIG.footer.designedBy[lang])}</span>
+          </div>
+        </div>
+      </div>
+    </footer>
+    <div id="mobile-bar">
+      <button type="button" class="bar-item" id="btn-menu" aria-label="Menu">
+        <div class="menu-icon-wrapper"><div class="burger-icon"><span></span><span></span><span></span></div></div>
+      </button>
+      <a href="tel:15062337006" class="bar-item" id="btn-call" aria-label="${lang === 'fr' ? 'Appeler' : 'Call Us'}"><div>${ICONS.phone}</div></a>
+      <button type="button" class="bar-item" id="btn-msg" aria-label="${lang === 'fr' ? 'Nous écrire' : 'Message Us'}"><div>${ICONS.message}</div></button>
+      <div class="bar-item">
+        <div class="lang-toggle-mobile">
+          <a href="${r.en}" hreflang="en" class="lang-opt ${lang === 'en' ? 'active' : ''}">EN</a>
+          <a href="${r.fr}" hreflang="fr" class="lang-opt ${lang === 'fr' ? 'active' : ''}">FR</a>
+        </div>
+      </div>
+    </div>
+    <div id="menu-overlay" aria-label="${lang === 'fr' ? 'Menu mobile' : 'Mobile menu'}">
+      <button type="button" class="menu-close" id="btn-close-menu" aria-label="${lang === 'fr' ? 'Fermer le menu' : 'Close menu'}">${ICONS.close}</button>
+      <nav class="menu-nav">${mobileLinks}</nav>
+      <div style="margin-top:3rem;text-align:left;opacity:0.6;font-size:0.9rem;padding-left:2rem;"><p>Solutions Quasar Inc.</p></div>
+    </div>`;
+}
+
+function renderContactSection(lang) {
+  const cf = CONFIG.contact.form;
+  const privacyUrl = ROUTES.privacy[lang];
+  const termsUrl = ROUTES.terms[lang];
+  const smsConsent = lang === 'fr'
+    ? `J'accepte de recevoir des messages texte (SMS) de la part de Solutions Quasar Inc. au numéro fourni ci-dessus concernant ma demande, confirmations de rendez-vous et suivis de projet. La fréquence des messages varie. Des frais standard de messagerie et de données peuvent s'appliquer. Répondez STOP pour annuler à tout moment, ou HELP pour obtenir de l'aide. Consultez notre <a href="${privacyUrl}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Politique de Confidentialité</a> et nos <a href="${termsUrl}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Conditions d'Utilisation</a>.`
+    : `I consent to receive text messages (SMS) from Solutions Quasar Inc. at the phone number provided above regarding my inquiry, appointment confirmations, and project follow-ups. Message frequency varies. Standard message and data rates may apply. Reply STOP to cancel at any time, reply HELP for customer assistance. View our <a href="${privacyUrl}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Privacy Policy</a> and <a href="${termsUrl}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;">Terms of Service</a>.`;
+
+  return `
+    <section id="contact">
+      <div class="container">
+        <div class="contact-layout">
+          <div class="form-wrapper">
+            <h2>${esc(CONFIG.contact.title[lang])}</h2>
+            <p class="text-muted" style="margin-bottom:1.5rem;">${esc(CONFIG.contact.subtitle[lang])}</p>
+            <form id="contact-form" class="premium-form">
+              <input type="text" name="_gotcha" style="display:none !important;" tabindex="-1" autocomplete="off" aria-hidden="true">
+              <div class="form-group">
+                <label class="form-label" for="contact-name">${esc(cf.name[lang])}</label>
+                <input type="text" id="contact-name" name="name" class="form-input" required placeholder="${esc(cf.namePlaceholder[lang])}" autocomplete="name">
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+                <div class="form-group">
+                  <label class="form-label" for="contact-email">${esc(cf.email[lang])}</label>
+                  <input type="email" id="contact-email" name="email" class="form-input" required placeholder="${esc(cf.emailPlaceholder[lang])}" autocomplete="email">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="contact-phone">${esc(cf.phone[lang])}</label>
+                  <input type="tel" id="contact-phone" name="phone" class="form-input" placeholder="${esc(cf.phonePlaceholder[lang])}" autocomplete="tel">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="contact-company">${esc(cf.company[lang])}</label>
+                <input type="text" id="contact-company" name="company" class="form-input" placeholder="${esc(cf.companyPlaceholder[lang])}" autocomplete="organization">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="contact-message">${esc(cf.message[lang])}</label>
+                <textarea id="contact-message" name="message" class="form-textarea" rows="3" placeholder="${esc(cf.messagePlaceholder[lang])}"></textarea>
+              </div>
+              <div class="form-group" style="margin-top:1rem;margin-bottom:1.5rem;background:rgba(255,255,255,0.02);border:1px solid var(--border-subtle);border-radius:6px;padding:12px 14px;">
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:0.8rem;line-height:1.5;color:var(--text-muted);">
+                  <input type="checkbox" id="sms-consent" name="sms_consent" style="margin-top:3px;accent-color:var(--gold);width:16px;height:16px;flex-shrink:0;">
+                  <span>${smsConsent}</span>
+                </label>
+              </div>
+              <button type="submit" class="btn-primary" style="width:100%;padding:14px;font-size:1rem;font-weight:700;cursor:pointer;">${esc(cf.submit[lang])}</button>
+            </form>
+          </div>
+          <div>
+            <div class="contact-card">
+              <h3 style="margin-bottom:1.5rem">Contact</h3>
+              <div class="contact-details-grid">
+                <a href="tel:15062337006" class="contact-detail-item">
+                  <div class="detail-icon">${ICONS.phone}</div>
+                  <div class="detail-content">
+                    <span class="detail-label">${lang === 'fr' ? 'Téléphone' : 'Phone'}</span>
+                    <span class="detail-value">+1 506 233 7006</span>
+                  </div>
+                </a>
+                <a href="mailto:info@solutionsquasar.ca" class="contact-detail-item">
+                  <div class="detail-icon">${ICONS.message}</div>
+                  <div class="detail-content">
+                    <span class="detail-label">${lang === 'fr' ? 'Courriel' : 'Email'}</span>
+                    <span class="detail-value">info@solutionsquasar.ca</span>
+                  </div>
+                </a>
+                <div class="contact-detail-item full-width">
+                  <div class="detail-icon">${ICONS.home}</div>
+                  <div class="detail-content">
+                    ${CONFIG.business.offices.map(office => `
+                      <div class="office-block" style="margin-bottom:0.5rem">
+                        <strong style="color:var(--gold)">${esc(office.name[lang])}</strong>
+                        <div style="font-size:0.9rem;color:var(--text-muted)">${esc(office.address)}</div>
+                      </div>`).join('')}
+                  </div>
+                </div>
+              </div>
+              <div style="margin-top:1.5rem;">
+                <a href="/rdv" class="btn-primary" style="width:100%;justify-content:center;">${lang === 'fr' ? 'Réserver un créneau directement' : 'Book a Discovery Call Directly'} ${ICONS.arrow}</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderRelatedServices(currentKey, lang) {
+  const others = SERVICE_NAV_ITEMS.filter(s => s.key !== currentKey).slice(0, 3);
+  return `
+    <section class="related-services-section">
+      <div class="container">
+        <span class="uppercase text-gold">${lang === 'fr' ? 'Services complémentaires' : 'Related Services'}</span>
+        <h2 style="margin-top:0.5rem;">${lang === 'fr' ? 'Complétez votre écosystème numérique' : 'Complete Your Digital Ecosystem'}</h2>
+        <div class="related-services-grid">
+          ${others.map(s => `
+            <a href="${ROUTES[s.key][lang]}" class="related-service-link">
+              <strong>${esc(s.title[lang])}</strong>
+              <span>${esc(s.desc[lang])}</span>
+              <em>${lang === 'fr' ? 'Découvrir →' : 'Explore →'}</em>
+            </a>`).join('')}
+          <a href="${ROUTES.pricing[lang]}" class="related-service-link">
+            <strong>${lang === 'fr' ? 'Tarifs transparents' : 'Transparent Pricing'}</strong>
+            <span>${lang === 'fr' ? 'Consultez les prix fixes pour nos sites web, ERP, assistants IA et campagnes Google.' : 'View fixed prices for bilingual websites, custom ERP, AI assistants and Google Ads.'}</span>
+            <em>${lang === 'fr' ? 'Voir les tarifs →' : 'View Pricing →'}</em>
+          </a>
+        </div>
+      </div>
+    </section>`;
+}
+
+function renderLayout({ routeKey, lang, title, description, ogImagePng = 'hero-desktop.png', preloadImg = null, extraHead = '', needsOfferJs = false, schemas = [], mainHtml }) {
+  const r = ROUTES[routeKey];
+  const canonicalUrl = `${BASE_URL}${r[lang]}`;
+  const enUrl = `${BASE_URL}${r.en}`;
+  const frUrl = `${BASE_URL}${r.fr}`;
+  const ogImgAbs = `${BASE_URL}${webpUrl(ogImagePng)}`;
+  const graph = [organizationSchema(lang), ...schemas];
+
+  return `<!DOCTYPE html>
+<html lang="${lang}" data-ssr="1">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}">
+    <link rel="canonical" href="${canonicalUrl}">
+    <link rel="alternate" hreflang="en" href="${enUrl}">
+    <link rel="alternate" hreflang="fr" href="${frUrl}">
+    <link rel="alternate" hreflang="x-default" href="${enUrl}">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    ${preloadImg ? `<link rel="preload" as="image" href="${preloadImg}" fetchpriority="high">` : ''}
+    <style>${INLINE_CSS}</style>
+
+    <!-- Open Graph -->
+    <meta property="og:site_name" content="Solutions Quasar Inc.">
+    <meta property="og:title" content="${esc(title)}">
+    <meta property="og:description" content="${esc(description)}">
+    <meta property="og:url" content="${canonicalUrl}">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="${lang === 'fr' ? 'fr_CA' : 'en_CA'}">
+    <meta property="og:locale:alternate" content="${lang === 'fr' ? 'en_CA' : 'fr_CA'}">
+    <meta property="og:image" content="${ogImgAbs}">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="${esc(title)}">
+    <meta name="twitter:description" content="${esc(description)}">
+    <meta name="twitter:image" content="${ogImgAbs}">
+
+    <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })}</script>
+    ${extraHead}
+    <script src="/site-runtime.min.js?v=1" defer></script>
+    ${needsOfferJs ? '<script src="/offer.js?v=11" defer></script>' : ''}
+</head>
+
+<body id="top">
+${renderHeader(routeKey, lang)}
+    <main>
+${mainHtml}
+    </main>
+${renderFooter(routeKey, lang)}
+</body>
+
+</html>
+`;
+}
+
+// Commercial Service Overview blocks (distinct search intent, real value prop / problems / benefits)
+const SERVICE_OVERVIEWS = {
+  websites: {
+    en: {
+      value: { tag: 'Value Proposition', title: 'Bilingual Websites Built for Speed & Conversion', text: 'Custom-coded, mobile-first websites for professional firms and small businesses across Canada and the United States — engineered for fast load times, clear positioning and qualified inquiries.' },
+      problems: { tag: 'Common Problems Solved', title: 'Why Generic Websites Lose Clients', items: ['Slow templates that drop mobile visitors before the page loads', 'Single-language sites missing French or English markets', 'Unclear offers with no obvious call-to-action or booking path'] },
+      benefits: { tag: 'Business Outcomes', title: 'What You Gain at Launch', items: ['Independent English and French pages built for local search visibility', 'Sub-second static architecture with clean technical SEO foundations', 'Direct quote forms, click-to-call and optional appointment booking'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'Sites web bilingues conçus pour la vitesse et la conversion', text: 'Des sites web sur mesure, pensés d’abord pour le mobile, destinés aux PME et cabinets professionnels au Canada et aux États-Unis — rapides, crédibles et orientés prise de contact.' },
+      problems: { tag: 'Problèmes résolus', title: 'Pourquoi un site générique fait perdre des clients', items: ['Modèles lourds qui ralentissent le chargement sur mobile', 'Sites unilingues qui laissent passer la clientèle francophone ou anglophone', 'Offre floue sans parcours clair vers le devis ou le rendez-vous'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Ce que vous obtenez dès la mise en ligne', items: ['Pages indépendantes en français et en anglais prêtes pour Google', 'Architecture légère avec fondations SEO techniques propres', 'Formulaires de devis, appel en un clic et prise de rendez-vous'] }
+    }
+  },
+  apps: {
+    en: {
+      value: { tag: 'Value Proposition', title: 'Custom Web Apps & ERP Built Around Your Operations', text: 'We engineer custom web applications, secure client portals and modular ERP systems tailored to how your team actually manages leads, quotes, scheduling, projects and invoices.' },
+      problems: { tag: 'Common Problems Solved', title: 'Outgrowing Spreadsheets & Disconnected Tools', items: ['Manual copy-pasting between spreadsheets, email and invoicing tools', 'Rigid SaaS subscriptions that charge per seat without fitting your workflow', 'No central view of open requests, quotes sent and unpaid invoices'] },
+      benefits: { tag: 'Business Outcomes', title: 'One Connected Operational Hub', items: ['Centralized CRM pipeline, calendar, quotes, invoices and client history', 'Role-based permissions and encrypted client portals under your brand', 'Automated follow-ups and business process automation that save hours weekly'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'Applications web et ERP sur mesure adaptés à vos opérations', text: 'Nous concevons des applications web métier, des portails clients sécurisés et des ERP modulaires alignés sur votre façon réelle de gérer vos prospects, soumissions, rendez-vous et factures.' },
+      problems: { tag: 'Problèmes résolus', title: 'Sortir des tableurs et des outils éparpillés', items: ['Ressaisie manuelle constante entre Excel, courriels et facturation', 'Logiciels génériques coûteux par utilisateur mais mal adaptés à votre métier', 'Manque de visibilité sur les demandes en cours, devis envoyés et paiements dus'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Un centre opérationnel unifié', items: ['Pipeline prospects, calendrier, devis, factures et dossiers clients au même endroit', 'Contrôle d’accès par rôle et portail client sécurisé à votre image', 'Automatisation des processus d’affaires pour réduire les tâches répétitives'] }
+    }
+  },
+  ai: {
+    en: {
+      value: { tag: 'Value Proposition', title: '24/7 Bilingual AI Receptionists & Voice Agents', text: 'Deploy practical AI receptionists, website chatbots and AI voice agents that answer questions in English and French, qualify inquiries and book appointments directly into your calendar.' },
+      problems: { tag: 'Common Problems Solved', title: 'Never Miss an After-Hours Lead Again', items: ['Prospects calling or messaging on evenings and weekends with no answer', 'Staff interrupted repeatedly by routine questions on hours, pricing or services', 'Manual intake notes that never make it into your CRM or follow-up pipeline'] },
+      benefits: { tag: 'Business Outcomes', title: 'Practical Automation With Human Control', items: ['Instant bilingual answers grounded strictly in your approved business info', 'Automatic appointment booking with confirmation links and CRM logging', 'Internal ERP chat and voice assistants with strict permission boundaries'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'Réceptionnistes IA et agents vocaux bilingues 24/7', text: 'Déployez des assistants IA pratiques — clavardage et agents vocaux — qui répondent en français et en anglais, qualifient vos prospects et planifient vos rendez-vous automatiquement.' },
+      problems: { tag: 'Problèmes résolus', title: 'Ne laissez plus filer les demandes hors heures d’ouverture', items: ['Appels et messages reçus le soir ou la fin de semaine sans réponse immédiate', 'Équipe interrompue sans cesse par les mêmes questions sur les services et disponibilités', 'Informations clients éparpillées jamais consignées dans votre suivi commercial'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Automatisation fiable sous votre contrôle', items: ['Réponses bilingues basées uniquement sur les informations validées par votre entreprise', 'Prise de rendez-vous automatisée avec lien de confirmation et ajout au pipeline', 'Assistants internes ERP par écrit ou à la voix respectant les autorisations de l’équipe'] }
+    }
+  },
+  marketing: {
+    en: {
+      value: { tag: 'Value Proposition', title: 'Local SEO, Google Search Ads & Managed Outreach', text: 'Attract high-intent clients across Canada and the United States with technical SEO, dedicated service pages, focused Google Search campaigns and managed B2B email outreach.' },
+      problems: { tag: 'Common Problems Solved', title: 'Invisible on Google When Buyers Search', items: ['Competitors capturing local searches for your most profitable services', 'Ad spend wasted on broad keywords and unoptimized landing pages', 'No clear measurement connecting clicks and ads to real phone calls or quotes'] },
+      benefits: { tag: 'Business Outcomes', title: 'Measurable Client Acquisition', items: ['Search-ready service pages structured for commercial intent in EN and FR', 'Targeted Google Search campaigns with weekly search-term optimization', 'GA4 and Search Console conversion tracking on forms, calls and bookings'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'SEO local, campagnes Google Ads et prospection gérée', text: 'Attirez des clients à forte intention d’achat au Canada et aux États-Unis grâce au référencement technique, aux pages de services dédiées, aux annonces Google Search et à la prospection ciblée.' },
+      problems: { tag: 'Problèmes résolus', title: 'Invisible sur Google au moment où vos clients cherchent', items: ['Vos concurrents captent les recherches locales sur vos services les plus rentables', 'Budget publicitaire gaspillé sur des mots-clés trop larges ou des pages non optimisées', 'Absence de suivi clair entre vos dépenses marketing et vos vraies demandes clients'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Acquisition mesurable et durable', items: ['Pages de services structurées pour les recherches commerciales en français et en anglais', 'Campagnes Google Search ciblées avec ajustements hebdomadaires', 'Suivi GA4 et Search Console des formulaires, appels et réservations'] }
+    }
+  },
+  seoGrowth: {
+    en: {
+      value: { tag: 'Value Proposition', title: 'Turn an Existing Website Into a Lead Engine', text: 'Already have a website that looks dated or fails to rank? We handle the bilingual redesign, preserve existing URLs with 301 redirects, build launch SEO and optionally add Google Search ads.' },
+      problems: { tag: 'Common Problems Solved', title: 'When Your Current Site Holds Your Business Back', items: ['Outdated design that undermines trust with high-value prospects', 'Poor mobile speed and missing SEO structure blocking organic rankings', 'Fear of losing existing Google traffic during a poorly managed redesign'] },
+      benefits: { tag: 'Business Outcomes', title: 'Safe Redesign With Launch SEO Included', items: ['Up to 20 permanent 301 redirects mapped to protect existing rankings', 'Google Business Profile, Search Console and GA4 configured from day one', '30-day post-launch snapshot tracking priority searches and conversions'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'Transformez votre site actuel en machine à demandes clients', text: 'Vous avez déjà un site lent, vieillissant ou invisible sur Google ? Nous réalisons une refonte bilingue complète, sécurisons vos anciennes URLs par redirections 301 et posons des fondations SEO solides.' },
+      problems: { tag: 'Problèmes résolus', title: 'Quand votre site actuel freine votre croissance', items: ['Image datée qui nuit à votre crédibilité auprès des clients exigeants', 'Lenteur sur mobile et structure technique absente empêchant le classement Google', 'Crainte de perdre votre référencement existant lors d’une refonte'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Refonte sécurisée et SEO de lancement inclus', items: ['Jusqu’à 20 redirections permanentes 301 pour préserver vos positions acquises', 'Fiche Google Business Profile, Search Console et GA4 configurés dès le lancement', 'Premier bilan à 30 jours sur vos recherches prioritaires et vos conversions'] }
+    }
+  },
+  mobile: {
+    en: {
+      value: { tag: 'Value Proposition', title: 'Custom iOS & Android Mobile Apps for Growing Businesses', text: 'Extend your customer experience or field operations to mobile with fast native or cross-platform apps connected directly to your web platform and ERP.' },
+      problems: { tag: 'Common Problems Solved', title: 'Clunky Mobile Workflows Slow Teams & Clients Down', items: ['Field teams struggling with desktop-only web tools on phones', 'Clients needing quick access to schedules, portals or notifications', 'Complex App Store and Google Play review requirements delaying releases'] },
+      benefits: { tag: 'Business Outcomes', title: 'Reliable Mobile Delivery End-to-End', items: ['Clean thumb-friendly UX built for everyday speed on iOS and Android', 'Single backend shared with your website, portal and Quasar ERP', 'Complete App Store and Google Play packaging, submission and updates'] }
+    },
+    fr: {
+      value: { tag: 'Proposition de valeur', title: 'Applications mobiles iOS et Android sur mesure', text: 'Prolongez votre expérience client ou vos opérations terrain sur mobile grâce à des applications natives ou multiplateformes reliées directement à votre plateforme web et à votre ERP.' },
+      problems: { tag: 'Problèmes résolus', title: 'Des outils inadaptés au mobile qui ralentissent le terrain', items: ['Équipes mobiles freinées par des interfaces conçues uniquement pour ordinateur', 'Clients ayant besoin d’un accès rapide aux horaires, dossiers et notifications', 'Exigences complexes de publication sur l’App Store et Google Play'] },
+      benefits: { tag: 'Bénéfices concrets', title: 'Un déploiement mobile clé en main', items: ['Interfaces fluides et ergonomiques pensées pour l’usage quotidien iOS et Android', 'Synchronisation directe avec votre site web, portail client et ERP Quasar', 'Gestion complète de la publication, des métadonnées et des mises à jour'] }
+    }
+  }
+};
+
+function renderServiceOverview(key, lang) {
+  const ov = SERVICE_OVERVIEWS[key]?.[lang];
+  if (!ov) return '';
+  return `
+    <section class="service-overview-section">
+      <div class="container">
+        <div class="service-overview-grid">
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">${esc(ov.value.tag)}</span>
+            <h2>${esc(ov.value.title)}</h2>
+            <p>${esc(ov.value.text)}</p>
+          </div>
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">${esc(ov.problems.tag)}</span>
+            <h2>${esc(ov.problems.title)}</h2>
+            <ul>${ov.problems.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+          </div>
+          <div class="service-overview-card">
+            <span class="uppercase text-gold">${esc(ov.benefits.tag)}</span>
+            <h2>${esc(ov.benefits.title)}</h2>
+            <ul>${ov.benefits.items.map(i => `<li>${esc(i)}</li>`).join('')}</ul>
+          </div>
+        </div>
+      </div>
+    </section>`;
+}
+
+// =========================================================================
+// PAGE BUILDERS (EN & FR)
+// =========================================================================
+
+function buildHomePage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Sites Web Bilingues, ERP Sur Mesure & Agents IA | Solutions Quasar'
+    : 'Bilingual Websites, Custom ERP & AI Agents | Solutions Quasar';
+  const description = isFr
+    ? 'Solutions Quasar conçoit des sites web professionnels bilingues, des applications web et ERP sur mesure, des réceptionnistes IA et du SEO/Google Ads au Canada et aux États-Unis.'
+    : 'Solutions Quasar builds fast bilingual websites, custom web apps & ERP systems, 24/7 AI receptionists & voice agents, and SEO/Google Ads across Canada and the US.';
+
+  const heroImg = imgTag('hero-desktop.png', {
+    alt: isFr ? 'Architecture numérique premium Solutions Quasar : site web, ERP et assistant IA' : 'Solutions Quasar digital architecture: premium website, custom ERP and AI assistant',
+    className: 'hero-image',
+    loading: '',
+    fetchpriority: 'high',
+    sizes: '(max-width:900px) 100vw, 50vw'
+  });
+
+  const serviceCards = CONFIG.services.items.map((s, idx) => {
+    const keyMap = ['websites', 'apps', 'ai', 'marketing', 'seoGrowth', 'mobile'];
+    const rKey = keyMap[idx];
+    const href = ROUTES[rKey][lang];
+    return `
+      <article class="service-card">
+        <a href="${href}" class="service-image-header" tabindex="-1" aria-hidden="true">
+          ${imgTag(s.image, { alt: tr(s.title, lang), sizes: '(max-width:768px) 100vw, 420px' })}
+        </a>
+        <div class="service-content">
+          <div class="service-icon" aria-hidden="true">${ICONS[s.icon] || ICONS.monitor}</div>
+          <h3><a href="${href}">${esc(tr(s.title, lang))}</a></h3>
+          <p>${esc(tr(s.desc, lang))}</p>
+          <div class="service-details">${esc(tr(s.detail, lang))}</div>
+          <a href="${href}" class="text-gold uppercase" style="display:inline-block;margin-top:1.5rem;font-size:0.8rem;" aria-label="${esc((isFr ? 'En savoir plus sur ' : 'Learn more about ') + tr(s.title, lang))}">${isFr ? 'En Savoir Plus' : 'Learn More'} &rarr;</a>
+        </div>
+      </article>`;
+  }).join('');
+
+  const reviewCards = CONFIG.reviews.items.map(r => `
+    <blockquote class="review-card">
+      <div class="stars" aria-hidden="true">★★★★★</div>
+      <p class="review-text">"${esc(tr(r.text, lang))}"</p>
+      <footer class="review-author">— ${esc(tr(r.author, lang))}</footer>
+    </blockquote>`).join('');
+
+  const whyCards = CONFIG.why.items.map(item => `
+    <article class="why-card">
+      <div class="why-image-header">
+        ${imgTag(item.image, { alt: tr(item.title, lang), sizes: '(max-width:768px) 100vw, 340px' })}
+      </div>
+      <div class="why-content">
+        <div class="why-icon text-gold" aria-hidden="true">${ICONS[item.icon] || ICONS.check}</div>
+        <h3 style="margin:1rem 0;font-size:1.1rem;">${esc(tr(item.title, lang))}</h3>
+        <p class="text-muted" style="font-size:0.95rem;">${esc(tr(item.desc, lang))}</p>
+      </div>
+    </article>`).join('');
+
+  const mainHtml = `
+    <section id="hero">
+      <div class="hero-split">
+        <div class="hero-content">
+          <h1>${esc(tr(CONFIG.hero.h1, lang))}</h1>
+          <p>${esc(tr(CONFIG.hero.subhead, lang))}</p>
+          <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:center;">
+            <a href="#contact" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
+            <a href="${ROUTES.pricing[lang]}" class="text-gold" style="font-weight:600;font-size:0.95rem;text-decoration:underline;">${isFr ? 'Voir les tarifs →' : 'View Pricing →'}</a>
+          </div>
+          <div class="trust-cue">${esc(tr(CONFIG.hero.trust, lang))}</div>
+        </div>
+        ${heroImg}
+      </div>
+    </section>
+
+    <section id="explainer">
+      <div class="container">
+        <div class="explainer-head">
+          <span class="uppercase text-gold">${esc(tr(CONFIG.explainer.label, lang))}</span>
+          <h2>${esc(tr(CONFIG.explainer.heading, lang))}</h2>
+          <p class="explainer-sub">${esc(tr(CONFIG.explainer.sub, lang))}</p>
+        </div>
+        <div class="explainer-frame">
+          <video controls playsinline preload="none" poster="/img/quasar-explainer-poster.webp" width="1920" height="1080">
+            <source src="/videos/quasar-explainer.mp4" type="video/mp4">
+            <track kind="captions" src="/videos/quasar-explainer.en.vtt" srclang="en" label="English">
+          </video>
+        </div>
+      </div>
+    </section>
+
+    <section id="services">
+      <div class="container">
+        <span class="uppercase text-gold">${esc(tr(CONFIG.services.label, lang))}</span>
+        <h2>${esc(tr(CONFIG.services.heading, lang))}</h2>
+        <div class="services-grid">${serviceCards}</div>
+      </div>
+    </section>
+
+    <section id="reviews">
+      <div class="container">
+        <span class="uppercase text-gold">${esc(tr(CONFIG.reviews.label, lang))}</span>
+        <h2>${esc(tr(CONFIG.reviews.heading, lang))}</h2>
+        <div class="review-container">${reviewCards}</div>
+      </div>
+    </section>
+
+    <section id="why-us">
+      <div class="container">
+        <span class="uppercase text-gold">${esc(tr(CONFIG.why.title, lang))}</span>
+        <h2>${esc(tr(CONFIG.why.heading, lang))}</h2>
+        <div class="why-grid">${whyCards}</div>
+      </div>
+    </section>
+
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    {
+      '@type': 'WebSite',
+      '@id': `${BASE_URL}/#website`,
+      url: `${BASE_URL}/`,
+      name: 'Solutions Quasar Inc.',
+      inLanguage: [lang === 'fr' ? 'fr-CA' : 'en-CA'],
+      publisher: { '@id': `${BASE_URL}/#organization` }
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'home',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero-desktop.png',
+    preloadImg: IMG['hero-desktop.png']?.webpSmall || webpUrl('hero-desktop.png'),
+    schemas,
+    mainHtml
+  });
+}
+
+function buildServicePage({ routeKey, lang, title, description, serviceName, serviceType, heroBgPng, heroData, featuresList, offerKeys = null, offerHead = null }) {
+  const isFr = lang === 'fr';
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const featuresHtml = featuresList && featuresList.length ? `
+    <section class="feature-section">
+      <div class="container">
+        ${featuresList.map(f => `
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(tr(f.data.tag, lang))}</span>
+              <h2 style="margin-bottom:1.5rem;">${esc(tr(f.data.title, lang))}</h2>
+              <p class="text-muted" style="margin-bottom:1rem;">${esc(tr(f.data.desc, lang))}</p>
+              <ul style="list-style:none;margin-top:1.5rem;">
+                ${(f.data.list || []).map(item => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(tr(item, lang))}</li>`).join('')}
+              </ul>
+            </div>
+            <div class="feature-image-wrapper">
+              ${imgTag(f.image, { alt: tr(f.data.title, lang), sizes: '(max-width:768px) 100vw, 560px' })}
+            </div>
+          </div>`).join('')}
+      </div>
+    </section>` : '';
+
+  const offerHtml = offerKeys ? `
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head">
+          <span class="uppercase text-gold">${isFr ? 'Notre offre' : 'Our offer'}</span>
+          <h2>${esc(offerHead[lang])}</h2>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>` : '';
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl(heroBgPng)}');padding-top:var(--header-height);min-height:76vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+      <div class="container">
+        ${renderBreadcrumbs(crumbs)}
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(tr(heroData.tag, lang))}</span>
+        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(tr(heroData.h1, lang))}</h1>
+        <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 auto 2.5rem;">${esc(tr(heroData.desc, lang))}</p>
+        <a href="#contact" class="btn-primary">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
+      </div>
+    </section>
+    ${renderServiceOverview(routeKey, lang)}
+    ${featuresHtml}
+    ${offerHtml}
+    ${renderRelatedServices(routeKey, lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      areaServed: [
+        { '@type': 'Country', name: 'Canada' },
+        { '@type': 'Country', name: 'United States' }
+      ],
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title,
+    description,
+    ogImagePng: heroBgPng,
+    preloadImg: webpUrl(heroBgPng),
+    needsOfferJs: Boolean(offerKeys),
+    schemas,
+    mainHtml
+  });
+}
+
+function buildPricingPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Tarifs : Sites Web Bilingues, SEO, ERP & Agents IA | Solutions Quasar'
+    : 'Pricing: Bilingual Websites, SEO, ERP & AI Agents | Solutions Quasar';
+  const description = isFr
+    ? 'Tarifs transparents en dollars canadiens pour nos sites web bilingues, SEO de lancement, Google Ads, ERP sur mesure et réceptionnistes/agents vocaux IA.'
+    : 'Transparent CAD pricing for bilingual websites, launch SEO, Google Search ads, custom Quasar ERP and bilingual AI chatbots & voice agents.';
+
+  const keys = ['site_launch', 'site_service_page', 'domain', 'mailbox', 'ads_search', 'outreach_essential', 'erp_core', 'chat_site', 'voice_site', 'assist_booking', 'chat_internal', 'voice_internal'];
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Tarifs' : 'Pricing' }
+  ];
+
+  const mainHtml = `
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head">
+          ${renderBreadcrumbs(crumbs)}
+          <span class="uppercase text-gold">${isFr ? 'Notre offre' : 'Our offer'}</span>
+          <h1>${isFr ? 'Site web, référencement, publicité, ERP et assistants IA' : 'Website, search ranking, advertising, ERP and AI assistants'}</h1>
+          <p>${isFr ? 'Choisissez les services dont votre entreprise a besoin. Les options peuvent être ajoutées dès le lancement ou lorsque vos besoins évoluent.' : 'Choose the services your business needs. Options can be added at launch or as your needs evolve.'}</p>
+        </div>
+        <div data-offer="${keys.join(' ')}" data-offer-compact data-offer-images>${renderOfferCards(keys, lang, { compact: true, images: true })}</div>
+        <p class="of-fine"><span>${isFr ? 'Budget plus serré ? On peut commencer plus petit et faire évoluer votre site.' : 'Tighter budget? We can start smaller and grow your site over time.'}</span> <a href="/rdv" style="color:var(--gold-light);text-decoration:underline;">${isFr ? 'Parlons-en' : 'Let’s talk'}</a></p>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="#contact" class="btn-primary" data-offer-cta>${esc(OFFER_T[lang].cta)}</a></p>
+      </div>
+    </section>
+    ${renderContactSection(lang)}`;
+
+  return renderLayout({
+    routeKey: 'pricing',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero-desktop.png',
+    extraHead: '<style>main > .of-section { padding: calc(var(--header-height) + 5rem) 0 6rem; } main > .of-section .of-head { margin-bottom: 3.5rem; } main > .of-section .of-head p { margin-top: 1.25rem; }</style>',
+    needsOfferJs: true,
+    schemas: [breadcrumbSchema(crumbs)],
+    mainHtml
+  });
+}
+
+function buildAboutPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'À Propos de Solutions Quasar | Équipe Web, ERP & IA'
+    : 'About Solutions Quasar | Web, Custom ERP & AI Team';
+  const description = isFr
+    ? 'Découvrez l’équipe de Solutions Quasar Inc. au Québec et au Nouveau-Brunswick : développeurs et consultants dédiés aux sites web bilingues, ERP sur mesure et solutions IA.'
+    : 'Meet the Solutions Quasar Inc. team in Quebec and New Brunswick building fast bilingual websites, custom ERP software and practical AI automation.';
+
+  const a = CONFIG.about;
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'À Propos' : 'About Us' }
+  ];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:var(--header-height);min-height:66vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+      <div class="container">
+        ${renderBreadcrumbs(crumbs)}
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(a.hero.subtitle[lang])}</span>
+        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(a.hero.h1[lang])}</h1>
+        <p style="font-size:var(--body-lg);max-width:700px;margin:0 auto;color:var(--text-muted);">${esc(a.hero.desc[lang])}</p>
+      </div>
+    </section>
+
+    <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
+      <div class="container">
+        <div style="max-width:900px;margin:0 auto;text-align:center;">
+          <span class="uppercase text-gold">${esc(a.story.subtitle[lang])}</span>
+          <h2 style="margin-bottom:2rem;">${esc(a.story.title[lang])}</h2>
+          <p class="text-muted" style="font-size:1.15rem;line-height:1.8;margin-bottom:1.5rem;">${esc(a.story.p1[lang])}</p>
+          <p class="text-muted" style="font-size:1.15rem;line-height:1.8;">${esc(a.story.p2[lang])}</p>
+        </div>
+      </div>
+    </section>
+
+    <section style="padding:var(--section-pad) 0;">
+      <div class="container">
+        <div style="text-align:center;margin-bottom:3.5rem;">
+          <span class="uppercase text-gold">${esc(a.values.subtitle[lang])}</span>
+          <h2>${esc(a.values.title[lang])}</h2>
+        </div>
+        <div class="why-grid">
+          ${a.values.items.map(v => `
+            <article class="why-card">
+              <div class="why-content">
+                <h3 style="margin:0 0 0.75rem;color:var(--gold);">${esc(v.title[lang])}</h3>
+                <p class="text-muted">${esc(v.desc[lang])}</p>
+              </div>
+            </article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
+      <div class="container">
+        <div style="text-align:center;margin-bottom:3.5rem;">
+          <span class="uppercase text-gold">${esc(a.team.subtitle[lang])}</span>
+          <h2>${esc(a.team.title[lang])}</h2>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:2rem;">
+          ${a.team.members.map(m => {
+            const initials = m.name.split(' ').map(w => w[0]).join('');
+            return `
+            <article class="service-card" style="padding:2rem;text-align:center;">
+              <div style="width:88px;height:88px;border-radius:50%;margin:0 auto 1.25rem;background:var(--bg-dark);border:1px solid var(--border-gold);display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:700;color:var(--gold);">${esc(initials)}</div>
+              <h3 style="margin-bottom:0.35rem;">${esc(m.name)}</h3>
+              <p class="text-gold" style="font-size:0.9rem;font-weight:600;margin-bottom:1rem;">${esc(m.role[lang])}</p>
+              <p class="text-muted" style="font-size:0.95rem;">${esc(m.bio[lang])}</p>
+            </article>`;
+          }).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('about', lang)}
+    ${renderContactSection(lang)}`;
+
+  return renderLayout({
+    routeKey: 'about',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero-desktop.png',
+    preloadImg: webpUrl('hero-desktop.png'),
+    schemas: [breadcrumbSchema(crumbs)],
+    mainHtml
+  });
+}
+
+function buildClientsPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Nos Réalisations & Projets Clients | Solutions Quasar'
+    : 'Our Work & Client Projects | Solutions Quasar';
+  const description = isFr
+    ? 'Explorez les plateformes web, systèmes de réservation, portails institutionnels et applications sur mesure conçus par Solutions Quasar Inc.'
+    : 'Explore real client websites, custom booking platforms, institutional portals and web applications engineered by Solutions Quasar Inc.';
+
+  const cp = CONFIG.clientsPage;
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Nos Réalisations' : 'Our Work' }
+  ];
+
+  const cards = cp.showcase.items.map(c => `
+    <article class="service-card">
+      <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="service-image-header" tabindex="-1" aria-hidden="true">
+        ${imgTag(c.image, { alt: `${c.title} — ${tr(c.desc, lang)}`, sizes: '(max-width:768px) 100vw, 460px' })}
+      </a>
+      <div class="service-content">
+        <h3 style="margin-bottom:0.5rem;font-size:1.5rem;"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.title)}</a></h3>
+        <p class="text-gold" style="margin-bottom:1rem;font-weight:500;">${esc(tr(c.desc, lang))}</p>
+        <p class="text-muted" style="margin-bottom:1.5rem;">${esc(tr(c.detail, lang))}</p>
+        <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc((isFr ? 'Voir le projet en ligne : ' : 'View live project: ') + c.title)}" style="color:var(--gold);font-weight:600;font-size:0.9rem;text-transform:uppercase;letter-spacing:0.05em;display:inline-flex;align-items:center;gap:0.5rem;margin-top:auto;">
+          ${isFr ? 'Voir le projet en ligne' : 'View Live Project'} ${ICONS.arrow}
+        </a>
+      </div>
+    </article>`).join('');
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:var(--header-height);min-height:54vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+      <div class="container">
+        ${renderBreadcrumbs(crumbs)}
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(cp.hero.subtitle[lang])}</span>
+        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(cp.hero.h1[lang])}</h1>
+        <p style="font-size:var(--body-lg);max-width:700px;margin:0 auto;color:var(--text-muted);">${esc(cp.hero.desc[lang])}</p>
+      </div>
+    </section>
+
+    <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
+      <div class="container">
+        <div style="text-align:center;margin-bottom:3.5rem;">
+          <span class="uppercase text-gold">${esc(cp.showcase.subtitle[lang])}</span>
+          <h2>${esc(cp.showcase.title[lang])}</h2>
+        </div>
+        <div class="services-grid" id="clients-grid">${cards}</div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('clients', lang)}
+    ${renderContactSection(lang)}`;
+
+  return renderLayout({
+    routeKey: 'clients',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero-desktop.png',
+    preloadImg: webpUrl('hero-desktop.png'),
+    schemas: [breadcrumbSchema(crumbs)],
+    mainHtml
+  });
+}
+
+function buildLegalPage(routeKey, lang) {
+  const isPrivacy = routeKey === 'privacy';
+  const isFr = lang === 'fr';
+  const data = isPrivacy ? CONFIG.privacy : CONFIG.terms;
+  const title = isPrivacy
+    ? (isFr ? 'Politique de Confidentialité | Solutions Quasar' : 'Privacy Policy | Solutions Quasar')
+    : (isFr ? 'Conditions d’Utilisation | Solutions Quasar' : 'Terms of Service | Solutions Quasar');
+  const description = isPrivacy
+    ? (isFr ? 'Politique de confidentialité et normes de protection des données de Solutions Quasar Inc. (LPRPDE, Loi 25 du Québec).' : 'Privacy Policy and data protection standards for Solutions Quasar Inc. (PIPEDA and Quebec Law 25).')
+    : (isFr ? 'Conditions générales d’utilisation et modalités de service de Solutions Quasar Inc.' : 'Terms of Service and contractual conditions for Solutions Quasar Inc.');
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: data.title[lang] }
+  ];
+
+  const bodyHtml = isPrivacy ? `
+    <section class="legal-section"><h2>${esc(data.intro_title[lang])}</h2><p>${esc(data.intro_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.collect_title[lang])}</h2><p>${esc(data.collect_p1[lang])}</p><p>${esc(data.collect_p2[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.use_title[lang])}</h2><p>${esc(data.use_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.thirdparty_title[lang])}</h2><p>${esc(data.thirdparty_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.messaging_title[lang])}</h2><p>${esc(data.messaging_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.calendar_title[lang])}</h2><p>${esc(data.calendar_desc[lang])}</p><p>${esc(data.calendar_store[lang])}</p><p>${esc(data.calendar_limited[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.security_title[lang])}</h2><p>${esc(data.security_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.rights_title[lang])}</h2><p>${esc(data.rights_desc[lang])}</p><h3>${esc(data.deletion_title[lang])}</h3><p>${esc(data.deletion_desc[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.contact_title[lang])}</h2><p>${esc(data.contact_desc[lang])}</p></section>
+  ` : `
+    <section class="legal-section"><h2>${esc(data.intro_title[lang])}</h2><p>${esc(data.intro_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.services_title[lang])}</h2><p>${esc(data.services_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.ip_title[lang])}</h2><p>${esc(data.ip_p1[lang])}</p><p>${esc(data.ip_p2[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.payment_title[lang])}</h2><p>${esc(data.payment_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.sms_title[lang])}</h2><p>${esc(data.sms_p1[lang])}</p><p>${esc(data.sms_p2[lang])}</p><p>${esc(data.sms_p3[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.acceptable_title[lang])}</h2><p>${esc(data.acceptable_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.liability_title[lang])}</h2><p>${esc(data.liability_p1[lang])}</p><p>${esc(data.liability_p2[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.confidentiality_title[lang])}</h2><p>${esc(data.confidentiality_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.termination_title[lang])}</h2><p>${esc(data.termination_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.governing_title[lang])}</h2><p>${esc(data.governing_p1[lang])}</p></section>
+    <section class="legal-section"><h2>${esc(data.contact_title[lang])}</h2><p>${esc(data.contact_p1[lang])}</p></section>
+  `;
+
+  const mainHtml = `
+    <article style="padding:calc(var(--header-height) + 4rem) 0 5rem;">
+      <div class="container" style="max-width:860px;">
+        ${renderBreadcrumbs(crumbs)}
+        <span class="uppercase text-gold" style="display:block;text-align:center;margin-bottom:0.5rem;">${esc(data.badge[lang])}</span>
+        <h1 style="text-align:center;font-size:var(--h1);margin-bottom:0.75rem;">${esc(data.title[lang])}</h1>
+        <p class="text-muted" style="text-align:center;margin-bottom:3rem;">${esc(data.updated[lang])}</p>
+        <div class="legal-body" style="display:flex;flex-direction:column;gap:2rem;line-height:1.75;color:var(--text-muted);">
+          ${bodyHtml}
+        </div>
+        <div style="margin-top:3rem;display:flex;gap:1.5rem;flex-wrap:wrap;align-items:center;">
+          <a href="${ROUTES.home[lang]}" class="btn-primary">${esc(data.cta[lang])}</a>
+          <a href="${isPrivacy ? ROUTES.terms[lang] : ROUTES.privacy[lang]}" class="text-gold" style="text-decoration:underline;">${isPrivacy ? esc(CONFIG.footer.terms[lang]) : esc(CONFIG.footer.privacy[lang])}</a>
+        </div>
+      </div>
+    </article>`;
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero-desktop.png',
+    extraHead: '<style>.legal-section h2{color:var(--text-main);font-size:1.35rem;margin-bottom:0.65rem;}.legal-section h3{color:var(--gold);font-size:1.05rem;margin:1rem 0 0.5rem;}.legal-section p{margin-bottom:0.75rem;}</style>',
+    schemas: [breadcrumbSchema(crumbs)],
+    mainHtml
+  });
+}
+
+function build404Page() {
+  const logoInfo = IMG['logo.png'] || { width: 240, height: 236, webp: '/img/logo.webp' };
+  return `<!DOCTYPE html>
+<html lang="en" data-ssr="1">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <title>404 — Page Not Found | Solutions Quasar</title>
+    <meta name="robots" content="noindex, follow">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <style>${INLINE_CSS}</style>
+    <script src="/site-runtime.min.js?v=1" defer></script>
+</head>
+
+<body id="top">
+${renderHeader('home', 'en')}
+    <main>
+      <section style="min-height:78vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:calc(var(--header-height) + 2rem) 0;">
+        <div class="container">
+          <h1 style="font-size:clamp(5rem,14vw,8rem);line-height:1;margin:0 0 1rem;background:linear-gradient(135deg,#fff 20%,var(--gold) 100%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;">404</h1>
+          <h2 style="margin-bottom:1.25rem;color:var(--gold);">Page Not Found / Page introuvable</h2>
+          <p class="text-muted" style="max-width:520px;margin:0 auto 2.5rem;font-size:1.1rem;">The page you are looking for has moved or no longer exists. La page demandée a été déplacée ou n’existe plus.</p>
+          <div style="display:flex;gap:1rem;justify-content:center;flex-wrap:wrap;">
+            <a href="/" class="btn-primary">Return to Home (EN)</a>
+            <a href="/fr/" class="btn-primary">Retour à l’accueil (FR)</a>
+          </div>
+        </div>
+      </section>
+    </main>
+${renderFooter('home', 'en')}
+</body>
+
+</html>
+`;
+}
+
+// Service page definitions
+const SERVICE_PAGES = [
+  {
+    routeKey: 'websites',
+    heroBgPng: 'hero_bg_websites.png',
+    heroData: CONFIG.websites.hero,
+    title: { en: 'Professional & Bilingual Website Design | Solutions Quasar', fr: 'Création de Sites Web Professionnels & Bilingues | Solutions Quasar' },
+    description: { en: 'Custom-coded, mobile-first bilingual website design and small business web development for firms across Canada and the US. Fast loads, clean SEO, built to convert.', fr: 'Conception de sites web professionnels bilingues sur mesure pour PME et cabinets au Canada et aux États-Unis. Ultra-rapides, mobiles d’abord et optimisés SEO.' },
+    serviceName: { en: 'Professional & Bilingual Website Design', fr: 'Création de Sites Web Professionnels & Bilingues' },
+    serviceType: { en: 'Professional website design and bilingual small business website development', fr: 'Création de sites web professionnels et développement web bilingue pour PME' },
+    features: [
+      { data: CONFIG.websites.features.arch, image: 'feat_web_arch.png' },
+      { data: CONFIG.websites.features.speed, image: 'feat_web_speed.png' },
+      { data: CONFIG.websites.features.mobile, image: 'feat_web_mobile.png' },
+      { data: CONFIG.websites.features.seo, image: 'feat_web_seo.png' },
+    ],
+    offerKeys: ['site_launch', 'site_service_page', 'domain', 'mailbox'],
+    offerHead: { en: 'Bilingual website, launch SEO and essentials.', fr: 'Site bilingue, SEO de lancement et essentiels.' }
+  },
+  {
+    routeKey: 'apps',
+    heroBgPng: 'hero_bg_apps.png',
+    heroData: CONFIG.apps.hero,
+    title: { en: 'Custom Web Application & ERP Development | Solutions Quasar', fr: 'Applications Web & ERP Sur Mesure | Solutions Quasar' },
+    description: { en: 'Custom web application development, custom ERP systems, secure client portals and business process automation built for growing businesses in Canada and the US.', fr: 'Développement d’applications web sur mesure, ERP Quasar, portails clients sécurisés et automatisation des processus d’affaires au Canada et aux États-Unis.' },
+    serviceName: { en: 'Custom Web Application & ERP Development', fr: 'Applications Web & ERP Sur Mesure' },
+    serviceType: { en: 'Custom web application development, custom ERP development and business process automation', fr: 'Développement d’applications web, ERP sur mesure et automatisation des processus d’affaires' },
+    features: [
+      { data: CONFIG.apps.features.workflow, image: 'feat_app_workflow.png' },
+      { data: CONFIG.apps.features.portal, image: 'feat_app_portal.png' },
+      { data: CONFIG.apps.features.dash, image: 'feat_app_dash.png' },
+      { data: CONFIG.apps.features.security, image: 'feat_app_security.png' },
+    ],
+    offerKeys: ['erp_core', 'chat_internal', 'voice_internal'],
+    offerHead: { en: 'Quasar ERP core and internal AI assistants.', fr: 'Socle ERP Quasar et assistants internes.' }
+  },
+  {
+    routeKey: 'ai',
+    heroBgPng: 'hero_bg_ai.png',
+    heroData: CONFIG.ai.hero,
+    title: { en: 'AI Receptionists, Voice Agents & Automation | Solutions Quasar', fr: 'Réceptionnistes IA, Agents Vocaux & Automatisation | Solutions Quasar' },
+    description: { en: '24/7 bilingual AI receptionist services, website chatbots, AI voice agents and business process automation integrated with your booking calendar and ERP.', fr: 'Réceptionnistes IA bilingues 24/7, agents vocaux IA, chatbots et automatisation des processus connectés à votre calendrier de réservation et ERP.' },
+    serviceName: { en: 'AI Receptionists, Voice Agents & Automation', fr: 'Réceptionnistes IA & Agents Vocaux' },
+    serviceType: { en: 'AI receptionist services, AI voice agents and business process automation', fr: 'Services de réceptionniste IA, agents vocaux IA et automatisation d’entreprise' },
+    features: [
+      { data: CONFIG.ai.features.concierge, image: 'feat_ai_concierge.png' },
+      { data: CONFIG.ai.features.docs, image: 'feat_ai_docs.png' },
+      { data: CONFIG.ai.features.score, image: 'feat_ai_score.png' },
+      { data: CONFIG.ai.features.content, image: 'feat_ai_content.png' },
+    ],
+    offerKeys: ['chat_site', 'voice_site', 'assist_booking', 'chat_internal', 'voice_internal'],
+    offerHead: { en: 'Bilingual AI chatbots, voice agents and booking.', fr: 'Chatbots bilingues, agents vocaux et prise de rendez-vous.' }
+  },
+  {
+    routeKey: 'marketing',
+    heroBgPng: 'hero_bg_marketing.png',
+    heroData: CONFIG.marketing.hero,
+    title: { en: 'SEO, Google Ads & Digital Marketing | Solutions Quasar', fr: 'SEO, Google Ads & Marketing Numérique | Solutions Quasar' },
+    description: { en: 'Technical SEO, local search optimization, Google Search Ads management and managed B2B email outreach to capture qualified clients across Canada and the US.', fr: 'Référencement naturel (SEO), campagnes Google Ads ciblées et prospection B2B gérée pour attirer des clients qualifiés au Canada et aux États-Unis.' },
+    serviceName: { en: 'SEO & Google Ads Services', fr: 'SEO & Campagnes Google Ads' },
+    serviceType: { en: 'Search engine optimization and Google Ads campaign management', fr: 'Référencement naturel SEO et gestion de campagnes Google Ads' },
+    features: [
+      { data: CONFIG.marketing.features.seo, image: 'feat_marketing_seo.png' },
+      { data: CONFIG.marketing.features.ads, image: 'feat_marketing_ads.png' },
+      { data: CONFIG.marketing.features.social, image: 'feat_marketing_social.png' },
+      { data: CONFIG.marketing.features.analytics, image: 'feat_marketing_analytics.png' },
+    ],
+    offerKeys: ['ads_search', 'outreach_essential', 'site_service_page'],
+    offerHead: { en: 'Google Search ads, managed outreach and service pages.', fr: 'Google Search, prospection gérée et pages de service.' }
+  },
+  {
+    routeKey: 'seoGrowth',
+    heroBgPng: 'hero_bg_marketing.png',
+    heroData: CONFIG.seoGrowth.hero,
+    title: { en: 'Website Redesign & Launch SEO Strategy | Solutions Quasar', fr: 'Refonte de Site Web & Stratégie SEO | Solutions Quasar' },
+    description: { en: 'Already have a website? Turn it into a client acquisition tool with a bilingual redesign, 301 redirects, launch SEO, service pages and Google Search ads.', fr: 'Vous avez déjà un site web ? Transformez-le en outil d’acquisition client avec une refonte bilingue, redirections 301, SEO de lancement et Google Search.' },
+    serviceName: { en: 'Website Redesign & Launch SEO', fr: 'Refonte de Site Web & SEO' },
+    serviceType: { en: 'Website redesign, technical SEO and Google Search advertising', fr: 'Refonte de site web, SEO technique et publicité Google Search' },
+    features: [],
+    offerKeys: ['site_launch', 'site_service_page', 'domain', 'mailbox', 'ads_search'],
+    offerHead: { en: 'Redesign, search ranking and advertising.', fr: 'Refonte, référencement et publicité.' }
+  },
+  {
+    routeKey: 'mobile',
+    heroBgPng: 'hero_bg_mobile.png',
+    heroData: CONFIG.mobile.hero,
+    title: { en: 'Custom Mobile App Development (iOS & Android) | Solutions Quasar', fr: 'Développement d’Applications Mobiles iOS & Android | Solutions Quasar' },
+    description: { en: 'Native and cross-platform iOS & Android mobile app development for businesses. Connected to your web platform and ERP with App Store & Google Play management.', fr: 'Conception d’applications mobiles iOS et Android natives et multiplateformes connectées à votre plateforme web et votre ERP.' },
+    serviceName: { en: 'Mobile App Development', fr: 'Développement d’Applications Mobiles' },
+    serviceType: { en: 'Native and cross-platform mobile application development', fr: 'Développement d’applications mobiles natives et multiplateformes' },
+    features: [
+      { data: CONFIG.mobile.features.native, image: 'feat_mobile_native.png' },
+      { data: CONFIG.mobile.features.cross, image: 'feat_mobile_cross.png' },
+      { data: CONFIG.mobile.features.ux, image: 'feat_mobile_ui.png' },
+      { data: CONFIG.mobile.features.store, image: 'feat_mobile_store.png' },
+    ],
+    offerKeys: null
+  }
+];
+
+function writeOut(relPath, content) {
+  const full = path.join(ROOT, relPath);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, 'utf8');
+}
+
+function generateSitemap() {
+  const urlBlocks = [];
+  for (const r of Object.values(ROUTES)) {
+    const enAbs = `${BASE_URL}${r.en}`;
+    const frAbs = `${BASE_URL}${r.fr}`;
+    for (const loc of [enAbs, frAbs]) {
+      urlBlocks.push(`  <url>
+    <loc>${loc}</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="${enAbs}" />
+    <xhtml:link rel="alternate" hreflang="fr" href="${frAbs}" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="${enAbs}" />
+    <lastmod>${TODAY}</lastmod>
+    <changefreq>${r.changefreq}</changefreq>
+    <priority>${r.priority}</priority>
+  </url>`);
+    }
+  }
+  // Preserve standalone French landing page /website-redesign
+  urlBlocks.push(`  <url>
+    <loc>${BASE_URL}/website-redesign</loc>
+    <lastmod>${TODAY}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>`);
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${urlBlocks.join('\n')}
+</urlset>
+`;
+  writeOut('sitemap.xml', xml);
+}
+
+function main() {
+  let count = 0;
+
+  for (const lang of ['en', 'fr']) {
+    const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+    writeOut(ROUTES.home[fileProp], buildHomePage(lang)); count++;
+    writeOut(ROUTES.pricing[fileProp], buildPricingPage(lang)); count++;
+    writeOut(ROUTES.about[fileProp], buildAboutPage(lang)); count++;
+    writeOut(ROUTES.clients[fileProp], buildClientsPage(lang)); count++;
+    writeOut(ROUTES.privacy[fileProp], buildLegalPage('privacy', lang)); count++;
+    writeOut(ROUTES.terms[fileProp], buildLegalPage('terms', lang)); count++;
+
+    for (const sp of SERVICE_PAGES) {
+      writeOut(ROUTES[sp.routeKey][fileProp], buildServicePage({
+        routeKey: sp.routeKey,
+        lang,
+        title: sp.title[lang],
+        description: sp.description[lang],
+        serviceName: sp.serviceName[lang],
+        serviceType: sp.serviceType[lang],
+        heroBgPng: sp.heroBgPng,
+        heroData: sp.heroData,
+        featuresList: sp.features,
+        offerKeys: sp.offerKeys,
+        offerHead: sp.offerHead
+      }));
+      count++;
+    }
+  }
+
+  writeOut('404.html', build404Page());
+  generateSitemap();
+  console.log(`BUILD_SEO_SITE_DONE: generated ${count} bilingual EN/FR HTML pages + 404.html + sitemap.xml`);
+}
+
+main();

@@ -23,3 +23,4 @@ erp/backend/get_cloud_logs.js
 erp/backend/restore_server.js
 erp/backend/subscribe_apps.js
 erp/backend/force_subscribe_webhook.js
+.claude/

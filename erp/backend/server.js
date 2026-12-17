@@ -4030,6 +4030,71 @@ app.post('/api/sms/conversations/:id/suggest-reply', verifyToken, async (req, re
     }
 });
 
+// 7b. Translate inbox messages: a draft into the prospect's language, or a thread into French
+const TRANSLATE_LANGS = {
+    fr: 'French (Canadian, natural)', en: 'English', es: 'Spanish', pt: 'Portuguese', it: 'Italian', de: 'German',
+    nl: 'Dutch', pl: 'Polish', ru: 'Russian', uk: 'Ukrainian', ar: 'Arabic', zh: 'Simplified Chinese', ja: 'Japanese',
+    ko: 'Korean', vi: 'Vietnamese', hi: 'Hindi', tl: 'Tagalog', ro: 'Romanian', tr: 'Turkish', ht: 'Haitian Creole'
+};
+app.post('/api/sms/translate', verifyToken, async (req, res) => {
+    try {
+        if (!process.env.OPENAI_API_KEY) return res.status(500).json({ success: false, error: 'Clé OpenAI manquante sur le serveur.' });
+        const { texts, target = 'fr', conversationId, mode = 'read' } = req.body || {};
+        const list = (Array.isArray(texts) ? texts : []).slice(0, 80).map(t => String(t || '').slice(0, 2000));
+        if (!list.length) return res.json({ success: true, translations: [], lang: target });
+
+        // 'auto': the language the prospect writes in (its last inbound messages)
+        let targetName = TRANSLATE_LANGS[target];
+        let sample = '';
+        if (target === 'auto') {
+            if (conversationId) {
+                const snap = await db.collection('conversations').doc(String(conversationId)).get();
+                const msgs = (snap.exists ? snap.data().messages : []) || [];
+                sample = msgs.filter(m => m.role === 'user' && m.content).slice(-4).map(m => String(m.content).slice(0, 300)).join('\n---\n');
+            }
+            targetName = null;
+        }
+        if (!targetName && !sample) targetName = 'English';
+        if (target !== 'auto' && !targetName) return res.status(400).json({ success: false, error: 'Langue inconnue.' });
+
+        const forReading = mode === 'read';
+        const system = [
+            `You translate ${forReading ? 'messages from a business messaging thread (SMS, email, Messenger) so a French-speaking salesperson can read them' : 'an SMS a salesperson wrote, so it can be sent to the prospect'}.`,
+            targetName
+                ? `Target language: ${targetName}.`
+                : `Target language: the language the prospect writes in, judging from these prospect messages:\n${sample}\nIf unclear, use English.`,
+            forReading
+                ? 'If a text is already in the target language, return null for it.'
+                : 'Write it as a natural, fluent text message a native speaker would send: same meaning, tone and length; keep names, links, phone numbers, prices and times exactly.',
+            'Never add commentary. Reply as JSON: {"lang":"<ISO 639-1 code of the target language>","translations":[...]} with one entry per input text, same order.'
+        ].join('\n');
+
+        const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45000, maxRetries: 1 });
+        const r = await openai.chat.completions.create({
+            model: 'gpt-4o-mini',
+            temperature: 0.1,
+            response_format: { type: 'json_object' },
+            messages: [
+                { role: 'system', content: system },
+                { role: 'user', content: JSON.stringify({ texts: list }) }
+            ]
+        });
+        const out = JSON.parse(r.choices[0]?.message?.content || '{}');
+        const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const translations = list.map((src, i) => {
+            const v = (out.translations || [])[i];
+            if (typeof v !== 'string' || !v.trim()) return null;
+            // Reading: a text already in French comes back (almost) unchanged, nothing to show
+            if (forReading && norm(v) === norm(src)) return null;
+            return v.trim();
+        });
+        res.json({ success: true, translations, lang: out.lang || target });
+    } catch (e) {
+        console.error('[SMS Translate Error]', e);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // 8. Start New Conversation (Ad-hoc SMS or WhatsApp)
 app.post('/api/sms/conversations/start', verifyToken, async (req, res) => {
     try {
@@ -4197,7 +4262,14 @@ app.post(['/api/webhook/twilio/sms', '/api/twilio/sms', '/api/twilio/inbound', '
             return res.type('text/xml').send('<Response></Response>');
         }
 
-        const aiReply = await twilioService.handleIncomingSms({ from: From, body: Body, messageSid: MessageSid });
+        const aiReply = await twilioService.handleIncomingSms({
+            from: From,
+            body: Body,
+            messageSid: MessageSid,
+            channel: String(From).startsWith('whatsapp:') ? 'whatsapp' : 'sms',
+            provider: 'twilio',
+            optOutType: req.body.OptOutType || null
+        });
 
         // TwiML Response format: properly escaped via Twilio MessagingResponse
         const twiml = new twilio.twiml.MessagingResponse();
@@ -4323,7 +4395,8 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
             body: messageText,
             messageSid: messageId,
             channel: channel,
-            provider: provider
+            provider: provider,
+            optOutType: req.body.OptOutType || null
         });
 
         // If Telnyx webhook and AI replied, dispatch reply via sendSms
@@ -4370,6 +4443,50 @@ async function handleTelnyxOrUnifiedInboundSms(req, res) {
 
 app.post(['/api/sms/inbound', '/sms/inbound'], handleTelnyxOrUnifiedInboundSms);
 app.post(['/api/webhook/telnyx/sms', '/webhook/telnyx/sms'], handleTelnyxOrUnifiedInboundSms);
+
+// 9b. Twilio Outbound SMS Delivery Status Webhook (catches async 30006/30005/30003/21610 errors immediately)
+app.post(['/api/webhook/twilio/status', '/webhook/twilio/status'], async (req, res) => {
+    if (process.env.TWILIO_AUTH_TOKEN) {
+        const url = `https://${req.get('x-forwarded-host') || req.get('host')}${req.originalUrl}`;
+        if (!twilio.validateRequest(process.env.TWILIO_AUTH_TOKEN, req.get('x-twilio-signature') || '', url, req.body || {})) {
+            console.warn('[Twilio Status Webhook] Invalid signature: request rejected.');
+            return res.status(403).send('Invalid signature');
+        }
+    } else {
+        console.warn('[Twilio Status Webhook] TWILIO_AUTH_TOKEN not set: signature NOT verified.');
+    }
+
+    try {
+        const { MessageSid, MessageStatus, To, ErrorCode, ErrorMessage } = req.body || {};
+        const status = String(MessageStatus || '').toLowerCase();
+
+        if (status === 'undelivered' || status === 'failed') {
+            console.warn(`[Twilio Status Webhook] ❌ ${status.toUpperCase()} SID=${MessageSid} To=${To} Code=${ErrorCode || 'none'} (${ErrorMessage || ''})`);
+            await smsSequenceService.handleSmsDeliveryFailure({
+                phone: To,
+                messageSid: MessageSid,
+                errorCode: ErrorCode,
+                errorMessage: ErrorMessage,
+                messageStatus: status
+            });
+        } else if (status === 'delivered' && MessageSid) {
+            db.collection('sms_logs').where('messageSid', '==', MessageSid).limit(1).get()
+                .then(snap => {
+                    if (!snap.empty) {
+                        snap.docs[0].ref.set({
+                            deliveryStatus: 'delivered',
+                            deliveredAt: new Date().toISOString()
+                        }, { merge: true }).catch(() => {});
+                    }
+                })
+                .catch(() => {});
+        }
+        res.status(200).send('OK');
+    } catch (e) {
+        console.error('[Twilio Status Webhook Error]', e.message);
+        res.status(200).send('OK');
+    }
+});
 
 // --- SMS SEQUENCES & TIMEZONE AUTOMATION ENGINE ---
 const smsSequenceService = require('./sms-sequence-service');
@@ -5436,6 +5553,48 @@ app.post('/api/leads/:id/find-public-email', verifyToken, async (req, res) => {
     }
 });
 
+// Finds the lead's official website on Google Maps (group action of the pipeline); never replaces a website already set
+app.post('/api/leads/:id/find-website', verifyToken, async (req, res) => {
+    try {
+        const leadId = req.params.id;
+        let col = 'leads';
+        let snap = await db.collection(col).doc(leadId).get();
+        if (!snap.exists) { col = 'crm_leads'; snap = await db.collection(col).doc(leadId).get(); }
+        if (!snap.exists) return res.status(404).json({ success: false, error: 'Lead not found' });
+        const lead = snap.data();
+        if (String(lead.website || '').trim().length > 3) return res.json({ success: true, found: false, reason: 'Le lead a déjà un site' });
+
+        const config = await leadHunterService.loadConfig();
+        const result = await require('./website-finder').findWebsite({
+            businessName: lead.business_name || lead.name || '',
+            city: lead.city || '',
+            provinceState: lead.state || lead.province || '',
+            phone: lead.phone || lead.phone_number || '',
+            apiKey: config?.apiKey || process.env.GOOGLE_PLACES_API_KEY
+        });
+        if (!result.success) return res.json({ success: false, error: result.reason });
+
+        const now = new Date().toISOString();
+        const updates = { website_search: { at: now, found: result.found, place: result.placeName || null, directory: result.directory || null } };
+        if (result.found) {
+            updates.website = result.website;
+            // leadCategory is left as is: 'unclassified' would queue the lead for the automatic audit
+        } else if (result.directory && !lead.directory_platform) {
+            updates.has_directory_only = true;
+        }
+        if (result.phone && !String(lead.phone || lead.phone_number || '').trim()) {
+            updates.phone = result.phone;
+            updates.phone_number = result.phone;
+        }
+        updates.updatedAt = now;
+        await db.collection(col).doc(leadId).update(updates);
+        res.json({ success: true, found: result.found, website: result.website || null, updates });
+    } catch (e) {
+        console.error('[Find Website Error]', e.message);
+        res.status(500).json({ success: false, error: e.message });
+    }
+});
+
 // The user saw the lead's email published by the business itself (its official Facebook page or website):
 // recorded as proof (who, when, where), which makes it a published address for CASL.
 app.post('/api/leads/:id/confirm-email-source', verifyToken, async (req, res) => {
@@ -5560,6 +5719,8 @@ require('./sms-line-calls').mountSmsLineCalls(app);
 require('./booking').mountBooking(app, { verifyToken });
 // Client prospecting campaigns (qualified leads + discovery calls in the client's calendar), isolated from Quasar's leads
 require('./campaigns').mountCampaigns(app, { verifyToken });
+// Marketing studio: AI assistant for memes, motion graphic videos and posts (drawn and exported in the browser) + library
+require('./marketing').mountMarketing(app, { verifyToken });
 // Digital Investment module (partner companies, 5-phase deployment checklist, AI assistant, master contract & campaigns link)
 require('./investments').mountInvestments(app, { verifyToken });
 // External Seller Portal (strictly isolated assigned leads, SMS notifications, Twilio Voice WebRTC)

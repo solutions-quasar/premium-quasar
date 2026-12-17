@@ -24,7 +24,11 @@ service cloud.firestore {
       match /mockup_appointments/{appId} {
         allow get: if true;
         allow list: if isStaff() || request.query.limit <= 20;
-        allow create: if request.resource.data.keys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'service', 'message', 'lang', 'status', 'createdAt'])
+        allow create: if request.resource.data.keys().hasOnly(['firstName', 'lastName', 'email', 'phone', 'service', 'message', 'lang', 'status', 'createdAt', 'slot'])
+          && (!('slot' in request.resource.data) || (request.resource.data.slot is string && request.resource.data.slot.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
+              // the slot's hold is created in the same write: a booked slot cannot be claimed by a request alone
+              && !exists(/databases/$(database)/documents/demos/$(demoId)/booked_slots/$(request.resource.data.slot))
+              && existsAfter(/databases/$(database)/documents/demos/$(demoId)/booked_slots/$(request.resource.data.slot))))
           && request.resource.data.firstName is string && request.resource.data.firstName.size() <= 80
           && request.resource.data.lastName is string && request.resource.data.lastName.size() <= 80
           && request.resource.data.email is string && request.resource.data.email.size() <= 200
@@ -32,6 +36,18 @@ service cloud.firestore {
           && request.resource.data.get('service', '') is string && request.resource.data.get('service', '').size() <= 200
           && request.resource.data.get('message', '') is string && request.resource.data.get('message', '').size() <= 3000
           && request.resource.data.status == 'NEW'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if isStaff();
+      }
+
+      // Automated booking: one hold per slot (id = YYYY-MM-DDTHH:MM). A hold that exists cannot be written again
+      // (that would be an update), so a slot is never booked twice. The site reads the holds to show free slots.
+      match /booked_slots/{slotId} {
+        allow get: if true;
+        allow list: if isStaff() || request.query.limit <= 300;
+        allow create: if slotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
+          && get(/databases/$(database)/documents/demos/$(demoId)).data.get('booking', {}).get('enabled', false) == true
+          && request.resource.data.keys().hasOnly(['createdAt'])
           && request.resource.data.createdAt == request.time;
         allow update, delete: if isStaff();
       }
@@ -83,6 +99,29 @@ service cloud.firestore {
     }
     match /team/{memberId} {
       allow read, write: if isStaff();
+    }
+
+    // Notion Workspace: block & page comment threads (staff only, anti-spoofing + size bounds)
+    match /workspace_pages/{pageId}/comment_threads/{threadId} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && request.resource.data.pageId == pageId
+        && request.resource.data.targetType in ['block', 'page']
+        && request.resource.data.createdBy.uid == request.auth.uid
+        && request.resource.data.resolved == false
+        && request.resource.data.messages is list
+        && request.resource.data.messages.size() == 1
+        && request.resource.data.messages[0].authorUid == request.auth.uid
+        && request.resource.data.messages[0].text is string
+        && request.resource.data.messages[0].text.size() > 0
+        && request.resource.data.messages[0].text.size() <= 4000;
+      allow update: if isStaff()
+        && request.resource.data.pageId == resource.data.pageId
+        && request.resource.data.createdBy.uid == resource.data.createdBy.uid
+        && request.resource.data.messages is list
+        && request.resource.data.messages.size() >= 1
+        && request.resource.data.messages.size() <= 200;
+      allow delete: if isStaff();
     }
 
     // Default rule: All other internal collections are accessible ONLY by internal staff

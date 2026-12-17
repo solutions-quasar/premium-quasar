@@ -768,7 +768,7 @@ class CalendarReminderService {
                     } else {
                         try {
                             console.log(`[CalendarReminderService] Sending REAL reminder ${rem.type} to ${phone}...`);
-                            await twilioService.sendSms({ to: phone, message: text });
+                            await twilioService.sendSms({ to: phone, message: text, dncExempt: 'booked_meeting' });
                             rem.sent = true;
                             rem.sentAt = now.toISOString();
                             rem.status = 'sent';

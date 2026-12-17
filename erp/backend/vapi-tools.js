@@ -366,7 +366,8 @@ const handlers = {
             await twilioService.sendSms({
                 to: targetPhone,
                 message: messageBody,
-                allowLandline: true
+                allowLandline: true,
+                dncExempt: 'staff'
             });
 
             result = {

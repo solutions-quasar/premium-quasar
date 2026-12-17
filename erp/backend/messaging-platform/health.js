@@ -54,6 +54,8 @@ async function checkAllChannels() {
         }
         summary.checked++;
         const wasBroken = !!ch.health?.broken;
+        // Set from a Meta event (WhatsApp account suspended): only Meta's "reinstated" event clears it
+        if (ch.health?.sticky) continue;
         const label = ch.label || ch.externalId;
         try {
             await probe(ch);

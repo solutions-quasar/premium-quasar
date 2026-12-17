@@ -1,5 +1,5 @@
 import { db, auth } from '../firebase-config.js';
-import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, setDoc, limit } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { collection, query, where, onSnapshot, doc, getDoc, getDocs, updateDoc, setDoc, addDoc, limit, documentId } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t } from '../services/translationService.js';
 import { openSequencesConfigModal } from './sequences.js';
 
@@ -52,6 +52,7 @@ function loadDefaultChannels() {
 
 let activeChannels = new Set(loadDefaultChannels());
 let activeFilter = 'all'; // status: 'all', 'replied', 'unread', 'ai_on', 'ai_off'
+let activeStage = 'all'; // pipeline stage filter (same stages as the lead pipeline)
 let searchQuery = '';
 let unsubscribeSnapshot = null;
 let activeLeadCache = [];
@@ -90,14 +91,131 @@ function classifyConversation(msgs, leadStatus) {
     return { group: refused || optedOut ? 2 : replied ? 0 : 1, optedOut, lastInboundAt };
 }
 
+// Conversation groups = lead pipeline stages, ordered for follow-up (hottest first).
+// "À relancer" = a callback planned for today or earlier on the lead.
+const CONV_STAGES = [
+    { code: 'CALLBACK', label: 'À relancer', color: '#F472B6' },
+    { code: 'INTERESTED', label: 'Intéressés', color: '#FB923C' },
+    { code: 'REPLIED', label: 'Répondus · à qualifier', color: '#38BDF8' },
+    { code: 'MEETING_SCHEDULED', label: 'RDV fixé', color: '#4ADE80' },
+    { code: 'CONTACTED', label: 'Contactés', color: '#60A5FA' },
+    { code: 'COLD_NURTURE', label: 'Nurturing', color: '#34D399' },
+    { code: 'NEW', label: 'Nouveaux', color: 'var(--gold)' },
+    { code: 'AUDITED', label: 'Audit IA', color: '#C084FC' },
+    { code: 'APPROVED', label: 'Approuvés', color: '#4ADE80' },
+    { code: 'CLIENT', label: 'Clients', color: '#A3E635' },
+    { code: 'REJECTED', label: 'Archivés / Refus', color: '#F87171' },
+    { code: 'TEST', label: 'Tests (simulateur)', color: '#94A3B8' }
+];
+// Stage bar: the lead pipeline's own order and labels
+const PIPELINE_BAR = ['CALLBACK', 'NEW', 'AUDITED', 'APPROVED', 'CONTACTED', 'REPLIED', 'INTERESTED', 'COLD_NURTURE', 'MEETING_SCHEDULED', 'CLIENT', 'REJECTED'];
+const PIPELINE_BAR_LABELS = { REPLIED: 'Répondus', COLD_NURTURE: '🌱 Nurturing', MEETING_SCHEDULED: 'RDV Fixé', REJECTED: 'Archivés' };
+const STAGE_INDEX = Object.fromEntries(CONV_STAGES.map((st, i) => [st.code, i]));
+const leadStageMap = new Map(); // leadId -> { status, statusManualOverride, sequenceStatus, smsStatus, lastSmsSent, smsSequenceStep, callbackAt }
+
+function canonicalLeadStatus(lead) {
+    if (typeof window.getLeadCanonicalStatus === 'function') return window.getLeadCanonicalStatus(lead);
+    const s = String((typeof lead === 'string' ? lead : lead?.status) || 'NEW').toUpperCase().trim();
+    if (['ARCHIVED', 'EXCLUDED / FRANCHISE', 'EXCLUDED_FRANCHISE'].includes(s)) return 'REJECTED';
+    if (s === 'MEETING SCHEDULED') return 'MEETING_SCHEDULED';
+    return s;
+}
+
+function endOfTodayMs() {
+    const d = new Date();
+    d.setHours(23, 59, 59, 999);
+    return d.getTime();
+}
+
+function resolveConvStage(c, k) {
+    if (c.isTest) return 'TEST';
+    // _leadData can be a light cache entry without status: the batch-loaded doc wins then
+    const full = c._leadData && (c._leadData.status || c._leadData.smsStatus || c._leadData.sequenceStatus);
+    const lead = full ? c._leadData : ((c.leadId && leadStageMap.get(c.leadId)) || c._leadData || null);
+    const replied = k.group === 0 || k.group === 2;
+    let stage;
+    if (lead && (lead.status || lead.smsStatus || lead.sequenceStatus)) stage = canonicalLeadStatus(lead);
+    else if (c.leadStatus) stage = canonicalLeadStatus(c.leadStatus);
+    else stage = replied ? 'REPLIED' : 'CONTACTED';
+
+    if (['OPTED_OUT', 'REFUSED', 'OPT_OUT', 'ARCHIVED', 'EXCLUDED / FRANCHISE', 'EXCLUDED_FRANCHISE'].includes(stage)) stage = 'REJECTED';
+    if (stage === 'MEETING SCHEDULED') stage = 'MEETING_SCHEDULED';
+    // The lead record can lag behind the thread: a reply moves an early stage to "à qualifier"
+    if (replied && ['NEW', 'AUDITED', 'APPROVED', 'CONTACTED'].includes(stage)) stage = 'REPLIED';
+    // What the prospect wrote wins: STOP always, a refusal unless a later stage was reached
+    if (k.optedOut) stage = 'REJECTED';
+    else if (k.group === 2 && !['MEETING_SCHEDULED', 'CLIENT'].includes(stage)) stage = 'REJECTED';
+
+    const cb = toMs(lead?.callbackAt);
+    if (cb && cb <= endOfTodayMs() && !['REJECTED', 'CLIENT'].includes(stage)) {
+        c._callbackAt = cb;
+        return 'CALLBACK';
+    }
+    c._callbackAt = 0;
+    return STAGE_INDEX[stage] !== undefined ? stage : 'NEW';
+}
+
 function sortConversations(list) {
     list.forEach(c => {
         const k = classifyConversation(c.messages || [], c.leadStatus);
-        c._group = c.isTest ? 3 : k.group; // simulated contacts: always apart, at the bottom
+        c._replyGroup = c.isTest ? 3 : k.group;
         c._optedOut = k.optedOut;
+        c._stage = resolveConvStage(c, k);
+        c._group = STAGE_INDEX[c._stage];
         c._sortAt = k.group === 1 ? toMs(c.updatedAt) : (k.lastInboundAt || toMs(c.lastCustomerMessageAt) || toMs(c.updatedAt));
     });
-    return list.sort((a, b) => a._group - b._group || b._sortAt - a._sortAt);
+    return list.sort((a, b) => a._group - b._group
+        || (a._stage === 'CALLBACK' ? a._callbackAt - b._callbackAt : 0)
+        || b._sortAt - a._sortAt);
+}
+
+// Loads (once) the lead docs linked to the threads, 30 per query, so each thread
+// lands in the same stage as in the lead pipeline
+let leadStageLoading = false;
+async function loadLeadStagesForConversations() {
+    if (leadStageLoading) return;
+    const ids = [...new Set(conversationsCache.map(c => c.leadId).filter(id => id && !leadStageMap.has(id)))];
+    if (!ids.length) return;
+    leadStageLoading = true;
+    try {
+        const chunks = [];
+        for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+        for (let i = 0; i < chunks.length; i += 8) {
+            await Promise.all(chunks.slice(i, i + 8).map(async chunk => {
+                try {
+                    const snap = await getDocs(query(collection(db, 'leads'), where(documentId(), 'in', chunk)));
+                    chunk.forEach(id => leadStageMap.set(id, null)); // missing doc: don't ask again
+                    snap.forEach(d => {
+                        const x = d.data();
+                        leadStageMap.set(d.id, {
+                            status: x.status || null,
+                            statusManualOverride: x.statusManualOverride === true,
+                            sequenceStatus: x.sequenceStatus || '',
+                            smsStatus: x.smsStatus || '',
+                            lastSmsSent: x.lastSmsSent || null,
+                            smsSequenceStep: x.smsSequenceStep || 0,
+                            callbackAt: x.callbackAt || null
+                        });
+                    });
+                } catch (e) {
+                    console.warn('[SMS] Lead stage batch failed:', e.message);
+                }
+            }));
+        }
+        conversationsCache = sortConversations(conversationsCache);
+        renderConversationsList();
+    } finally {
+        leadStageLoading = false;
+    }
+    // Threads that appeared while loading
+    if (conversationsCache.some(c => c.leadId && !leadStageMap.has(c.leadId))) loadLeadStagesForConversations();
+}
+
+function updateLeadStage(leadId, patch) {
+    if (!leadId) return;
+    leadStageMap.set(leadId, { ...(leadStageMap.get(leadId) || {}), ...patch });
+    conversationsCache = sortConversations(conversationsCache);
+    renderConversationsList();
 }
 
 // Lead (business) name shown as the thread title; '' when no lead is known
@@ -662,6 +780,11 @@ export async function fetchAndRefreshLeadForConversation(conv) {
                     `;
                 }
 
+                refreshSmsSellerPill(matchedLead);
+                document.getElementById('sms-lead-link-pill')?.remove();
+                const localSlot = document.getElementById('sms-lead-local-slot');
+                if (localSlot) localSlot.innerHTML = localTimeHtml(matchedLead, conv);
+
                 // Dynamic Website Link Refresh
                 const webSlot = document.getElementById('sms-lead-website-slot');
                 const freshWeb = matchedLead.website || matchedLead.website_url || matchedLead.url || matchedLead.directory_url;
@@ -753,73 +876,45 @@ function renderSmsModuleLayout(container) {
                     <div class="sms-header-icon">
                         <span class="material-icons">forum</span>
                     </div>
-                    <div>
-                        <div class="sms-header-title-row">
-                            <h2 class="sms-header-title">Boîte Omnicanale & SMS</h2>
-                            <span class="sms-status-badge">
-                                <span class="sms-status-dot"></span>
-                                <span class="sms-badge-text">Multicanal Actif (SMS • WhatsApp • Instagram • Messenger • Email)</span>
-                            </span>
-                        </div>
-                        <div class="sms-header-desc text-xs text-muted" style="margin-top:2px;">
-                            Centralisation unifiée des SMS, WhatsApp Business, Instagram DM et Messenger avec répondeur IA autonome et reprise en direct.
-                        </div>
+                    <div class="sms-header-title-row">
+                        <h2 class="sms-header-title">Boîte de réception</h2>
+                        <span class="sms-status-badge" title="Canaux actifs : SMS, WhatsApp, Instagram, Messenger, Email">
+                            <span class="sms-status-dot"></span>
+                            <span class="sms-badge-text">5 canaux</span>
+                        </span>
                     </div>
                 </div>
+
+                <!-- Étapes du pipeline (mêmes que Prospection > Pipeline), dans la barre du haut -->
+                <div id="sms-stage-chips" class="sms-stage-bar"></div>
 
                 <div class="sms-header-actions">
-                    <button class="btn btn-secondary btn-sm sms-action-btn sms-desktop-action" onclick="window.openOmnichannelSimulatorModal()" title="Tester et simuler un message (WhatsApp, Instagram, Messenger, SMS)" style="border-color:rgba(37,211,102,0.4); color:#25D366;">
-                        <span class="material-icons" style="font-size:16px; color:#25D366;">science</span>
-                        <span class="sms-btn-label">🧪 Simuler Message</span>
-                    </button>
-                    <button class="btn btn-secondary btn-sm sms-action-btn sms-desktop-action" onclick="window.openSequencesConfigModal()" title="Séquences & Simulation">
-                        <span class="material-icons" style="font-size:16px; color:var(--gold);">repeat</span>
-                        <span class="sms-btn-label">Séquences</span>
-                    </button>
-                    <button class="btn btn-secondary btn-sm sms-action-btn sms-desktop-action" id="btn-sms-ai-config" title="Prompt & Docs IA">
-                        <span class="material-icons" style="font-size:16px; color:var(--gold);">tune</span>
-                        <span class="sms-btn-label">Prompt IA</span>
-                    </button>
-                    <button class="btn btn-secondary btn-sm sms-action-btn sms-desktop-action" id="btn-gmail-inbox" onclick="window.handleGmailInboxButton()" title="Connecter / synchroniser Gmail" style="border-color:rgba(234,67,53,0.4); color:#EA4335;">
-                        <span class="material-icons" style="font-size:16px; color:#EA4335;">mail</span>
-                        <span class="sms-btn-label" id="gmail-inbox-btn-label">Gmail</span>
-                    </button>
-                    <button class="btn btn-primary btn-sm sms-action-btn" id="btn-new-sms" style="display:flex; align-items:center; gap:6px;">
-                        <span class="material-icons" style="font-size:16px;">add_comment</span>
-                        <span>Nouveau Message</span>
-                    </button>
-                    <!-- Mobile 3-Dots for Module Actions -->
-                    <div class="sms-module-menu-wrap sms-mobile-only" style="position:relative;">
-                        <button id="btn-sms-module-menu" class="sms-3dots-btn" onclick="window.toggleSmsModuleMenu(event)" title="Options de la boîte omnicanale">
-                            <span class="material-icons">more_vert</span>
+                    <!-- Réglages : un seul menu (Séquences, Prompt IA, Gmail) -->
+                    <div class="sms-module-menu-wrap" style="position:relative;">
+                        <button id="btn-sms-module-menu" class="sms-3dots-btn" onclick="window.toggleSmsModuleMenu(event)" title="Réglages de la boîte de réception">
+                            <span class="material-icons" style="color:var(--gold);">settings</span>
                         </button>
                         <div id="sms-module-menu-dropdown" class="sms-dropdown-menu" style="display:none;">
-                            <button class="sms-menu-btn" onclick="window.openOmnichannelSimulatorModal(); window.closeSmsModuleMenu();">
-                                <span class="material-icons" style="font-size:18px; color:#25D366;">science</span>
-                                <span>🧪 Simuler Message Entrant</span>
-                            </button>
                             <button class="sms-menu-btn" onclick="if(window.openSequencesConfigModal) window.openSequencesConfigModal(); window.closeSmsModuleMenu();">
                                 <span class="material-icons" style="font-size:18px; color:var(--gold);">repeat</span>
-                                <span>Séquences & Simulation</span>
+                                <span>Séquences SMS</span>
                             </button>
-                            <button class="sms-menu-btn" onclick="if(window.openSmsConfigModal) window.openSmsConfigModal(); window.closeSmsModuleMenu();">
+                            <button class="sms-menu-btn" id="btn-sms-ai-config" onclick="window.closeSmsModuleMenu();">
                                 <span class="material-icons" style="font-size:18px; color:var(--gold);">tune</span>
-                                <span>Prompt & Documentation IA</span>
+                                <span>Prompt &amp; Documentation IA</span>
                             </button>
-                            <button class="sms-menu-btn" onclick="window.handleGmailInboxButton(); window.closeSmsModuleMenu();">
+                            <button class="sms-menu-btn" id="btn-gmail-inbox" onclick="window.handleGmailInboxButton(); window.closeSmsModuleMenu();">
                                 <span class="material-icons" style="font-size:18px; color:#EA4335;">mail</span>
-                                <span>Gmail : connecter / synchroniser</span>
+                                <span id="gmail-inbox-btn-label">Gmail : connecter / synchroniser</span>
                             </button>
-                            <div class="sms-menu-divider"></div>
-                            <div style="padding:10px 14px; font-size:0.75rem; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-                                <span class="sms-status-dot" style="flex-shrink:0;"></span>
-                                <span>Canaux : WhatsApp • SMS • IG • FB • Email</span>
-                            </div>
                         </div>
                     </div>
+                    <button class="btn btn-primary btn-sm sms-action-btn" id="btn-new-sms" style="display:flex; align-items:center; gap:6px;">
+                        <span class="material-icons" style="font-size:16px;">add_comment</span>
+                        <span>Nouveau message</span>
+                    </button>
                 </div>
             </div>
-
             <!-- Main Bi-Pane Area -->
             <div id="sms-bi-pane" class="sms-bi-pane">
                 
@@ -945,12 +1040,41 @@ function renderSmsModuleLayout(container) {
                 margin: 0;
                 color: var(--text-main);
             }
+            /* Title + buttons on the first row, pipeline stages underneath in a transparent strip */
+            .sms-top-bar { flex-wrap: wrap !important; row-gap: 10px !important; }
+            .sms-top-bar .sms-header-brand, .sms-top-bar .sms-header-actions { flex-shrink: 0; }
+            .sms-stage-bar {
+                order: 3; flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: nowrap; gap: 6px;
+                overflow-x: auto; overflow-y: hidden; padding: 2px 0 4px; background: transparent; border: 0;
+                -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.15) transparent;
+            }
+            .sms-stage-bar::-webkit-scrollbar { height: 5px; }
+            .sms-stage-bar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 4px; }
+            /* Desktop: this module uses almost the whole screen */
+            @media (min-width: 1024px) {
+                #main-content:has(#view-sms.active) { padding: 10px 12px !important; overflow: hidden !important; }
+                #view-sms.active .sms-module-container { height: calc(100vh - 20px); gap: 10px; }
+                #view-sms.active .sms-top-bar { padding: 10px 14px 8px; }
+            }
+            .sms-stage-chip {
+                display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
+                padding: 5px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+                background: rgba(255,255,255,0.03); border: 1px solid var(--border); color: var(--stage-color);
+                transition: all .15s ease;
+            }
+            .sms-stage-chip:hover { background: rgba(255,255,255,0.07); }
+            .sms-stage-chip.active { background: rgba(223,165,58,0.15); border-color: var(--gold); color: var(--gold); }
+            .sms-stage-count {
+                font-size: 0.7rem; font-weight: 700; padding: 1px 7px; border-radius: 10px;
+                background: rgba(255,255,255,0.08); color: var(--text-main);
+            }
+            .sms-stage-chip.active .sms-stage-count { background: rgba(223,165,58,0.25); color: var(--gold); }
             .sms-status-badge {
-                background: rgba(33, 186, 69, 0.15);
+                background: rgba(33, 186, 69, 0.12);
                 color: #21BA45;
                 border: 1px solid rgba(33, 186, 69, 0.3);
-                padding: 3px 10px;
-                font-size: 11px;
+                padding: 1px 7px;
+                font-size: 10px;
                 border-radius: 12px;
                 display: inline-flex;
                 align-items: center;
@@ -1206,6 +1330,21 @@ function renderSmsModuleLayout(container) {
                 user-select: none;
                 background: transparent;
             }
+            .sms-local-slot { display:inline-flex; align-items:center; min-width:0; }
+            .sms-local-time {
+                display:inline-flex; align-items:center; gap:4px; min-width:0; white-space:nowrap;
+                padding:1px 8px; border-radius:20px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.25); color:#7DD3FC;
+            }
+            .sms-local-time b { font-weight:700; color:#E0F2FE; }
+            .sms-call-btn {
+                display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px;
+                border-radius:20px; border:1px solid rgba(52,211,153,0.45); background:rgba(52,211,153,0.12);
+                color:#34D399; font-weight:700; font-size:0.78rem; cursor:pointer; transition:all .15s ease;
+            }
+            .sms-call-btn:hover { background:rgba(52,211,153,0.22); }
+            .sms-call-btn:disabled { opacity:.55; cursor:wait; }
+            .sms-demo-btn { border-color:rgba(223,165,58,0.45); background:rgba(223,165,58,0.12); color:var(--gold,#DFA53A); }
+            .sms-demo-btn:hover { background:rgba(223,165,58,0.22); }
             .sms-header-pill:active {
                 transform: scale(0.96);
             }
@@ -1292,7 +1431,19 @@ function renderSmsModuleLayout(container) {
                     margin: 0 !important;
                     border-radius: 0 !important;
                 }
-                .sms-module-container.mobile-thread-open .sms-top-bar {
+                .sms-top-bar .sms-stage-bar { padding-top: 0; }
+                /* Open thread on a phone: exactly the visible screen. #app is 100vh, which on mobile
+                   browsers is taller than the screen when the address bar shows: the page could then
+                   scroll as a whole and push the thread header out of view. */
+                html:has(body.sms-thread-open), body.sms-thread-open { height: 100dvh !important; overflow: hidden !important; overscroll-behavior: none; }
+                body.sms-thread-open #app { height: 100dvh !important; }
+                body.sms-thread-open .sms-module-container.mobile-thread-open {
+                    position: fixed !important; top: 0; left: 0; right: 0; bottom: 0;
+                    width: 100% !important; height: 100dvh !important; z-index: 60; background: var(--bg-dark, #0B0D10);
+                }
+                body.sms-thread-open .sms-thread-header { flex-shrink: 0; }
+                .sms-module-container.mobile-thread-open .sms-top-bar,
+                .sms-module-container.mobile-thread-open .sms-stage-bar {
                     display: none !important;
                 }
                 .sms-module-container.mobile-thread-open .sms-left-pane {
@@ -1384,8 +1535,20 @@ function renderSmsModuleLayout(container) {
                 }
                 .sms-thread-meta-row {
                     gap: 4px !important;
-                    margin-top: 3px !important;
+                    margin-top: 4px !important;
+                    flex-wrap: nowrap !important;
+                    overflow-x: auto;
+                    scrollbar-width: none;
                 }
+                .sms-thread-meta-row::-webkit-scrollbar { display: none; }
+                .sms-thread-meta-row > * { flex-shrink: 0; }
+                .sms-thread-subline { gap: 5px !important; font-size: 0.72rem !important; }
+                .sms-thread-subphone { flex-shrink: 0; }
+                .sms-local-time { padding: 0 6px; max-width: 100%; }
+                .sms-thread-header { align-items: flex-start !important; }
+                .sms-thread-header .sms-mobile-back-btn { margin-top: 2px; }
+                .sms-thread-controls { padding-top: 2px; }
+                .sms-call-btn { height: 34px; width: 34px; padding: 0; justify-content: center; }
                 .sms-header-pill {
                     padding: 2px 6px !important;
                     font-size: 0.69rem !important;
@@ -1625,6 +1788,7 @@ function setupRealtimeListener() {
             conversationsCache = sortConversations(list);
 
             renderConversationsList();
+            loadLeadStagesForConversations();
 
             // Opening a thread is only for the first load. Later snapshots (any message in any
             // thread) must never rebuild the pane the user is typing in.
@@ -1914,12 +2078,32 @@ window.loadMoreSmsConversations = function() {
     renderConversationsList();
 };
 
+// Stage chips with counts (counts follow the channel / status / search filters)
+function renderStageChips(list) {
+    const host = document.getElementById('sms-stage-chips');
+    if (!host) return;
+    const counts = {};
+    list.forEach(c => { counts[c._stage] = (counts[c._stage] || 0) + 1; });
+    const chip = (code, label, color, n) => `<button type="button" class="sms-stage-chip ${activeStage === code ? 'active' : ''}" data-stage="${code}" style="--stage-color:${color};">
+        <span>${label}</span><span class="sms-stage-count">${n || 0}</span></button>`;
+    const stages = PIPELINE_BAR.map(code => CONV_STAGES[STAGE_INDEX[code]]);
+    if (counts.TEST) stages.push(CONV_STAGES[STAGE_INDEX.TEST]);
+    host.innerHTML = chip('all', 'Tous', 'var(--text-main)', list.length)
+        + stages.map(st => chip(st.code, PIPELINE_BAR_LABELS[st.code] || st.label, st.color, counts[st.code])).join('');
+    host.querySelectorAll('.sms-stage-chip').forEach(b => {
+        b.onclick = () => {
+            activeStage = activeStage === b.dataset.stage ? 'all' : b.dataset.stage;
+            renderConversationsList();
+        };
+    });
+}
+
 function renderConversationsList() {
     const listEl = document.getElementById('sms-conversations-list');
     const countLabel = document.getElementById('sms-count-label');
     if (!listEl) return;
 
-    const filterKey = `${activeFilter}|${[...activeChannels].sort().join(',')}|${searchQuery}`;
+    const filterKey = `${activeFilter}|${activeStage}|${[...activeChannels].sort().join(',')}|${searchQuery}`;
     const filterChanged = filterKey !== convLastFilterKey;
     if (filterChanged) {
         convLastFilterKey = filterKey;
@@ -1936,7 +2120,7 @@ function renderConversationsList() {
         }
 
         // Status filter
-        if (activeFilter === 'replied' && conv._group !== 0) return false;
+        if (activeFilter === 'replied' && conv._replyGroup !== 0) return false;
         if (activeFilter === 'unread' && !conv.unread) return false;
         if (activeFilter === 'ai_on' && !conv.aiEnabled) return false;
         if (activeFilter === 'ai_off' && conv.aiEnabled) return false;
@@ -1953,6 +2137,9 @@ function renderConversationsList() {
 
         return true;
     });
+
+    renderStageChips(filtered);
+    if (activeStage !== 'all') filtered = filtered.filter(c => c._stage === activeStage);
 
     convFilteredTotal = filtered.length;
 
@@ -1973,10 +2160,10 @@ function renderConversationsList() {
         return;
     }
 
-    const groupCounts = [0, 0, 0, 0];
+    const groupCounts = CONV_STAGES.map(() => 0);
     filtered.forEach(c => groupCounts[c._group || 0]++);
-    const groupTitles = ['Ont répondu', 'Sans réponse', 'Refus / STOP', 'Tests (simulateur)'];
-    const groupColors = ['#4ADE80', 'var(--text-muted)', '#F87171', '#C084FC'];
+    const groupTitles = CONV_STAGES.map(st => st.label);
+    const groupColors = CONV_STAGES.map(st => st.color);
     let currentGroup = -1;
 
     const visible = filtered.slice(0, convVisibleLimit);
@@ -2142,6 +2329,11 @@ export async function selectConversation(conversationId) {
     if (container) {
         container.classList.add('mobile-thread-open');
     }
+    // A page left scrolled (e.g. after the keyboard closed) would hide the thread header
+    if (window.innerWidth <= 1023) {
+        window.scrollTo(0, 0);
+        document.scrollingElement && (document.scrollingElement.scrollTop = 0);
+    }
 
     renderConversationsList();
     listenToActiveConversation(conversationId);
@@ -2214,9 +2406,6 @@ function renderActiveThreadFrame(conv) {
                     <span class="material-icons" style="font-size:20px;">arrow_back</span>
                 </button>
 
-                <div class="sms-thread-avatar" style="width:38px; height:38px; border-radius:50%; background:${channelBadge.bg}; border:1px solid ${channelBadge.border}; display:flex; align-items:center; justify-content:center; color:${channelBadge.color}; font-weight:700; font-size:0.92rem; flex-shrink:0;">
-                    ${displayName.slice(0, 2).toUpperCase()}
-                </div>
                 <div style="min-width:0; flex:1;">
                     <div style="display:flex; align-items:center; gap:6px;">
                         <h3 class="sms-thread-title truncate" style="margin:0; font-size:0.98rem; font-weight:700; color:#fff;" id="sms-thread-title" title="${escapeHtml(displayName)}">
@@ -2226,15 +2415,16 @@ function renderActiveThreadFrame(conv) {
                             <span class="material-icons" style="font-size:15px;">edit</span>
                         </button>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; margin-top:2px; font-size:0.75rem; color:var(--text-muted); flex-wrap:nowrap;">
-                        <span class="truncate" id="sms-thread-subphone">${subPhone || (formattedPhone ? '' : channelBadge.label)}</span>
+                    <div class="sms-thread-subline" style="display:flex; align-items:center; gap:6px; margin-top:2px; font-size:0.75rem; color:var(--text-muted); flex-wrap:nowrap; min-width:0;">
+                        <span class="truncate sms-thread-subphone" id="sms-thread-subphone">${subPhone || (formattedPhone ? '' : channelBadge.label)}</span>
+                        <span id="sms-lead-local-slot" class="sms-local-slot">${localTimeHtml(leadInfo.leadData, conv)}</span>
                         ${conv.phoneNumber ? `
                         <button class="btn btn-xs sms-desktop-inline" onclick="navigator.clipboard.writeText('${conv.phoneNumber}'); window.showToast('Numéro copié !', 'success');" title="Copier le numéro" style="background:none; border:none; padding:0; color:var(--text-muted); cursor:pointer;">
                             <span class="material-icons" style="font-size:13px;">content_copy</span>
                         </button>` : ''}
                         ${contactPerson ? `<span class="truncate sms-desktop-inline" style="max-width:140px;">• ${escapeHtml(contactPerson)}</span>` : ''}
                         ${conv.leadId ? `<span class="sms-desktop-inline">•</span> <a href="#leads?id=${conv.leadId}" class="text-xs text-gold sms-desktop-inline" style="text-decoration:none;">Fiche Lead ↗</a>` : ''}
-                        <span id="sms-lead-website-slot" style="display:inline-flex; align-items:center;">
+                        <span id="sms-lead-website-slot" class="sms-desktop-inline" style="display:inline-flex; align-items:center;">
                             ${(() => {
                                 const web = leadInfo.website;
                                 if (!web) return '';
@@ -2248,7 +2438,7 @@ function renderActiveThreadFrame(conv) {
                     <!-- Badges: Canal, Statut de Lead & Problème à résoudre -->
                     <div class="sms-thread-meta-row" id="sms-thread-meta-row">
                         <!-- Canal Badge -->
-                        <span class="sms-header-pill" style="padding:2px 8px; font-size:10px; background:${channelBadge.bg}; border-color:${channelBadge.border}; color:${channelBadge.color}; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
+                        <span class="sms-header-pill sms-desktop-inline" style="padding:2px 8px; font-size:10px; background:${channelBadge.bg}; border-color:${channelBadge.border}; color:${channelBadge.color}; font-weight:700; display:inline-flex; align-items:center; gap:4px;">
                             <span class="material-icons" style="font-size:12px;">${channelBadge.icon}</span>
                             <span>${channelBadge.label}</span>
                         </span>
@@ -2261,19 +2451,35 @@ function renderActiveThreadFrame(conv) {
                             <span class="material-icons" style="font-size:11px; opacity:0.7;">arrow_drop_down</span>
                         </button>
 
-                        <!-- Problème à résoudre -->
-                        <div id="sms-lead-problem-pill" class="sms-header-pill" onclick="window.showLeadProblemDetailModal('${conv.id}')" title="Problème à résoudre : ${escapeHtml(leadInfo.problem.detail)}. Cliquer pour voir le diagnostic." style="background:${leadInfo.problem.bg}; border-color:${leadInfo.problem.border}; color:${leadInfo.problem.color};">
-                            <span class="material-icons" style="font-size:12px;">${leadInfo.problem.icon}</span>
-                            <span class="sms-pill-text-desktop">Problème : <strong>${escapeHtml(leadInfo.problem.label)}</strong></span>
-                            <span class="sms-pill-text-mobile">${escapeHtml(leadInfo.problem.shortLabel)}</span>
-                            <span class="material-icons" style="font-size:11px; opacity:0.7;">info_outline</span>
-                        </div>
+                        <!-- Vendeur attribué -->
+                        <button type="button" id="sms-lead-seller-pill" class="sms-header-pill" onclick="window.openSmsAssignSellerModal('${conv.id}')" ${sellerPillAttrs(leadInfo.leadData)}>${sellerPillInner(leadInfo.leadData)}</button>
+
+                        <!-- Aucun lead lié : lier une fiche existante ou en créer une -->
+                        ${!conv.leadId ? `
+                        <button type="button" id="sms-lead-link-pill" class="sms-header-pill" onclick="window.openSmsLinkLeadModal('${conv.id}')" title="Aucune fiche lead liée à cette conversation. Cliquer pour lier un lead existant ou en créer un." style="background:rgba(248,113,113,.10); border-color:rgba(248,113,113,.45); color:#FCA5A5;">
+                            <span class="material-icons" style="font-size:12px;">link</span>
+                            <span class="sms-pill-text-desktop">Lier un lead</span>
+                            <span class="sms-pill-text-mobile">Lead</span>
+                        </button>` : ''}
                     </div>
                 </div>
             </div>
 
             <!-- Header Right Controls: Desktop inline AI pill + 3-dots Menu Button -->
             <div class="sms-thread-controls" style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
+
+                ${conv.phoneNumber && conv.channel !== 'email' ? `
+                <!-- Appel instantané : fenêtre d'appel vendeur (WebRTC + notes + relance) -->
+                <button type="button" class="sms-call-btn" id="btn-sms-call-lead" onclick="window.openSmsCallWorkspace('${conv.id}')" title="Appeler ce prospect maintenant (fenêtre d'appel avec notes et suivi)">
+                    <span class="material-icons" style="font-size:17px;">call</span>
+                    <span class="sms-pill-text-desktop">Appeler</span>
+                </button>` : ''}
+
+                <!-- Démo IA : ouvre la création de démo (Web Demos) pré-remplie avec ce prospect -->
+                <button type="button" class="sms-call-btn sms-demo-btn sms-desktop-control" id="btn-sms-create-demo" onclick="window.openSmsCreateDemo('${conv.id}')" title="Créer une démo web avec l'IA pour ce prospect">
+                    <span class="material-icons" style="font-size:17px;">auto_awesome</span>
+                    <span class="sms-pill-text-desktop">Démo IA</span>
+                </button>
                 
                 <!-- Desktop Autonomous AI Toggle Switch (hidden on mobile) -->
                 <div class="sms-ai-pill-compact sms-desktop-control" style="display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.3); border:1px solid var(--border); padding:5px 10px; border-radius:20px;">
@@ -2293,7 +2499,7 @@ function renderActiveThreadFrame(conv) {
                 </button>
 
                 <!-- 3-Dots Menu Button (Always available, prime entry on mobile) -->
-                <div class="sms-thread-menu-wrap" style="position:relative;">
+                <div class="sms-thread-menu-wrap sms-mobile-only" style="position:relative;">
                     <button id="btn-sms-thread-menu" class="sms-3dots-btn" onclick="window.toggleSmsThreadMenu(event)" title="Options de la conversation">
                         <span class="material-icons">more_vert</span>
                     </button>
@@ -2359,6 +2565,25 @@ function renderActiveThreadFrame(conv) {
                                 <span>Copier le numéro (${formattedPhone})</span>
                             </button>
 
+                            ${conv.phoneNumber && conv.channel !== 'email' ? `
+                            <button class="sms-menu-btn" onclick="window.closeSmsThreadMenu(); window.openSmsCallWorkspace('${conv.id}');">
+                                <span class="material-icons" style="font-size:18px; color:#34D399;">call</span>
+                                <span>Appeler (fenêtre d'appel + notes)</span>
+                            </button>` : ''}
+                            <button class="sms-menu-btn" onclick="window.closeSmsThreadMenu(); window.openSmsAssignSellerModal('${conv.id}');">
+                                <span class="material-icons" style="font-size:18px; color:#C4B5FD;">support_agent</span>
+                                <span>Attribuer à un vendeur</span>
+                            </button>
+                            <button class="sms-menu-btn" onclick="window.closeSmsThreadMenu(); window.openSmsCreateDemo('${conv.id}');">
+                                <span class="material-icons" style="font-size:18px; color:var(--gold);">auto_awesome</span>
+                                <span>Créer une démo IA</span>
+                            </button>
+
+                            <button class="sms-menu-btn" onclick="window.closeSmsThreadMenu(); window.openSmsLinkLeadModal('${conv.id}');">
+                                <span class="material-icons" style="font-size:18px; color:#FCA5A5;">link</span>
+                                <span>${conv.leadId ? 'Changer le lead lié' : 'Lier / créer un lead'}</span>
+                            </button>
+
                             <!-- Fiche Lead CRM if leadId exists -->
                             ${conv.leadId ? `
                             <a href="#leads?id=${conv.leadId}" class="sms-menu-btn" style="text-decoration:none;" onclick="window.closeSmsThreadMenu();">
@@ -2417,10 +2642,31 @@ function renderActiveThreadFrame(conv) {
             
             <!-- Helper Tool: AI Suggestion Draft Button -->
             <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0;">
                 <button class="btn btn-xs" id="btn-suggest-reply" style="background:rgba(223,165,58,0.12); border:1px solid rgba(223,165,58,0.35); color:var(--gold); border-radius:8px; padding:4px 10px; display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; font-size:0.78rem; transition:all 0.2s ease;">
                     <span class="material-icons" style="font-size:14px;">auto_awesome</span>
                     <span id="btn-suggest-text">Suggérer IA</span>
                 </button>
+
+                <!-- Traduire le brouillon dans la langue choisie avant l'envoi -->
+                <span style="display:inline-flex; align-items:center; border:1px solid rgba(49,204,236,0.35); background:rgba(49,204,236,0.08); border-radius:8px; overflow:hidden;">
+                    <button class="btn btn-xs" id="btn-translate-draft" title="Traduire le texte écrit dans la langue choisie (par défaut : la langue détectée du prospect)" style="background:rgba(49,204,236,0.14); border:none; color:#31CCEC; padding:4px 10px; display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-weight:600; font-size:0.78rem;">
+                        <span class="material-icons" style="font-size:14px;">translate</span>
+                        <span id="btn-translate-draft-text">Traduire</span>
+                    </button>
+                    <select id="sms-translate-lang" title="Langue de traduction du message" style="background:#0C0F15; color:#E2E8F0; border:none; border-left:1px solid rgba(49,204,236,0.25); font-size:0.75rem; padding:4px 4px; cursor:pointer; outline:none;">
+                        ${TRANSLATE_LANG_OPTIONS.map(([code, label]) => `<option value="${code}" ${code === getTranslateLang() ? 'selected' : ''}>${label}</option>`).join('')}
+                    </select>
+                </span>
+                <button class="btn btn-xs" id="btn-translate-undo" title="Revenir au texte d'origine" style="display:none; background:none; border:1px solid rgba(255,255,255,0.15); color:var(--text-muted); border-radius:8px; padding:4px 8px; cursor:pointer; font-size:0.75rem; align-items:center; gap:4px;">
+                    <span class="material-icons" style="font-size:13px;">undo</span><span class="sms-pill-text-desktop">Original</span>
+                </button>
+
+                <!-- Afficher la traduction française sous chaque message du fil -->
+                <button class="btn btn-xs" id="btn-thread-translate" title="Afficher la traduction française sous les messages" style="background:${threadTranslateOn ? 'rgba(49,204,236,0.18)' : 'none'}; border:1px solid rgba(49,204,236,${threadTranslateOn ? '0.6' : '0.25'}); color:${threadTranslateOn ? '#31CCEC' : 'var(--text-muted)'}; border-radius:8px; padding:4px 8px; cursor:pointer; font-size:0.75rem; font-weight:600; display:inline-flex; align-items:center; gap:4px;">
+                    <span class="material-icons" style="font-size:13px;">g_translate</span><span class="sms-pill-text-desktop">Fil en français</span><span class="sms-pill-text-mobile">FR</span>
+                </button>
+                </div>
 
                 <!-- SMS / Omnichannel Counter & Channel Label -->
                 <div id="sms-char-counter" class="text-xs text-muted">
@@ -2507,6 +2753,37 @@ function renderActiveThreadFrame(conv) {
     const btnSuggest = document.getElementById('btn-suggest-reply');
     if (btnSuggest) {
         btnSuggest.onclick = () => handleSuggestReply(conv.id);
+    }
+
+    // Hook translation controls
+    const langSel = document.getElementById('sms-translate-lang');
+    if (langSel) langSel.onchange = () => { try { localStorage.setItem('sms_translate_lang', langSel.value); } catch (_) {} };
+    const btnTranslate = document.getElementById('btn-translate-draft');
+    if (btnTranslate) btnTranslate.onclick = () => handleTranslateDraft(conv.id);
+    const btnUndo = document.getElementById('btn-translate-undo');
+    if (btnUndo) {
+        if (translateUndo.has(conv.id)) btnUndo.style.display = 'inline-flex';
+        btnUndo.onclick = () => {
+            const input = document.getElementById('sms-reply-input');
+            if (!input || !translateUndo.has(conv.id)) return;
+            input.value = translateUndo.get(conv.id);
+            replyDrafts.set(conv.id, input.value);
+            translateUndo.delete(conv.id);
+            btnUndo.style.display = 'none';
+            input.oninput?.();
+            input.focus();
+        };
+    }
+    const btnThreadTr = document.getElementById('btn-thread-translate');
+    if (btnThreadTr) {
+        btnThreadTr.onclick = () => {
+            threadTranslateOn = !threadTranslateOn;
+            try { localStorage.setItem('sms_thread_fr', threadTranslateOn ? '1' : '0'); } catch (_) {}
+            btnThreadTr.style.background = threadTranslateOn ? 'rgba(49,204,236,0.18)' : 'none';
+            btnThreadTr.style.borderColor = `rgba(49,204,236,${threadTranslateOn ? '0.6' : '0.25'})`;
+            btnThreadTr.style.color = threadTranslateOn ? '#31CCEC' : 'var(--text-muted)';
+            renderActiveThreadMessages(conv);
+        };
     }
 
     // Hook Textarea Counter
@@ -2662,11 +2939,117 @@ function renderActiveThreadMessages(conv) {
                     <span style="font-size:10px; color:rgba(255,255,255,0.45);">${timeStr}</span>
                 </div>
                 <div style="font-size:0.9rem; line-height:1.45; word-break:break-word; white-space:pre-wrap; margin-top:2px;">${escapeHtml(m.content)}</div>
+                ${threadTranslateOn ? translationHtml(m.content) : ''}
             </div>
         `;
     }).join('');
 
     messagesEl.scrollTop = keepScroll === null ? messagesEl.scrollHeight : keepScroll;
+    if (threadTranslateOn) translateThreadToFrench(conv);
+}
+
+// --- Traduction : brouillon vers la langue du prospect, fil vers le français ---
+const TRANSLATE_LANG_OPTIONS = [
+    ['auto', 'Auto (langue du prospect)'], ['en', 'Anglais'], ['es', 'Espagnol'], ['fr', 'Français'], ['pt', 'Portugais'],
+    ['it', 'Italien'], ['de', 'Allemand'], ['nl', 'Néerlandais'], ['pl', 'Polonais'], ['ro', 'Roumain'], ['ru', 'Russe'],
+    ['uk', 'Ukrainien'], ['tr', 'Turc'], ['ar', 'Arabe'], ['hi', 'Hindi'], ['zh', 'Chinois'], ['ja', 'Japonais'],
+    ['ko', 'Coréen'], ['vi', 'Vietnamien'], ['tl', 'Tagalog'], ['ht', 'Créole haïtien']
+];
+let threadTranslateOn = (() => { try { return localStorage.getItem('sms_thread_fr') === '1'; } catch (_) { return false; } })();
+const frTranslations = new Map(); // texte d'origine -> traduction française (null = déjà en français)
+const frPending = new Set();
+const translateUndo = new Map(); // conversationId -> texte avant traduction
+
+function getTranslateLang() {
+    try {
+        const v = localStorage.getItem('sms_translate_lang');
+        if (TRANSLATE_LANG_OPTIONS.some(([c]) => c === v)) return v;
+    } catch (_) {}
+    return 'auto';
+}
+
+function translationHtml(content) {
+    const key = String(content || '').trim();
+    if (!key) return '';
+    if (frPending.has(key) && !frTranslations.has(key)) {
+        return `<div style="margin-top:6px; padding-top:5px; border-top:1px dashed rgba(255,255,255,0.12); font-size:0.75rem; color:var(--text-muted); font-style:italic;">Traduction…</div>`;
+    }
+    const tr = frTranslations.get(key);
+    if (!tr) return '';
+    return `<div style="margin-top:6px; padding-top:5px; border-top:1px dashed rgba(49,204,236,0.3); font-size:0.82rem; line-height:1.4; color:#A5E9F7; white-space:pre-wrap; word-break:break-word;"><span class="material-icons" style="font-size:12px; vertical-align:-2px; margin-right:4px; opacity:.8;">g_translate</span>${escapeHtml(tr)}</div>`;
+}
+
+async function translateThreadToFrench(conv) {
+    const todo = [...new Set((conv.messages || [])
+        .filter(m => m.role !== 'system')
+        .map(m => String(m.content || '').trim())
+        .filter(t => t && !frTranslations.has(t) && !frPending.has(t)))].slice(-60);
+    if (!todo.length) return;
+    todo.forEach(t => frPending.add(t));
+    try {
+        const token = await getAuthToken();
+        const r = await smsApiFetch('/api/sms/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ texts: todo, target: 'fr', mode: 'read' })
+        });
+        if (r.status === 404) throw new Error("le service de traduction n'est pas encore déployé sur le serveur");
+        const d = await r.json().catch(() => ({ success: false, error: `réponse invalide du serveur (${r.status})` }));
+        if (!d.success) throw new Error(d.error || 'Échec de la traduction');
+        todo.forEach((t, i) => frTranslations.set(t, d.translations[i] && d.translations[i] !== t ? d.translations[i] : null));
+    } catch (e) {
+        console.error('[SMS] Thread translation error:', e);
+        window.showToast?.(`Traduction impossible : ${e.message}`, 'error');
+    } finally {
+        todo.forEach(t => frPending.delete(t));
+        const active = conversationsCache.find(c => c.id === activeConversationId);
+        if (threadTranslateOn && active?.id === conv.id) renderActiveThreadMessages(active);
+    }
+}
+
+async function handleTranslateDraft(conversationId) {
+    const input = document.getElementById('sms-reply-input');
+    const btn = document.getElementById('btn-translate-draft');
+    const label = document.getElementById('btn-translate-draft-text');
+    const lang = document.getElementById('sms-translate-lang')?.value || 'auto';
+    const text = input?.value.trim();
+    if (!text) { window.showToast?.('Écrivez d\'abord votre message, puis traduisez-le.', 'warning'); return; }
+    if (btn) btn.disabled = true;
+    if (label) label.textContent = 'Traduction…';
+    try {
+        const token = await getAuthToken();
+        const r = await smsApiFetch('/api/sms/translate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ texts: [text], target: lang, conversationId, mode: 'send' })
+        });
+        if (r.status === 404) throw new Error("le service de traduction n'est pas encore déployé sur le serveur");
+        const d = await r.json().catch(() => ({ success: false, error: `réponse invalide du serveur (${r.status})` }));
+        if (!d.success) throw new Error(d.error || 'Échec de la traduction');
+        const out = d.translations?.[0];
+        if (!out) throw new Error('Traduction vide');
+        if (!translateUndo.has(conversationId)) translateUndo.set(conversationId, text);
+        // Le fil a pu être redessiné pendant la traduction : écrire dans le champ affiché maintenant
+        replyDrafts.set(conversationId, out);
+        const live = activeConversationId === conversationId ? document.getElementById('sms-reply-input') : null;
+        // Ce que je viens d'écrire : sa version française est connue, inutile de la retraduire dans le fil
+        if (lang !== 'fr') frTranslations.set(out.trim(), translateUndo.get(conversationId).trim());
+        if (live) {
+            live.value = out;
+            live.oninput?.();
+            live.focus();
+        }
+        const undo = document.getElementById('btn-translate-undo');
+        if (undo) undo.style.display = 'inline-flex';
+        const name = lang === 'auto' ? 'dans la langue du prospect' : `en ${((TRANSLATE_LANG_OPTIONS.find(([c]) => c === lang) || [])[1] || lang).toLowerCase()}`;
+        window.showToast?.(`Message traduit ${name} : relisez avant d'envoyer.`, 'success');
+    } catch (e) {
+        console.error('[SMS] Draft translation error:', e);
+        window.showToast?.(`Traduction impossible : ${e.message}`, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+        if (label) label.textContent = 'Traduire';
+    }
 }
 
 /**
@@ -2690,10 +3073,6 @@ function renderEmptyThreadPane() {
                 <button class="btn btn-primary" onclick="window.openNewSmsModal()" style="display:inline-flex; align-items:center; gap:8px;">
                     <span class="material-icons" style="font-size:18px;">add_comment</span>
                     <span>Nouveau Message</span>
-                </button>
-                <button class="btn btn-secondary" onclick="window.openOmnichannelSimulatorModal()" style="display:inline-flex; align-items:center; gap:8px; border-color:rgba(37,211,102,0.4); color:#25D366;">
-                    <span class="material-icons" style="font-size:18px; color:#25D366;">science</span>
-                    <span>🧪 Tester Simulateur</span>
                 </button>
             </div>
         </div>
@@ -2822,6 +3201,8 @@ async function handleSendReply(conversationId) {
     }
     input.value = '';
     replyDrafts.delete(conversationId);
+    translateUndo.delete(conversationId);
+    { const u = document.getElementById('btn-translate-undo'); if (u) u.style.display = 'none'; }
 
     try {
         const token = await auth.currentUser?.getIdToken() || localStorage.getItem('authToken');
@@ -3401,6 +3782,537 @@ function openEditContactModal(conv) {
 /**
  * Modal: Quick Status Change (100% App-Native)
  */
+// --- Heure locale du prospect (fuseau déduit de l'État / la province) ---
+const REGION_TZ = {
+    // Canada
+    BC: 'America/Vancouver', AB: 'America/Edmonton', SK: 'America/Regina', MB: 'America/Winnipeg', ON: 'America/Toronto', QC: 'America/Toronto',
+    NB: 'America/Moncton', NS: 'America/Halifax', PE: 'America/Halifax', NL: 'America/St_Johns', YT: 'America/Whitehorse', NT: 'America/Yellowknife', NU: 'America/Iqaluit',
+    // United States (main zone of each state)
+    CT: 'America/New_York', DE: 'America/New_York', DC: 'America/New_York', FL: 'America/New_York', GA: 'America/New_York', IN: 'America/New_York', KY: 'America/New_York',
+    ME: 'America/New_York', MD: 'America/New_York', MA: 'America/New_York', MI: 'America/New_York', NH: 'America/New_York', NJ: 'America/New_York', NY: 'America/New_York',
+    NC: 'America/New_York', OH: 'America/New_York', PA: 'America/New_York', RI: 'America/New_York', SC: 'America/New_York', VT: 'America/New_York', VA: 'America/New_York', WV: 'America/New_York',
+    AL: 'America/Chicago', AR: 'America/Chicago', IL: 'America/Chicago', IA: 'America/Chicago', KS: 'America/Chicago', LA: 'America/Chicago', MN: 'America/Chicago', MS: 'America/Chicago',
+    MO: 'America/Chicago', NE: 'America/Chicago', ND: 'America/Chicago', OK: 'America/Chicago', SD: 'America/Chicago', TN: 'America/Chicago', TX: 'America/Chicago', WI: 'America/Chicago',
+    CO: 'America/Denver', ID: 'America/Denver', MT: 'America/Denver', NM: 'America/Denver', UT: 'America/Denver', WY: 'America/Denver', AZ: 'America/Phoenix',
+    CA: 'America/Los_Angeles', NV: 'America/Los_Angeles', OR: 'America/Los_Angeles', WA: 'America/Los_Angeles', AK: 'America/Anchorage', HI: 'Pacific/Honolulu', PR: 'America/Puerto_Rico'
+};
+const REGION_NAMES = {
+    'british columbia': 'BC', 'colombie-britannique': 'BC', alberta: 'AB', saskatchewan: 'SK', manitoba: 'MB', ontario: 'ON', quebec: 'QC', 'new brunswick': 'NB', 'nouveau-brunswick': 'NB',
+    'nova scotia': 'NS', 'nouvelle-ecosse': 'NS', 'prince edward island': 'PE', 'ile-du-prince-edouard': 'PE', 'newfoundland and labrador': 'NL', 'terre-neuve-et-labrador': 'NL', yukon: 'YT',
+    'northwest territories': 'NT', nunavut: 'NU', alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE',
+    'district of columbia': 'DC', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME',
+    maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ',
+    'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
+    'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'puerto rico': 'PR'
+};
+const plainText = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+function regionCode(v) {
+    const t = plainText(v);
+    if (/^[A-Za-z]{2}$/.test(t) && REGION_TZ[t.toUpperCase()]) return t.toUpperCase();
+    return REGION_NAMES[t.toLowerCase()] || '';
+}
+
+/** { city, region, tz } of a lead: its fields first, else its address ("…, City, ST 12345, USA"). */
+function leadLocation(lead, conv) {
+    const l = lead || {};
+    let region = regionCode(l.state) || regionCode(l.province) || regionCode(l.region);
+    let city = String(l.city || '').trim();
+    const address = String(l.address || l.formatted_address || conv?.address || '');
+    if (address && (!region || !city)) {
+        const parts = address.split(',').map(x => x.trim()).filter(Boolean);
+        for (let i = parts.length - 1; i >= 0; i--) {
+            const first = plainText(parts[i]).replace(/\s+([A-Z]\d[A-Z]\s?\d[A-Z]\d|\d{5}(-\d{4})?)$/i, '');
+            const code = regionCode(first);
+            if (code) {
+                region = region || code;
+                if (!city && i > 0 && !/\d/.test(parts[i - 1])) city = parts[i - 1];
+                break;
+            }
+        }
+    }
+    return { city, region, tz: REGION_TZ[region] || '' };
+}
+
+function localTimeHtml(lead, conv) {
+    const { city, region, tz } = leadLocation(lead, conv);
+    if (!city && !region) return '';
+    const place = escapeHtml([city, region].filter(Boolean).join(', '));
+    const time = tz ? new Date().toLocaleTimeString('fr-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit' }) : '';
+    const title = tz ? `Heure locale du prospect · ${place}` : `Ville du prospect (fuseau inconnu)`;
+    return `<span class="sms-local-time" data-tz="${tz}" title="${title}"><span class="material-icons" style="font-size:13px;">${tz ? 'schedule' : 'place'}</span>${time ? `<b class="sms-local-clock">${time}</b>` : ''}<span class="truncate">${place}</span></span>`;
+}
+
+// Keeps the prospect's clock right while the thread stays open
+if (!window._smsLocalClock) {
+    window._smsLocalClock = setInterval(() => {
+        document.querySelectorAll('.sms-local-time[data-tz]').forEach(el => {
+            const tz = el.dataset.tz, clock = el.querySelector('.sms-local-clock');
+            if (tz && clock) clock.textContent = new Date().toLocaleTimeString('fr-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+        });
+    }, 30000);
+}
+
+// --- Vendeur attribué + appel instantané depuis la conversation ---
+function sellerPillAttrs(lead) {
+    const name = lead?.assignedSellerName;
+    const style = name
+        ? 'background:rgba(167,139,250,0.14); border-color:rgba(167,139,250,0.4); color:#C4B5FD;'
+        : 'background:rgba(167,139,250,0.06); border:1px dashed rgba(167,139,250,0.4); color:#C4B5FD;';
+    const title = name ? `Attribué à ${escapeHtml(name)}. Cliquer pour réattribuer.` : 'Attribuer ce prospect à un vendeur';
+    return `title="${title}" style="${style}"`;
+}
+
+function sellerPillInner(lead) {
+    const name = lead?.assignedSellerName;
+    return `<span class="material-icons" style="font-size:12px;">support_agent</span>
+        <span class="sms-pill-text-desktop">${name ? `Vendeur : <strong>${escapeHtml(name)}</strong>` : '+ Vendeur'}</span>
+        <span class="sms-pill-text-mobile">${name ? escapeHtml(name.split(' ')[0]) : '+ Vendeur'}</span>`;
+}
+
+function refreshSmsSellerPill(lead) {
+    const pill = document.getElementById('sms-lead-seller-pill');
+    if (!pill) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = `<button ${sellerPillAttrs(lead)}></button>`;
+    pill.title = tmp.firstChild.title;
+    pill.style.cssText = tmp.firstChild.style.cssText;
+    pill.innerHTML = sellerPillInner(lead);
+}
+
+async function ensureConvLead(conv) {
+    if (!conv._leadData) await fetchAndRefreshLeadForConversation(conv);
+    return conv._leadData || null;
+}
+
+async function getAuthToken() {
+    return auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken');
+}
+
+window.openSmsCallWorkspace = async function(conversationId) {
+    const conv = conversationsCache.find(c => c.id === conversationId);
+    if (!conv) return;
+    const btn = document.getElementById('btn-sms-call-lead');
+    if (btn) btn.disabled = true;
+    try {
+        const lead = await ensureConvLead(conv);
+        const { openUnifiedCallModal } = await import('./lead_call_workspace.js');
+        const target = lead
+            ? { ...lead, phone: lead.phone || lead.phone_number || conv.phoneNumber }
+            : { phone: conv.phoneNumber, business_name: threadLeadName(conv) || formatPhone(conv.phoneNumber) };
+        await openUnifiedCallModal(target, {
+            onLeadUpdated: () => {
+                conv._leadData = null;
+                if (conv.leadId) leadStageMap.delete(conv.leadId);
+                fetchAndRefreshLeadForConversation(conv).then(() => {
+                    conversationsCache = sortConversations(conversationsCache);
+                    renderConversationsList();
+                    loadLeadStagesForConversations();
+                });
+            }
+        });
+        if (!lead) window.showToast?.("Aucune fiche lead liée : les notes et relances ne seront pas enregistrées.", 'warning');
+    } catch (e) {
+        console.error('[SMS] Call workspace error:', e);
+        window.showToast?.(`Impossible d'ouvrir la fenêtre d'appel : ${e.message}`, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+};
+
+// "Démo IA": opens the AI demo builder (Web Demos) filled in with this prospect, linked to its lead
+window.openSmsCreateDemo = async function(conversationId) {
+    const conv = conversationsCache.find(c => c.id === conversationId);
+    if (!conv) return;
+    const btn = document.getElementById('btn-sms-create-demo');
+    if (btn) btn.disabled = true;
+    try {
+        const lead = await ensureConvLead(conv);
+        if (lead?.id) {
+            const snap = await getDocs(query(collection(db, 'demos'), where('leadId', '==', lead.id), limit(1)));
+            if (!snap.empty) {
+                const existing = snap.docs[0];
+                const label = existing.data().name || existing.data().businessName || 'sans nom';
+                const createNew = await window.erpConfirm(`Ce prospect a déjà une démo (« ${label} »). Créer une nouvelle démo IA quand même ? Annuler ouvre la démo existante.`, 'Démo IA');
+                if (!createNew) { window.location.hash = `#demos?id=${encodeURIComponent(existing.id)}`; return; }
+            }
+        }
+        const website = lead ? (lead.website || lead.website_url || lead.url || '') : '';
+        sessionStorage.setItem('demoGenPrefill', JSON.stringify({
+            leadId: lead?.id || null,
+            url: website,
+            name: (lead && (lead.business_name || lead.name)) || threadLeadName(conv) || '',
+            city: lead?.city || '',
+            phone: (lead && (lead.phone || lead.phone_number)) || conv.phoneNumber || '',
+            email: lead?.email || ''
+        }));
+        if (!lead) window.showToast?.("Aucune fiche lead liée : la démo ne sera pas rattachée à un lead.", 'warning');
+        window.location.hash = '#demos';
+    } catch (e) {
+        console.error('[SMS] Create demo error:', e);
+        window.showToast?.(`Impossible de lancer la démo IA : ${e.message}`, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+};
+
+window.openSmsAssignSellerModal = async function(conversationId) {
+    const conv = conversationsCache.find(c => c.id === conversationId);
+    if (!conv) return;
+    const lead = await ensureConvLead(conv);
+    if (!lead?.id) {
+        window.showToast?.("Aucune fiche lead liée : liez ou créez d'abord le prospect.", 'warning');
+        window.openSmsLinkLeadModal(conversationId);
+        return;
+    }
+
+    document.getElementById('modal-sms-assign-seller')?.remove();
+    const bg = document.createElement('div');
+    bg.id = 'modal-sms-assign-seller';
+    bg.className = 'modal-overlay';
+    bg.style.cssText = 'position:fixed;inset:0;background:rgba(5,7,11,.8);backdrop-filter:blur(6px);z-index:2400;display:flex;align-items:center;justify-content:center;padding:14px;';
+    bg.innerHTML = `<div class="card" style="width:500px;max-width:96vw;background:#13171F;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <div>
+                <h3 style="margin:0;font-size:1.05rem;color:var(--gold);">Attribuer à un vendeur</h3>
+                <div style="font-size:.78rem;color:#94A3B8;margin-top:2px;">${escapeHtml(lead.business_name || threadLeadName(conv) || 'Prospect')}${lead.assignedSellerName ? ` · actuellement : ${escapeHtml(lead.assignedSellerName)}` : ''}</div>
+            </div>
+            <button type="button" class="btn btn-xs" data-close style="background:none;border:none;color:#94A3B8;cursor:pointer;"><span class="material-icons">close</span></button>
+        </div>
+        <div class="form-group">
+            <label class="form-label">Vendeur</label>
+            <select id="sms-assign-seller-select" class="form-input" style="background:#0C0F15;color:#fff;"><option value="">Chargement des vendeurs…</option></select>
+        </div>
+        <div class="form-group" style="margin-top:10px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:.82rem;color:#E2E8F0;cursor:pointer;">
+                <input type="checkbox" id="sms-assign-seller-sms" checked>
+                <span>Envoyer le SMS récapitulatif sur son cellulaire</span>
+            </label>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+            <label class="form-label">Texte du SMS au vendeur (optionnel)</label>
+            <textarea id="sms-assign-seller-msg" class="form-input" rows="3" placeholder="Laisser vide : message par défaut (prospect, téléphone, lien démo, fiche ERP)" style="font-size:.8rem;background:#0C0F15;color:#E2E8F0;"></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" data-close>Annuler</button>
+            <button type="button" class="btn btn-secondary" id="sms-assign-seller-call" style="color:#34D399;border-color:rgba(52,211,153,.4);">Attribuer &amp; appeler</button>
+            <button type="button" class="btn btn-primary" id="sms-assign-seller-submit">Attribuer</button>
+        </div>
+    </div>`;
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
+    document.body.appendChild(bg);
+
+    const sel = bg.querySelector('#sms-assign-seller-select');
+    const submitBtn = bg.querySelector('#sms-assign-seller-submit');
+    const callBtn = bg.querySelector('#sms-assign-seller-call');
+    let sellers = [];
+    try {
+        const token = await getAuthToken();
+        const r = await smsApiFetch('/api/seller/admin/sellers', { headers: { Authorization: `Bearer ${token}` } });
+        const d = await r.json();
+        sellers = (d.sellers || []).filter(s => s.sellerActive !== false);
+        if (!sellers.length) {
+            sel.innerHTML = '<option value="">Aucun vendeur actif : créez-en un dans Équipe</option>';
+            submitBtn.disabled = callBtn.disabled = true;
+        } else {
+            sel.innerHTML = sellers.map(s => `<option value="${escapeHtml(s.id)}" ${s.id === lead.assignedSellerId ? 'selected' : ''}>${escapeHtml(s.name)} · ${escapeHtml(s.role || 'Vendeur')} (${escapeHtml(s.phone || 'Sans cell')})</option>`).join('');
+        }
+    } catch (e) {
+        sel.innerHTML = `<option value="">Erreur : ${escapeHtml(e.message)}</option>`;
+        submitBtn.disabled = callBtn.disabled = true;
+    }
+
+    const doAssign = async (thenCall) => {
+        const sellerId = sel.value;
+        if (!sellerId) return;
+        submitBtn.disabled = callBtn.disabled = true;
+        (thenCall ? callBtn : submitBtn).textContent = 'Attribution…';
+        try {
+            const token = await getAuthToken();
+            const r = await smsApiFetch('/api/seller/admin/assign', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    leadId: lead.id,
+                    sellerId,
+                    sendSms: bg.querySelector('#sms-assign-seller-sms').checked,
+                    customSmsText: bg.querySelector('#sms-assign-seller-msg').value.trim()
+                })
+            });
+            const res = await r.json();
+            if (!res.success) throw new Error(res.error || 'Échec attribution');
+            const upd = { assignedSellerId: sellerId, assignedSellerName: res.assignedSellerName, assigned_agent_id: sellerId };
+            Object.assign(lead, upd);
+            for (const cache of [window.allLeadsCache, window.masterLeadsCache, activeLeadCache]) {
+                const hit = (cache || []).find(l => l.id === lead.id);
+                if (hit && hit !== lead) Object.assign(hit, upd);
+            }
+            refreshSmsSellerPill(lead);
+            bg.remove();
+            window.showToast?.(res.smsSent ? `✓ Attribué à ${res.assignedSellerName} + SMS envoyé` : `✓ Attribué à ${res.assignedSellerName}${res.smsError ? ` (SMS non envoyé : ${res.smsError})` : ''}`, 'success');
+            if (thenCall) window.openSmsCallWorkspace(conversationId);
+        } catch (err) {
+            window.showToast?.(`Erreur : ${err.message}`, 'error');
+            submitBtn.disabled = callBtn.disabled = false;
+            submitBtn.textContent = 'Attribuer';
+            callBtn.textContent = 'Attribuer & appeler';
+        }
+    };
+    submitBtn.onclick = () => doAssign(false);
+    callBtn.onclick = () => doAssign(true);
+};
+
+// --- Lier une conversation à une fiche lead (existante ou nouvelle) ---
+function phoneVariants(raw) {
+    const d = String(raw || '').replace(/\D/g, '');
+    if (d.length < 7) return [];
+    const ten = d.slice(-10);
+    const out = new Set([String(raw).trim(), d, ten, `+${d}`]);
+    if (ten.length === 10) {
+        const a = ten.slice(0, 3), b = ten.slice(3, 6), c = ten.slice(6);
+        for (const v of [`+1${ten}`, `1${ten}`, `(${a}) ${b}-${c}`, `${a}-${b}-${c}`, `${a}.${b}.${c}`, `${a} ${b} ${c}`,
+            `+1 ${a}-${b}-${c}`, `+1 (${a}) ${b}-${c}`, `+1 ${a} ${b} ${c}`, `1-${a}-${b}-${c}`, `+1-${a}-${b}-${c}`]) out.add(v);
+    }
+    return [...out].filter(Boolean).slice(0, 30);
+}
+
+async function searchLeadsForLink(text) {
+    const q = String(text || '').trim();
+    if (q.length < 2) return [];
+    const found = new Map();
+    const add = (l) => { if (l?.id && !found.has(l.id)) found.set(l.id, l); };
+    const digits = q.replace(/\D/g, '');
+    const isPhone = digits.length >= 7 && digits.length >= q.replace(/\s/g, '').length - 4;
+    const qLow = q.toLowerCase();
+
+    // 1. Leads déjà chargés en mémoire (page Leads ouverte)
+    for (const cache of [window.masterLeadsCache, window.allLeadsCache, activeLeadCache]) {
+        for (const l of (cache || [])) {
+            if (found.size >= 12) break;
+            if (isPhone) {
+                if (String(l.phone || l.phone_number || '').replace(/\D/g, '').endsWith(digits.slice(-10))) add(l);
+            } else if (String(l.business_name || l.company || l.name || '').toLowerCase().includes(qLow)) add(l);
+        }
+    }
+
+    // 2. Firestore : numéro dans tous les formats courants, ou début du nom
+    const runs = [];
+    if (isPhone) {
+        const vars = phoneVariants(q);
+        for (const field of ['phone', 'phone_number']) runs.push(getDocs(query(collection(db, 'leads'), where(field, 'in', vars), limit(10))));
+    } else {
+        const cap = q.charAt(0).toUpperCase() + q.slice(1);
+        const title = q.toLowerCase().replace(/(^|\s)\S/g, m => m.toUpperCase());
+        for (const v of new Set([q, cap, title, q.toUpperCase(), q.toLowerCase()])) {
+            runs.push(getDocs(query(collection(db, 'leads'), where('business_name', '>=', v), where('business_name', '<', v + '\uf8ff'), limit(8))));
+        }
+    }
+    const res = await Promise.allSettled(runs);
+    for (const r of res) if (r.status === 'fulfilled') r.value.docs.forEach(d => add({ id: d.id, ...d.data() }));
+    return [...found.values()].slice(0, 12);
+}
+
+async function linkConversationToLead(conv, lead) {
+    const now = new Date().toISOString();
+    await updateDoc(doc(db, 'conversations', conv.id), { leadId: lead.id, updatedAt: now });
+
+    // Fiche sans numéro : on y met celui de la conversation pour que le lien se refasse tout seul
+    if (conv.phoneNumber && conv.channel !== 'email' && !(lead.phone || lead.phone_number)) {
+        await updateDoc(doc(db, 'leads', lead.id), { phone: conv.phoneNumber, phone_number: conv.phoneNumber, updatedAt: now }).catch(() => {});
+        lead.phone = lead.phone_number = conv.phoneNumber;
+    }
+    if (conv.channel === 'email' && conv.senderEmail && !lead.email) {
+        await updateDoc(doc(db, 'leads', lead.id), { email: conv.senderEmail, updatedAt: now }).catch(() => {});
+        lead.email = conv.senderEmail;
+    }
+
+    // Statut choisi sur la conversation avant le lien : proposer de le reporter sur la fiche
+    const convStatus = String(conv.leadStatus || '').toUpperCase();
+    if (convStatus && convStatus !== String(lead.status || '').toUpperCase()) {
+        const convLabel = formatLeadStatusBadge(convStatus).label;
+        const leadLabel = formatLeadStatusBadge(lead.status || 'NEW').label;
+        const apply = await window.erpConfirm(`La conversation est au statut « ${convLabel} » et la fiche lead au statut « ${leadLabel} ». Mettre la fiche à « ${convLabel} » ?`, 'Statut du lead');
+        if (apply) {
+            await updateDoc(doc(db, 'leads', lead.id), { status: convStatus, statusManualOverride: true, updatedAt: now }).catch(() => {});
+            lead.status = convStatus;
+            lead.statusManualOverride = true;
+            window.syncLeadInAllCaches?.(lead.id, { status: convStatus });
+        }
+    }
+
+    if (conv.leadId && conv.leadId !== lead.id) leadStageMap.delete(conv.leadId);
+    conv.leadId = lead.id;
+    conv._leadData = lead;
+    leadStageMap.delete(lead.id);
+    conversationsCache = sortConversations(conversationsCache);
+    if (activeConversationId === conv.id) await selectConversation(conv.id);
+    else renderConversationsList();
+    loadLeadStagesForConversations();
+}
+
+window.openSmsLinkLeadModal = function(conversationId) {
+    const conv = conversationsCache.find(c => c.id === conversationId);
+    if (!conv) return;
+    document.getElementById('modal-sms-link-lead')?.remove();
+
+    const isEmail = conv.channel === 'email';
+    const defName = threadLeadName(conv) || conv.clientName || '';
+    const defQuery = (!isEmail && conv.phoneNumber) ? conv.phoneNumber : defName;
+    const inputStyle = 'background:#0C0F15;color:#fff;';
+
+    const bg = document.createElement('div');
+    bg.id = 'modal-sms-link-lead';
+    bg.className = 'modal-overlay';
+    bg.style.cssText = 'position:fixed;inset:0;background:rgba(5,7,11,.8);backdrop-filter:blur(6px);z-index:2400;display:flex;align-items:center;justify-content:center;padding:14px;';
+    bg.innerHTML = `<div class="card" style="width:560px;max-width:96vw;max-height:92vh;overflow:auto;background:#13171F;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <div>
+                <h3 style="margin:0;font-size:1.05rem;color:var(--gold);">${conv.leadId ? 'Changer le lead lié' : 'Lier un lead'}</h3>
+                <div style="font-size:.78rem;color:#94A3B8;margin-top:2px;">${escapeHtml(defName || 'Conversation')}${conv.phoneNumber && !isEmail ? ` · ${escapeHtml(formatPhone(conv.phoneNumber))}` : ''}</div>
+            </div>
+            <button type="button" class="btn btn-xs" data-close style="background:none;border:none;color:#94A3B8;cursor:pointer;"><span class="material-icons">close</span></button>
+        </div>
+
+        <div style="display:flex;gap:6px;margin-bottom:12px;">
+            <button type="button" class="btn btn-sm btn-primary" data-tab="find">Lead existant</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-tab="create">Créer un lead</button>
+        </div>
+
+        <div data-pane="find">
+            <div style="display:flex;gap:6px;">
+                <input id="sms-link-lead-q" class="form-input" style="${inputStyle}flex:1;" placeholder="Nom de l'entreprise ou numéro" value="${escapeHtml(defQuery)}">
+                <button type="button" class="btn btn-secondary" id="sms-link-lead-search"><span class="material-icons" style="font-size:16px;">search</span></button>
+            </div>
+            <div style="font-size:.72rem;color:#64748B;margin-top:4px;">Le nom cherche le début du nom de l'entreprise (ex. « Charlie »).</div>
+            <div id="sms-link-lead-results" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
+
+        <div data-pane="create" style="display:none;">
+            <div class="form-group"><label class="form-label">Nom de l'entreprise *</label><input id="sms-new-lead-name" class="form-input" style="${inputStyle}" value="${escapeHtml(defName)}"></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="form-group"><label class="form-label">Téléphone</label><input id="sms-new-lead-phone" class="form-input" style="${inputStyle}" value="${escapeHtml(isEmail ? '' : (conv.phoneNumber || ''))}"></div>
+                <div class="form-group"><label class="form-label">Courriel</label><input id="sms-new-lead-email" class="form-input" style="${inputStyle}" value="${escapeHtml(isEmail ? (conv.senderEmail || conv.senderId || '') : '')}"></div>
+                <div class="form-group"><label class="form-label">Ville</label><input id="sms-new-lead-city" class="form-input" style="${inputStyle}"></div>
+                <div class="form-group"><label class="form-label">Site web</label><input id="sms-new-lead-website" class="form-input" style="${inputStyle}" placeholder="exemple.com"></div>
+            </div>
+            <div style="font-size:.75rem;color:#94A3B8;margin-top:4px;">Statut de départ : <strong>${escapeHtml(formatLeadStatusBadge(conv.leadStatus || 'REPLIED').label)}</strong></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <button type="button" class="btn btn-secondary" data-close>Annuler</button>
+                <button type="button" class="btn btn-primary" id="sms-new-lead-submit">Créer et lier</button>
+            </div>
+        </div>
+    </div>`;
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
+    document.body.appendChild(bg);
+
+    const showTab = (name) => {
+        bg.querySelectorAll('[data-tab]').forEach(b => { b.classList.toggle('btn-primary', b.dataset.tab === name); b.classList.toggle('btn-secondary', b.dataset.tab !== name); });
+        bg.querySelectorAll('[data-pane]').forEach(p => { p.style.display = p.dataset.pane === name ? '' : 'none'; });
+    };
+    bg.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+    const qInput = bg.querySelector('#sms-link-lead-q');
+    const resultsEl = bg.querySelector('#sms-link-lead-results');
+    let lastResults = [];
+
+    const doLink = async (lead, btn) => {
+        if (btn) { btn.disabled = true; btn.textContent = 'Liaison…'; }
+        try {
+            await linkConversationToLead(conv, lead);
+            bg.remove();
+            window.showToast?.(`✓ Conversation liée à ${lead.business_name || lead.company || 'ce lead'}`, 'success');
+        } catch (err) {
+            console.error('[SMS] Link lead error:', err);
+            window.showToast?.(`Erreur : ${err.message}`, 'error');
+            if (btn) { btn.disabled = false; btn.textContent = 'Lier'; }
+        }
+    };
+
+    const runSearch = async () => {
+        const q = qInput.value.trim();
+        if (q.length < 2) { resultsEl.innerHTML = ''; return; }
+        resultsEl.innerHTML = '<div style="font-size:.8rem;color:#94A3B8;">Recherche…</div>';
+        try {
+            lastResults = await searchLeadsForLink(q);
+        } catch (err) {
+            resultsEl.innerHTML = `<div style="font-size:.8rem;color:#FCA5A5;">Erreur : ${escapeHtml(err.message)}</div>`;
+            return;
+        }
+        if (!lastResults.length) {
+            resultsEl.innerHTML = `<div style="font-size:.8rem;color:#94A3B8;">Aucun lead trouvé. <a href="#" data-goto-create style="color:var(--gold);">Créer un lead</a></div>`;
+            resultsEl.querySelector('[data-goto-create]').onclick = (e) => { e.preventDefault(); showTab('create'); };
+            return;
+        }
+        resultsEl.innerHTML = lastResults.map((l, i) => {
+            const st = formatLeadStatusBadge(l.status || 'NEW');
+            const isCurrent = l.id === conv.leadId;
+            return `<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid rgba(255,255,255,.08);border-radius:10px;background:#0C0F15;">
+                <div style="flex:1;min-width:0;">
+                    <div class="truncate" style="font-weight:600;color:#E2E8F0;font-size:.85rem;">${escapeHtml(l.business_name || l.company || l.name || 'Sans nom')}</div>
+                    <div class="truncate" style="font-size:.72rem;color:#94A3B8;">${escapeHtml([l.phone || l.phone_number ? formatPhone(l.phone || l.phone_number) : '', l.city, getCleanWebsiteDomain(l.website || '')].filter(Boolean).join(' · ') || '—')}</div>
+                </div>
+                <span style="font-size:10px;padding:2px 8px;border-radius:999px;border:1px solid ${st.border};background:${st.bg};color:${st.color};white-space:nowrap;">${escapeHtml(st.label)}</span>
+                ${isCurrent ? '<span style="font-size:.75rem;color:#34D399;">Lié</span>' : `<button type="button" class="btn btn-sm btn-primary" data-link="${i}">Lier</button>`}
+            </div>`;
+        }).join('');
+        resultsEl.querySelectorAll('[data-link]').forEach(b => b.onclick = () => doLink(lastResults[Number(b.dataset.link)], b));
+    };
+    bg.querySelector('#sms-link-lead-search').onclick = runSearch;
+    qInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+    runSearch();
+
+    const submitBtn = bg.querySelector('#sms-new-lead-submit');
+    submitBtn.onclick = async () => {
+        const name = bg.querySelector('#sms-new-lead-name').value.trim();
+        const phone = bg.querySelector('#sms-new-lead-phone').value.trim();
+        const email = bg.querySelector('#sms-new-lead-email').value.trim();
+        const city = bg.querySelector('#sms-new-lead-city').value.trim();
+        const website = bg.querySelector('#sms-new-lead-website').value.trim();
+        if (!name) { window.showToast?.("Le nom de l'entreprise est requis.", 'warning'); return; }
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Création…';
+        try {
+            // Éviter un doublon : un lead avec ce numéro existe peut-être déjà
+            if (phone) {
+                const dupes = await searchLeadsForLink(phone);
+                if (dupes.length) {
+                    const d = dupes[0];
+                    const linkExisting = await window.erpConfirm(`Un lead avec ce numéro existe déjà : « ${d.business_name || d.company || 'Sans nom'} ». Lier ce lead plutôt que d'en créer un nouveau ? Annuler crée quand même un nouveau lead.`, 'Lead existant');
+                    if (linkExisting) {
+                        await doLink(d);
+                        if (bg.isConnected) { submitBtn.disabled = false; submitBtn.textContent = 'Créer et lier'; }
+                        return;
+                    }
+                }
+            }
+            const now = new Date().toISOString();
+            const leadData = {
+                business_name: name,
+                phone: phone || '',
+                phone_number: phone || '',
+                email: email || '',
+                public_email: email || '',
+                city: city || '',
+                website: website || '',
+                status: String(conv.leadStatus || 'REPLIED').toUpperCase(),
+                source: 'SMS_INBOX',
+                created_at: now,
+                updatedAt: now
+            };
+            if (conv.leadStatus) leadData.statusManualOverride = true;
+            const ref = await addDoc(collection(db, 'leads'), leadData);
+            const lead = { id: ref.id, ...leadData };
+            await linkConversationToLead(conv, lead);
+            bg.remove();
+            window.showToast?.(`✓ Lead « ${name} » créé et lié`, 'success');
+        } catch (err) {
+            console.error('[SMS] Create lead error:', err);
+            window.showToast?.(`Erreur : ${err.message}`, 'error');
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Créer et lier';
+        }
+    };
+};
+
 window.openQuickStatusChangeModal = function(conversationId) {
     const conv = conversationsCache.find(c => c.id === conversationId);
     if (!conv) return;
@@ -3498,8 +4410,11 @@ window.applyLeadStatusChange = async function(conversationId, newStatus) {
         if (conv.leadId) {
             await updateDoc(doc(db, 'leads', conv.leadId), {
                 status: newStatus,
+                statusManualOverride: true,
                 updatedAt: new Date().toISOString()
             }).catch(() => {});
+            conv._leadData.statusManualOverride = true;
+            updateLeadStage(conv.leadId, { status: newStatus, statusManualOverride: true });
 
             if (typeof window.syncLeadInAllCaches === 'function') {
                 window.syncLeadInAllCaches(conv.leadId, { status: newStatus });

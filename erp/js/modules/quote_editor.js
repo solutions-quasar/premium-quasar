@@ -45,6 +45,10 @@ const day = (iso) => iso ? new Date(String(iso).length === 10 ? `${iso}T12:00:00
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
 const token = async () => (auth.currentUser ? auth.currentUser.getIdToken() : localStorage.getItem('authToken'));
 const EXEMPT = 'EXEMPT';
+// Payment plans (same rules as the backend, erp/backend/quotes/index.js, and the client page quote.html):
+// simple interest on the project total taxes included, no deposit, equal monthly payments
+const PAYMENT_PLANS = [{ months: 6, rate: 8 }, { months: 12, rate: 12 }];
+const paymentPlansOf = (total) => total > 0 ? PAYMENT_PLANS.map(p => { const financed = r2(total * (1 + p.rate / 100)); return { ...p, financed, interest: r2(financed - total), monthly: r2(financed / p.months) }; }) : [];
 // The open quote survives a page refresh: Sales and Demos reopen it on load (same browser tab only)
 const OPEN_KEY = 'qe_open_quote';
 export function lastOpenQuote() { try { return JSON.parse(sessionStorage.getItem(OPEN_KEY) || 'null'); } catch (_) { return null; } }
@@ -293,7 +297,7 @@ export function openQuoteEditor(item, ctx) {
             items: q.items.map(i => ({ desc: i.desc || '', qty: num(i.qty), price: num(i.price), ...(i.optional ? { optional: true } : {}), ...(i.monthly ? { monthly: true } : i.yearly ? { yearly: true } : {}), ...(i.notes ? { notes: i.notes } : {}), ...(i.benefit ? { benefit: i.benefit } : {}), ...(Number.isInteger(i.phase) ? { phase: i.phase } : {}), ...(num(i.listPrice) > num(i.price) ? { listPrice: num(i.listPrice) } : {}) })),
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
-            subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
+            subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), paymentPlans: !!q.paymentPlans, validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
             followupsEnabled: q.followupsEnabled !== false, ...(q.leadId ? { leadId: q.leadId } : {}), ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
             updatedAt: new Date().toISOString()
         };
@@ -467,10 +471,26 @@ export function openQuoteEditor(item, ctx) {
             <div class="qe-tl dim"><span>${L('Devise', 'Currency')} : <b style="color:var(--gold, #dfa53a);">${curOf(q)}</b> · ${L('Taxes', 'Taxes')} : ${esc(prov)}</span><button class="qe-link" data-act="settings">${L('modifier', 'change')}</button></div>
             <div class="qe-tl big"><span>${L('Total', 'Total')}</span><b>${money(t.total)}</b></div>
             ${t.subtotal > 0 ? `<div class="qe-dep" style="align-items:center;"><span style="display:flex; align-items:center; gap:6px;">${L('Acompte', 'Deposit')}<input class="qe-in qe-field" id="qe-dep-pct" type="number" min="0" max="100" step="5" value="${num(q.depositPercent)}" title="${L('Pourcentage du projet payé à l’acceptation (0 = aucun acompte)', 'Share of the project paid on acceptance (0 = no deposit)')}" style="width:62px; padding:3px 6px; text-align:right;">%${L(' à l’acceptation', ' on acceptance')}</span><b data-dep>${t.deposit > 0 ? money(t.deposit) : L('Aucun', 'None')}</b></div>` : ''}
+            ${plansHtml(t)}
             ${t.monthly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services mensuels', 'Monthly services')}${num(q.commitmentMonths) ? `<br><small style="color:var(--text-muted, #94a3b8);">${L(`engagement ${num(q.commitmentMonths)} mois`, `${num(q.commitmentMonths)}-month commitment`)}</small>` : ''}</span><span style="text-align:right;"><b>${money(t.monthly.subtotal)}${L(' / mois', ' / month')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.monthly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
             ${t.yearly.subtotal ? `<div class="qe-tl" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03);"><span>${L('Services annuels', 'Yearly services')}</span><span style="text-align:right;"><b>${money(t.yearly.subtotal)}${L(' / an', ' / year')}</b><br><small style="color:var(--text-muted, #94a3b8);">${money(t.yearly.total)} ${L('taxes incl.', 'incl. taxes')}</small></span></div>` : ''}
             ${fxHtml(t)}
             ${t.optional + t.optionalMonthly + t.optionalYearly > 0 ? `<div class="qe-tl dim" style="font-size:.78rem; margin-top:6px;"><span>${L('Options proposées (hors total)', 'Options offered (not in total)')}</span><span>${[t.optional ? `+ ${money(t.optional)}` : '', t.optionalMonthly ? `+ ${money(t.optionalMonthly)}${L(' / mois', ' / mo')}` : '', t.optionalYearly ? `+ ${money(t.optionalYearly)}${L(' / an', ' / yr')}` : ''].filter(Boolean).join(' · ')}</span></div>` : ''}
+        </div>`;
+    }
+    // Cash vs. 6 / 12 monthly payments (interest on the total taxes included, no deposit with a plan)
+    function plansHtml(t) {
+        if (!(t.total > 0)) return '';
+        const on = !!q.paymentPlans;
+        const pct = (n) => String(n).replace('.', isEn() ? '.' : ',');
+        const toggle = `<button class="qe-chip ${on ? 'on' : ''}" data-act="plans" title="${L('Proposer au client de payer le projet en 6 ou 12 mensualités', 'Offer the client to pay the project in 6 or 12 monthly payments')}">${on ? L('✓ Plans de paiement', '✓ Payment plans') : L('+ Plans de paiement', '+ Payment plans')}</button>`;
+        if (!on) return `<div style="margin-top:10px; text-align:right;">${toggle}</div>`;
+        const row = (label, sub, amount, small) => `<div class="qe-tl" style="margin:0; padding:7px 0; border-top:1px solid var(--border, #2d3139);"><span>${label}${sub ? `<br><small style="color:var(--text-muted, #94a3b8);">${sub}</small>` : ''}</span><span style="text-align:right;"><b>${amount}</b>${small ? `<br><small style="color:var(--text-muted, #94a3b8);">${small}</small>` : ''}</span></div>`;
+        return `<div class="qe-plans" style="margin-top:12px; padding:10px 12px; border-radius:10px; border:1px solid var(--border, #2d3139); background:rgba(255,255,255,.03); font-size:.86rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;"><b>${L('Modes de paiement', 'Payment options')}</b>${toggle}</div>
+            <div class="qe-tl" style="margin:0; padding:7px 0;"><span>${L('Comptant', 'Pay in full')}${t.deposit > 0 ? `<br><small style="color:var(--text-muted, #94a3b8);">${L(`acompte ${pct(num(q.depositPercent))} % à l’acceptation`, `${pct(num(q.depositPercent))}% deposit on acceptance`)}</small>` : ''}</span><b>${money(t.total)}</b></div>
+            ${paymentPlansOf(t.total).map(p => row(L(`${p.months} mois · ${pct(p.rate)} %`, `${p.months} months · ${pct(p.rate)}%`), L(`Total financé ${money(p.financed)}`, `Total financed ${money(p.financed)}`), `${money(p.monthly)}${L(' / mois', ' / month')}`, L(`intérêts ${money(p.interest)}`, `interest ${money(p.interest)}`))).join('')}
+            <div style="color:var(--text-muted, #94a3b8); font-size:.72rem; margin-top:6px;">${L('Intérêt simple sur le total taxes incluses, sans acompte. Services mensuels et annuels non inclus.', 'Simple interest on the total including taxes, no deposit. Monthly and yearly services not included.')}</div>
         </div>`;
     }
     function paintDoc() {
@@ -953,6 +973,7 @@ export function openQuoteEditor(item, ctx) {
             case 'chat': return import('./prospect_chat.js?v=1').then(m => m.openQuoteChat(q)).catch(e => window.showToast?.(e.message, 'error'));
             case 'ai': aiOpen = !aiOpen; paintTop(); paintDoc(); return paintAi();
             case 'settings': return settings();
+            case 'plans': q.paymentPlans = !q.paymentPlans; paintTotals(); return changed();
             case 'more': return more(b);
             case 'clientView': return clientView();
             case 'plan': return projectPlan();

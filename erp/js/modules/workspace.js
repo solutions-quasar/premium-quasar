@@ -7,6 +7,10 @@ import {
 import {
     ref, uploadBytesResumable, getDownloadURL
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+import {
+    initWorkspaceComments, loadCommentsForPage, cleanupWorkspaceComments,
+    toggleCommentsPanel, openCommentComposerForBlock, decorateBlocksWithComments
+} from './workspace_comments.js?v=1';
 
 let currentPageId = null;
 let pagesList = [];
@@ -134,6 +138,10 @@ export async function initWorkspace() {
                             <span class="material-icons" style="font-size:15px;">note_add</span>
                             <span>+ Sous-page</span>
                         </button>
+                        <button class="notion-action-mini-btn notion-comments-toggle-btn" id="notion-btn-toggle-comments" title="Commentaires de la page">
+                            <span class="material-icons" style="font-size:18px;">chat_bubble_outline</span>
+                            <span class="notion-comments-top-badge" id="notion-comments-top-badge" style="display:none;">0</span>
+                        </button>
                         <button class="notion-action-mini-btn" id="notion-btn-toggle-favorite" title="Épingler aux favoris">
                             <span class="material-icons" id="notion-fav-star" style="font-size:18px;">star_border</span>
                         </button>
@@ -181,6 +189,9 @@ export async function initWorkspace() {
                                 <div class="notion-progress-pct" id="notion-progress-pct">0%</div>
                             </div>
 
+                            <!-- Page-level Comments Bar -->
+                            <div id="notion-page-comments-bar"></div>
+
                             <!-- Sub-pages Container inside the page -->
                             <div id="notion-subpages-container" style="margin-top:10px;"></div>
                         </div>
@@ -198,10 +209,19 @@ export async function initWorkspace() {
                     <div class="notion-slash-list" id="notion-slash-list"></div>
                 </div>
             </main>
+
+            <!-- Right Comments Sidebar Drawer (Notion-Style Threaded Discussions) -->
+            <aside class="notion-comments-panel" id="notion-comments-panel" aria-label="Commentaires"></aside>
         </div>
     `;
 
     bindGlobalWorkspaceEvents();
+    initWorkspaceComments({
+        getCurrentUserInfo,
+        getBlockById: findBlockById,
+        getPageTitle: () => getCurrentPage()?.title || 'Page sans titre',
+        clearSelectedBlocks
+    });
     startRealtimeSync();
     startPresenceService();
 }
@@ -278,6 +298,12 @@ function bindGlobalWorkspaceEvents() {
         if (canvas) canvas.classList.toggle('full-width', isFullWidth);
     };
 
+    // Toggle Comments Sidebar
+    const toggleCommentsBtn = document.getElementById('notion-btn-toggle-comments');
+    if (toggleCommentsBtn) {
+        toggleCommentsBtn.onclick = () => toggleCommentsPanel();
+    }
+
     // Toggle Favorite
     document.getElementById('notion-btn-toggle-favorite').onclick = () => {
         const page = getCurrentPage();
@@ -335,7 +361,7 @@ function bindGlobalWorkspaceEvents() {
     // Canvas click outside blocks clears multi-block selection
     if (scrollContainer) {
         scrollContainer.addEventListener('mousedown', (e) => {
-            if (!e.target.closest('.notion-block-row') && !e.target.closest('.notion-page-header') && !e.target.closest('button')) {
+            if (!e.target.closest('.notion-block-row') && !e.target.closest('.notion-page-header') && !e.target.closest('button') && !e.target.closest('.notion-block-comment-rail')) {
                 clearSelectedBlocks();
             }
         });
@@ -761,6 +787,7 @@ export function cleanupWorkspaceRealtime() {
     window.removeEventListener('keydown', handleWorkspaceGlobalKeydown);
     window.removeEventListener('mouseup', handleWorkspaceWindowMouseUp);
     clearSelectedBlocks();
+    cleanupWorkspaceComments();
     cleanupPresenceService();
 }
 
@@ -811,6 +838,9 @@ export function selectPage(pageId) {
     // Render Blocks
     renderBlocks(page.blocks || []);
     updateChecklistProgress();
+
+    // Load Real-Time Comments for this page
+    loadCommentsForPage(pageId);
 }
 
 /**
@@ -922,6 +952,7 @@ function renderBlocks(blocks) {
     });
 
     bindBlockEvents();
+    decorateBlocksWithComments();
 }
 
 function createBlockHtml(block, index) {
@@ -1169,6 +1200,7 @@ function createBlockHtml(block, index) {
                 </button>
             </div>
             ${contentInner}
+            <div class="notion-block-comment-rail" data-block-id="${block.id}"></div>
         </div>
     `;
 }
@@ -1421,6 +1453,7 @@ function bindBlockEvents() {
     // 1b. Mouse Drag Selection across Block Rows (Notion-Style Native Range Selection)
     document.querySelectorAll('.notion-block-row').forEach(row => {
         row.onmousedown = (e) => {
+            if (e.target.closest('.notion-block-comment-rail')) return;
             // If clicking without shift and not on buttons, clear previous multi-selection if clicking outside it
             if (!e.shiftKey && !e.target.closest('.notion-grip-btn')) {
                 if (!row.classList.contains('selected-block')) {
@@ -3140,6 +3173,7 @@ function copySelectedBlocksToClipboard() {
 function handleWorkspaceGlobalKeydown(e) {
     const workspaceRoot = document.getElementById('notion-workspace-root');
     if (!workspaceRoot) return;
+    if (e.target?.closest?.('#notion-comments-panel')) return;
 
     // 1. If multiple blocks are actively selected
     if (selectedBlockIds.size > 0) {
@@ -3359,6 +3393,8 @@ function openBlockContextMenu(e, blockId) {
 
     const renderMain = () => {
         popover.innerHTML = `
+            <button class="notion-quick-btn" id="pop-comment"><span class="material-icons" style="font-size:16px; color:var(--gold);">add_comment</span> Commenter</button>
+            <div style="height:1px; background:rgba(255,255,200,0.06); margin:3px 0;"></div>
             <button class="notion-quick-btn" id="pop-dup"><span class="material-icons" style="font-size:16px;">content_copy</span> Dupliquer</button>
             <button class="notion-quick-btn" id="pop-indent"><span class="material-icons" style="font-size:16px;">format_indent_increase</span> Indenter (Tab)</button>
             <button class="notion-quick-btn" id="pop-outdent"><span class="material-icons" style="font-size:16px;">format_indent_decrease</span> Désindenter (Shift+Tab)</button>
@@ -3366,6 +3402,12 @@ function openBlockContextMenu(e, blockId) {
             <div style="height:1px; background:rgba(255,255,200,0.06); margin:3px 0;"></div>
             <button class="notion-quick-btn" id="pop-del" style="color:#EF4444;"><span class="material-icons" style="font-size:16px;">delete</span> Supprimer</button>
         `;
+
+        popover.querySelector('#pop-comment').onclick = (ev) => {
+            ev.stopPropagation();
+            popover.remove();
+            openCommentComposerForBlock(blockId);
+        };
 
         popover.querySelector('#pop-dup').onclick = (ev) => {
             ev.stopPropagation();
@@ -4216,7 +4258,8 @@ function escapeHtml(str) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 /**
@@ -4225,7 +4268,8 @@ function escapeHtml(str) {
 function getCurrentUserInfo() {
     const user = auth.currentUser;
     const email = user?.email || 'admin@solutionsquasar.ca';
-    const name = user?.displayName || email.split('@')[0] || 'Admin';
+    const storedName = (() => { try { return localStorage.getItem('erp_user_display_name'); } catch (_) { return null; } })();
+    const name = user?.displayName || storedName || email.split('@')[0] || 'Admin';
     const uid = user?.uid || `session_${Math.random().toString(36).substring(2, 9)}`;
 
     // Deterministic curated color palette for collaborators

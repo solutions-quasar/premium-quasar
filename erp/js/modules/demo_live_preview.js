@@ -4,6 +4,9 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const SIZE = { phone: { w: 390, h: 844, panel: 430 }, desktop: { w: 1440, h: 810, panel: 780 } };
 const KEY = 'dmPreview';
 const PARAMS = '/demo/index.html?preview=1&full=1';
+// Site template chosen in Design › Modèle de site: the med spa page has its own preview mode (/demo/medspa/index.html)
+const MEDSPA = '/demo/medspa/index.html?preview=1';
+const srcOf = (d) => (d?.siteDesign === 'medspa' ? MEDSPA : PARAMS);
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const NAV_W = 210, MIN_FORM = 470, MIN_PANEL = 320;
 
@@ -61,7 +64,7 @@ export function mountLivePreview(aside, { body, main, demo, lang }) {
 
     // ---------- draft → site ----------
     // Widgets mounted once by the site (chat, price, invitation): a change there needs a fresh page
-    const baseOf = (d) => JSON.stringify([lang, d.lang2, d.id, d.pricing, d.widget, d.clinicName, d.industry, d.primaryColor, d.secondaryColor, d.logoUrl, d.address, d.phone]);
+    const baseOf = (d) => JSON.stringify([d.siteDesign || '', lang, d.lang2, d.id, d.pricing, d.widget, d.clinicName, d.industry, d.primaryColor, d.secondaryColor, d.logoUrl, d.address, d.phone]);
     const draft = () => {
         const d = clone(demo());
         delete d.sectionHistory;
@@ -72,8 +75,8 @@ export function mountLivePreview(aside, { body, main, demo, lang }) {
     const reload = () => {
         if (!frame) return;
         try { const w = frame.contentWindow; restore = { y: w.scrollY, ...(w.__quasarPreview || {}) }; } catch (_) { restore = null; }
-        ready = false; sent = '';
-        frame.src = PARAMS;
+        ready = false; sent = ''; base = '';
+        frame.src = srcOf(draft());
     };
     const push = () => {
         if (!frame || !ready || !frame.isConnected) return;
@@ -84,7 +87,21 @@ export function mountLivePreview(aside, { body, main, demo, lang }) {
         frame.contentWindow.postMessage({ type: 'quasar-demo-preview', demo: d, lang, restore }, location.origin);
         restore = null;
     };
-    const schedule = (ms = 500) => { clearTimeout(timer); timer = setTimeout(push, ms); };
+    // The same draft goes to the demo site open in other tabs of this browser (/d/<slug>): it redraws without a reload
+    const bc = 'BroadcastChannel' in window ? new BroadcastChannel('quasar-demo-live') : null;
+    let bsent = '', bid = '';
+    const broadcast = () => {
+        if (!bc) return;
+        const d = draft();
+        if (!d.id) return;
+        const s = JSON.stringify(d);
+        if (s === bsent) return;
+        bsent = s; bid = d.id;
+        bc.postMessage({ type: 'draft', id: d.id, demo: d });
+    };
+    signal.addEventListener('abort', () => { if (bc) { if (bid) bc.postMessage({ type: 'end', id: bid }); bc.close(); } });
+    addEventListener('pagehide', () => { if (bc && bid) bc.postMessage({ type: 'end', id: bid }); }, { signal });
+    const schedule = (ms = 500) => { clearTimeout(timer); timer = setTimeout(() => { push(); broadcast(); }, ms); };
     addEventListener('message', (e) => {
         if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
         if (e.data?.type === 'quasar-demo-preview-ready') { ready = true; sent = ''; push(); }
@@ -103,7 +120,7 @@ export function mountLivePreview(aside, { body, main, demo, lang }) {
         const W = stage.clientWidth, H = stage.clientHeight;
         if (W < 20 || H < 20) return;
         if (!frame) {
-            stage.innerHTML = `<div class="lp-screen"><iframe title="${L('Aperçu de la démo', 'Demo preview')}" src="${PARAMS}"></iframe></div>`;
+            stage.innerHTML = `<div class="lp-screen"><iframe title="${L('Aperçu de la démo', 'Demo preview')}" src="${srcOf(draft())}"></iframe></div>`;
             screen = stage.firstElementChild; frame = screen.firstElementChild;
         }
         const s = SIZE[device];
@@ -140,7 +157,7 @@ export function mountLivePreview(aside, { body, main, demo, lang }) {
 
     // ---------- buttons ----------
     const paint = () => {
-        aside.querySelector('[data-l=fr]').textContent = demo().lang2 === 'es' ? 'ES' : 'FR';
+        aside.querySelector('[data-l=fr]').textContent = ['es', 'ko'].includes(demo().lang2) ? demo().lang2.toUpperCase() : 'FR';
         aside.querySelectorAll('[data-dev]').forEach(b => b.classList.toggle('on', b.dataset.dev === device));
         aside.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('on', b.dataset.l === lang));
     };

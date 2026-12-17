@@ -136,7 +136,7 @@ export function mountNav(root, { state, demo, persist }) {
         ].join(';');
 
         const actsMargin = n.align === 'right' ? 'margin-left:8px;' : 'margin-left:auto;';
-        const lg = { bg: 'none', shape: 'rounded', pad: 6, color: 'auto', h: 64, darkUrl: '', show: 'logo', ...(d.logo || {}) };
+        const lg = { bg: 'none', shape: 'rounded', pad: 6, color: 'original', h: 64, darkUrl: '', show: 'logo', ...(d.logo || {}) };
         const onDark = n.bg !== 'bar-white';
         const logoSrc = onDark && lg.darkUrl ? lg.darkUrl : d.logoUrl;
         const chipBg = lg.bg === 'none' ? '' : lg.bg === 'auto' ? (onDark && !lg.darkUrl ? '#fff' : '') : { white: '#fff', dark: '#101114', brand: primary, glass: onDark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.04)' }[lg.bg] || '';

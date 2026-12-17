@@ -1,3 +1,13 @@
 User-agent: *
 Allow: /
+Disallow: /erp/
+Disallow: /portal
+Disallow: /portal.html
+Disallow: /q/
+Disallow: /quote.html
+Disallow: /book/
+Disallow: /book.html
+Disallow: /offer.html
+Disallow: /scripts/
+
 Sitemap: https://solutionsquasar.ca/sitemap.xml

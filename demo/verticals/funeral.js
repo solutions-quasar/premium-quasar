@@ -287,7 +287,7 @@ export function section(k) {
 /** Classic hero buttons: one main action (help now) + a quiet secondary one (plan ahead). */
 export function heroActions() {
     const tg = targets();
-    return `<div class="hero-actions fx-hero-acts"><a ${tg.help} class="btn btn-primary">${e(p(F(), 'ctaHelp') || t('help'))} ${X.icon('arrow_forward')}</a><a ${tg.plan} class="btn fx-hero-plan">${e(p(F(), 'ctaPlan') || t('plan'))}</a></div>`;
+    return `<div class="hero-actions fx-hero-acts"><a ${tg.help} class="btn btn-primary">${e(p(F(), 'ctaHelp') || t('help'))}</a><a ${tg.plan} class="btn fx-hero-plan">${e(p(F(), 'ctaPlan') || t('plan'))}</a></div>`;
 }
 
 // ---------- behaviour ----------

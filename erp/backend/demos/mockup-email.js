@@ -9,9 +9,21 @@ const FROM = process.env.EMAIL_FROM && !process.env.EMAIL_FROM.includes('resend.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = (u) => /^https:\/\/[^\s"'<>]+$/i.test(String(u || '')) ? String(u) : '';
 
+// Slot booked on the demo site (automated booking), 'YYYY-MM-DDTHH:MM' in the business's local time: written
+// as is, never shifted by the server's time zone.
+function slotText(slot, lang) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(slot || ''));
+    if (!m) return '';
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+    const loc = lang === 'en' ? 'en-US' : 'fr-CA';
+    const day = d.toLocaleDateString(loc, { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const time = d.toLocaleTimeString(loc, { timeZone: 'UTC', hour: 'numeric', minute: '2-digit' });
+    return `${day} ${lang === 'en' ? 'at' : 'à'} ${time}`;
+}
+
 const T = {
-    fr: { subject: (n) => `Confirmation de votre demande – ${n}`, title: 'Demande envoyée !', hello: 'Bonjour', body: (s, n) => `Nous avons bien reçu votre demande${s ? ` pour <strong>${s}</strong>` : ''} chez ${n}.`, next: 'Notre équipe vous contactera sous peu.', details: 'Détails', back: 'Retour au site' },
-    en: { subject: (n) => `Your request – ${n}`, title: 'Request sent!', hello: 'Hello', body: (s, n) => `We have received your request${s ? ` for <strong>${s}</strong>` : ''} at ${n}.`, next: 'Our team will contact you shortly.', details: 'Details', back: 'Back to the website' }
+    fr: { subject: (n) => `Confirmation de votre demande – ${n}`, title: 'Demande envoyée !', hello: 'Bonjour', body: (s, n) => `Nous avons bien reçu votre demande${s ? ` pour <strong>${s}</strong>` : ''} chez ${n}.`, next: 'Notre équipe vous contactera sous peu.', details: 'Détails', back: 'Retour au site', booked: 'Votre rendez-vous', bookedSubject: (n) => `Rendez-vous confirmé – ${n}`, bookedNext: 'Besoin de changer l’heure ? Répondez simplement à ce courriel.' },
+    en: { subject: (n) => `Your request – ${n}`, title: 'Request sent!', hello: 'Hello', body: (s, n) => `We have received your request${s ? ` for <strong>${s}</strong>` : ''} at ${n}.`, next: 'Our team will contact you shortly.', details: 'Details', back: 'Back to the website', booked: 'Your appointment', bookedSubject: (n) => `Appointment confirmed – ${n}`, bookedNext: 'Need another time? Just reply to this email.' }
 };
 
 async function sendMockupEmail(demoId, { appointmentId } = {}) {
@@ -35,7 +47,9 @@ async function sendMockupEmail(demoId, { appointmentId } = {}) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 200) throw Object.assign(new Error('bad_email'), { status: 400 });
 
     const d = demoSnap.data();
-    const L = T[lead.lang === 'en' || (lead.lang !== 'fr' && d.lang === 'en') ? 'en' : 'fr'];
+    const lang = lead.lang === 'en' || (lead.lang !== 'fr' && d.lang === 'en') ? 'en' : 'fr';
+    const L = T[lang];
+    const when = slotText(lead.slot, lang);
     const name = esc(String(d.clinicName || '').slice(0, 120));
     const color = /^#[0-9a-f]{6}$/i.test(d.primaryColor || '') ? d.primaryColor : '#B5A18C';
     const service = lead.service && lead.service !== 'Other' ? esc(String(lead.service).slice(0, 120)) : '';
@@ -51,14 +65,15 @@ async function sendMockupEmail(demoId, { appointmentId } = {}) {
                 <div style="background:#f5f5f5;border-left:4px solid ${color};padding:14px 16px;margin:22px 0;">
                     <strong>${esc(L.details)}</strong><br>${esc(String(lead.firstName || '').slice(0, 60))} ${esc(String(lead.lastName || '').slice(0, 60))} · ${esc(String(lead.phone || '').slice(0, 40))}${service ? ` · ${service}` : ''}
                 </div>
-                <p>${esc(L.next)}</p>
+                ${when ? `<div style="background:#f5f5f5;border-left:4px solid ${color};color:#222;padding:14px 16px;margin:0 0 22px;"><span style="font-size:13px;color:#666;">${esc(L.booked)}</span><br><strong style="font-size:18px;">${esc(when)}</strong></div>` : ''}
+                <p>${esc(when ? L.bookedNext : L.next)}</p>
                 <p style="text-align:center;margin-top:32px;"><a href="${esc(back)}" style="background:${color};color:#fff;padding:12px 24px;text-decoration:none;border-radius:6px;font-weight:bold;">${esc(L.back)}</a></p>
             </div>
             <div style="background:#eee;padding:16px;text-align:center;font-size:12px;color:#888;">© ${new Date().getFullYear()} ${name}${d.address ? ` · ${esc(String(d.address).slice(0, 200))}` : ''}</div>
         </div></div>`;
-    const r = await resend.emails.send({ from: `AI ERP Demo <${FROM}>`, to: [email], subject: L.subject(String(d.clinicName || '').slice(0, 120)), html });
+    const r = await resend.emails.send({ from: `AI ERP Demo <${FROM}>`, to: [email], subject: (when ? L.bookedSubject : L.subject)(String(d.clinicName || '').slice(0, 120)), html });
     if (r.error) throw new Error(r.error.message);
     return { sent: true };
 }
 
-module.exports = { sendMockupEmail };
+module.exports = { sendMockupEmail, slotText };

@@ -103,7 +103,7 @@ export function mountFuneralEditor(root, { state, vertical, demo, apply, changed
     if (!root) return;
     if (!document.getElementById('df-css')) { const st = document.createElement('style'); st.id = 'df-css'; st.textContent = CSS; document.head.appendChild(st); }
     const open = new Set(['obits']);
-    const second = () => (demo().lang2 === 'es' ? 'ES' : 'FR');
+    const second = () => (['es', 'ko'].includes(demo().lang2) ? demo().lang2.toUpperCase() : 'FR');
     const F = () => state.get() || {};
     const save = (f) => { state.set(f); changed?.(); };
 

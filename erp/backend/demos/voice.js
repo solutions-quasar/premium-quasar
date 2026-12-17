@@ -94,7 +94,7 @@ function telnyxIce(assistantId) {
 const callToken = (id, at) => crypto.createHmac('sha256', String(process.env.TELNYX_API_KEY || 'x')).update(`demo-voice|${id}|${at}`).digest('base64url');
 
 function prompt(d) {
-    const lang = d.lang2 === 'es' ? 'en' : demoLang(d);
+    const lang = ['es', 'ko'].includes(d.lang2) ? 'en' : demoLang(d);
     const fr = lang === 'fr';
     const name = t(d.erp?.agentName, 30) || 'Alex';
     const biz = t(d.clinicName, 120) || (fr ? 'l\'entreprise' : 'the business');
@@ -106,7 +106,7 @@ function prompt(d) {
     };
     const system = `You are ${name}, the AI phone receptionist of ${biz}. Callers reach you from the business website. Treat every caller as a real customer of ${biz}: never say this is a demo, a test or an AI built by another company, and never mention Solutions Quasar unless the caller asks who built you.
 
-Speak ${fr ? 'Quebec French (natural, warm, vouvoiement)' : 'English'}; if the caller speaks ${d.lang2 === 'es' ? 'Spanish' : 'the other language'}, switch to it.
+Speak ${fr ? 'Quebec French (natural, warm, vouvoiement)' : 'English'}; if the caller speaks ${({ es: 'Spanish', ko: 'Korean' })[d.lang2] || 'the other language'}, switch to it.
 This is a voice call: short spoken sentences (1–2 per turn), no lists, no markdown, no emojis, say numbers and times naturally.
 Use ONLY these business facts; never invent prices, hours, policies or staff names. If you don't know, offer to have a team member call back.
 Goal: help, then book. You may offer these available times: {{slots}}. To book, get the chosen time, the caller's name and phone number, repeat them back to confirm.

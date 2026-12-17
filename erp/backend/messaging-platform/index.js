@@ -20,6 +20,7 @@ const promptLayers = require('./prompt');
 const { db } = require('../firebase-admin');
 const gmail = require('./gmail');
 const connect = require('./connect');
+const lifecycle = require('./meta-lifecycle');
 const embed = require('./embed');
 const events = require('../portal-events');
 const webPush = require('../web-push');
@@ -126,6 +127,13 @@ async function processMetaPayload(body) {
         for (const entry of body.entry || []) {
             for (const change of entry.changes || []) {
                 const value = change.value || {};
+                // Account events: access removed, ban, template approved/rejected, quality (Meta retries: handled once)
+                if (lifecycle.WA_FIELDS.includes(change.field)) {
+                    if (connect.isBlockedMetaId(entry.id)) continue;
+                    const key = 'wa_' + crypto.createHash('sha256').update(`${entry.id}|${change.field}|${JSON.stringify(value)}`).digest('hex').slice(0, 40);
+                    jobs.push(core.claimEvent(key).then(first => first ? lifecycle.handleWhatsAppAccountEvent(entry.id, change) : null));
+                    continue;
+                }
                 // Delivery statuses of what we sent (sent / delivered / read / failed + reason)
                 if (value.statuses?.length && !connect.isBlockedMetaId(entry.id)) {
                     const stChannel = await core.getChannel('whatsapp', value.metadata?.phone_number_id);
@@ -204,6 +212,41 @@ function createRouter({ verifyToken }) {
             console.error('[MP Meta] Processing error:', e.message);
         }
         res.sendStatus(200);
+    });
+
+    // Meta callbacks of the client app (set in the app dashboard: Facebook Login for Business › Settings).
+    // Body: signed_request (form-encoded), signed with the app secret.
+    router.post('/meta/deauthorize', async (req, res) => {
+        const payload = lifecycle.parseSignedRequest(req.body?.signed_request);
+        if (!payload) return res.sendStatus(400);
+        try { await lifecycle.handleDeauthorize(payload.user_id); }
+        catch (e) { console.error('[MP Meta] Deauthorize failed:', e.message); }
+        res.sendStatus(200);
+    });
+
+    router.post('/meta/data-deletion', async (req, res) => {
+        const payload = lifecycle.parseSignedRequest(req.body?.signed_request);
+        if (!payload) return res.status(400).json({ error: 'invalid signed_request' });
+        try {
+            const { code } = await lifecycle.handleDataDeletion(payload.user_id);
+            res.json({ url: `${serverUrlFor(req)}/api/mp/meta/data-deletion/status?code=${code}`, confirmation_code: code });
+        } catch (e) {
+            console.error('[MP Meta] Data deletion failed:', e.message);
+            res.status(500).json({ error: 'deletion failed' });
+        }
+    });
+
+    // Public page Meta links the person to, to follow their deletion request
+    router.get('/meta/data-deletion/status', async (req, res) => {
+        const st = await lifecycle.deletionStatus(req.query.code).catch(() => null);
+        const page = (title, text) => `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>`
+            + `<body style="font-family:system-ui,sans-serif;max-width:560px;margin:60px auto;padding:0 20px;color:#1f2937;line-height:1.5"><h1 style="font-size:1.4rem">${title}</h1>${text}</body></html>`;
+        if (!st) return res.status(404).send(page('Demande introuvable / Request not found', '<p>Ce code de confirmation est inconnu.</p><p>This confirmation code is unknown.</p>'));
+        const when = new Date(st.completedAt || st.requestedAt).toISOString().slice(0, 10);
+        res.send(page('Suppression des données / Data deletion',
+            `<p><strong>Terminée le ${when}.</strong> Solutions Quasar a supprimé les accès à vos Pages Facebook et comptes Instagram ainsi que le lien avec votre compte Facebook.</p>`
+            + `<p><strong>Completed on ${when}.</strong> Solutions Quasar deleted the access to your Facebook Pages and Instagram accounts and the link to your Facebook account.</p>`
+            + `<p style="color:#6b7280;font-size:.9rem">Code : ${req.query.code}</p>`));
     });
 
     // Twilio inbound SMS. The webhook key in the URL identifies the channel;

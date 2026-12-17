@@ -113,7 +113,7 @@ function installVirtualClock() {
     if (window.__qv) return;
     const base = performance.now(), dateBase = Date.now();
     let now = 0, nextId = 1e6, rid = 1, mutated = false, lastY = scrollY;
-    const timers = new Map(), rafs = new Map(), seen = new WeakMap(), vids = new WeakMap();
+    const timers = new Map(), rafs = new Map(), seen = new WeakMap(), vids = new WeakMap(), imgs = new WeakMap();
     // Real timer kept for waiting on video seeks (the page's own timers run on the virtual clock)
     const realTimeout = window.setTimeout.bind(window);
     window.setTimeout = (fn, ms, ...a) => { const i = nextId++; timers.set(i, { fn, at: now + Math.max(0, +ms || 0), a }); return i; };
@@ -156,9 +156,36 @@ function installVirtualClock() {
             // <video> of the page (hero background video…): paused and moved to the virtual time, so it plays at its
             // real speed in the recording (the page is recorded slower than real time; a playing video ran too fast)
             const seeks = [];
+            const frameSets = window.__qvFrames || [];
             for (const v of document.querySelectorAll('video')) {
                 if (!vids.has(v)) { vids.set(v, now - (Number(v.currentTime) || 0) * 1000); v.autoplay = false; }
                 if (!v.paused) v.pause();
+                // Frames decoded beforehand by ffmpeg (see videoFrames): shown as an image in place of the video.
+                // Seeking the <video> once per frame depended on the decoder: on the server many seeks were not
+                // painted in time and the hero video froze for up to 2 s, then jumped.
+                const fr = frameSets.find(f => f.src === (v.currentSrc || v.src));
+                if (fr) {
+                    let im = imgs.get(v);
+                    if (!im) {
+                        im = document.createElement('img');
+                        im.alt = ''; im.setAttribute('aria-hidden', 'true'); im.decoding = 'sync';
+                        const cs = getComputedStyle(v);
+                        for (const p of ['display', 'position', 'top', 'right', 'bottom', 'left', 'width', 'height', 'margin', 'box-sizing', 'object-fit', 'object-position',
+                            'opacity', 'filter', 'transform', 'transform-origin', 'z-index', 'border-radius', 'clip-path', 'mask-image', 'mix-blend-mode', 'pointer-events', 'vertical-align']) im.style.setProperty(p, cs.getPropertyValue(p));
+                        v.parentNode.insertBefore(im, v);
+                        v.style.setProperty('display', 'none', 'important');
+                        imgs.set(v, im);
+                    }
+                    const d = fr.n / fr.fps;
+                    let at = (now - vids.get(v)) / 1000;
+                    at = v.loop ? at % d : Math.min(at, d);
+                    const url = fr.base + Math.max(0, Math.min(fr.n - 1, Math.floor(at * fr.fps + 1e-6))) + '.jpg';
+                    if (im.dataset.qv !== url) {
+                        im.dataset.qv = url; im.src = url; moving = true;
+                        seeks.push(Promise.race([im.decode().catch(() => { }), new Promise(res => realTimeout(res, 3000))]));
+                    }
+                    continue;
+                }
                 const d = v.duration;
                 if (!(d > 0) || !Number.isFinite(d)) continue;      // not loaded yet
                 let at = (now - vids.get(v)) / 1000;
@@ -178,12 +205,67 @@ function installVirtualClock() {
     };
 }
 
+// Decodes a video (http/https URL) into JPEG frames at FPS with ffmpeg: [Buffer, …] (at most 60 s, 1280 px wide)
+async function decodeVideoFrames(src) {
+    const res = await fetch(src, { signal: AbortSignal.timeout(60000) });
+    if (!res.ok) throw new Error(`download ${res.status}`);
+    if (Number(res.headers.get('content-length')) > 150e6) throw new Error('video too large');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'qv-frames-'));
+    try {
+        const input = path.join(tmp, 'in.mp4');
+        fs.writeFileSync(input, Buffer.from(await res.arrayBuffer()));
+        await new Promise((ok, ko) => {
+            const ff = spawn(ffmpegPath, ['-y', '-i', input, '-an', '-t', '60', '-vf', `fps=${FPS},scale='min(1280,iw)':-2`, '-q:v', '3', path.join(tmp, '%05d.jpg')], { stdio: ['ignore', 'ignore', 'pipe'] });
+            let err = ''; ff.stderr.on('data', d => { err = (err + d).slice(-2000); });
+            ff.on('error', ko);
+            ff.on('close', c => (c === 0 ? ok() : ko(new Error('ffmpeg frames: ' + err.slice(-300)))));
+        });
+        return fs.readdirSync(tmp).filter(f => f.endsWith('.jpg')).sort().map(f => fs.readFileSync(path.join(tmp, f)));
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+/**
+ * Videos of the page (the site's hero background video…) are recorded from frames decoded beforehand, not by
+ * seeking the paused <video> each frame. Decoded once per video and browser context (the same hero shows in several
+ * scenes); frames are served to the page from memory. Videos that cannot be decoded keep the seek fallback.
+ */
+const FRAME_HOST = 'https://qv-frames.invalid/';
+async function useVideoFrames(page) {
+    const srcs = await page.evaluate(() => [...new Set([...document.querySelectorAll('video')].map(v => v.currentSrc || v.src).filter(s => /^https?:/.test(s)))]).catch(() => []);
+    if (!srcs.length) return 0;
+    const ctx = page.context();
+    if (!ctx.__qvFrames) {
+        ctx.__qvFrames = { list: [], bySrc: new Map() };
+        await ctx.route(FRAME_HOST + '**', (route) => {
+            const m = route.request().url().slice(FRAME_HOST.length).match(/^(\d+)\/(\d+)\.jpg$/);
+            const frame = m && ctx.__qvFrames.list[+m[1]]?.[+m[2]];
+            return frame ? route.fulfill({ status: 200, contentType: 'image/jpeg', body: frame, headers: { 'Cache-Control': 'max-age=3600' } }) : route.fulfill({ status: 404, body: '' });
+        });
+    }
+    const store = ctx.__qvFrames;
+    const sets = [];
+    for (const src of srcs) {
+        if (!store.bySrc.has(src)) {
+            store.bySrc.set(src, decodeVideoFrames(src).then(frames => {
+                if (!frames.length) return null;
+                store.list.push(frames);
+                return { key: store.list.length - 1, n: frames.length };
+            }).catch(e => { console.warn('[video] page video frames:', e.message); return null; }));
+        }
+        const s = await store.bySrc.get(src);
+        if (s) sets.push({ src, base: `${FRAME_HOST}${s.key}/`, n: s.n, fps: FPS });
+    }
+    await page.evaluate((sets) => { window.__qvFrames = sets; }, sets).catch(() => { });
+    return sets.length;
+}
+
 // Records `seconds` frame by frame; `actions(ms, clock)` runs on the virtual clock (clock.sleep, clock.now)
 async function recordFrames(page, file, seconds, actions, F = FORMATS.horizontal) {
     const cdp = await page.context().newCDPSession(page);
     const ff = spawn(ffmpegPath, ['-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-vf', `scale=${F.W}:${F.H}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-r', String(FPS), file], { stdio: ['pipe', 'ignore', 'pipe'] });
     let ffErr = ''; ff.stderr.on('data', d => { ffErr = (ffErr + d).slice(-4000); });
     const done = new Promise((res, rej) => ff.on('close', c => (c === 0 ? res() : rej(new Error('ffmpeg record: ' + ffErr.slice(-400))))));
+    await useVideoFrames(page).catch(e => console.warn('[video] page video frames:', e.message));
     await page.evaluate(installVirtualClock).catch(e => console.warn('[video] virtual clock:', e.message));
     const clock = { t: 0, waits: [], now() { return this.t; }, sleep(ms) { return new Promise(r => this.waits.push({ at: this.t + Math.max(0, Number(ms) || 0), r })); } };
     const act = Promise.resolve(actions ? actions(seconds * 1000, clock) : null).catch(e => console.warn('[video] scene action:', e.message));
@@ -436,7 +518,7 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
         ['forum', 'Questions answered 24/7', `${esc(d.erp?.agentName || 'Alex')}, by chat and phone`],
         ['inbox', 'No request lost', 'All in one place, ready to follow up'],
         ['smartphone', 'Made for phones', 'Comfortable to read and use'],
-        ['translate', 'Two languages', d.lang2 === 'es' ? 'English and Spanish' : 'English and French'],
+        ['translate', 'Two languages', ({ es: 'English and Spanish', ko: 'English and Korean' })[d.lang2] || 'English and French'],
         ['key', 'Built for you, yours', 'Around how you work, not a rental']
     ];
     // Google, lightly: what the site does for it, never a ranking
@@ -498,6 +580,30 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
                 }
             }
         },
+        // Booking module on: the visitor picks one of the business's free times in the form (never sent: no slot is held)
+        ...(d.booking?.enabled === true ? {
+            booking: {
+                url: `${demoUrl}?lang=en`,
+                frames: true,
+                async act(page, ms, at, clk) {
+                    await label(page, 'Booking, built into your own site');
+                    const y = await elementY(page, '#bk-field', F.mobile ? 170 : 220);
+                    if (y !== null) await scrollTo(page, y, 1000);
+                    // The free times are read from the demo: wait for them (they come from the database)
+                    for (let k = 0; k < 40; k++) {
+                        if (await page.evaluate(() => !!document.querySelector('#bk .bk-time')).catch(() => false)) break;
+                        await clk.sleep(150);
+                    }
+                    if (!(await at('slot', 900))) await clk.sleep(ms * 0.35);
+                    // Another day than the first, when there is one: shows that the visitor chooses
+                    if (await page.evaluate(() => !!document.querySelector('#bk .bk-day[data-day="1"]')).catch(() => false)) {
+                        await clickOn(page, '#bk .bk-day[data-day="1"]', clk);
+                        await clk.sleep(500);
+                    }
+                    await clickOn(page, '#bk .bk-time', clk);
+                }
+            }
+        } : {}),
         // Harper answers a visitor live (real agent); the conversation then shows up in the ERP inbox
         agent: {
             url: `${demoUrl}?lang=en`,
@@ -562,7 +668,7 @@ function scenePlan(d, script, presence, F = FORMATS.horizontal) {
             async act(page, ms, at, clk) {
                 await label(page, 'Every request, in one place');
                 // Click each module as the sentence about it starts (cursor travel ~1 s, then the click)
-                for (const [cue, nav] of [['pipeline', 'crm'], ['inbox', 'inbox']]) {
+                for (const [cue, nav] of [['pipeline', 'crm'], ['calendar', 'calendar'], ['inbox', 'inbox']]) {
                     if (!(await at(cue, 1250))) continue;
                     await clickOn(page, `${sel.nav} [data-nav="${nav}"]`, clk);
                 }
@@ -619,7 +725,9 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
         let callTurns = null;
         if (ci >= 0) {
             const male = require('./voice').isMale(d.erp?.agentName);
-            const caller = male ? { voice: 'Telnyx.Ultra.2747b6cf-fa34-460c-97db-267566918881', name: 'Sarah Miller' } : { voice: 'Telnyx.Ultra.565510e8-6b45-45de-8758-13588fbaec73', name: 'Mike Carter' };
+            // The narration follows one female customer ("she"): the caller is always that woman. Her voice is not
+            // the female receptionist's (Katie), so the two still sound different.
+            const caller = { voice: 'Telnyx.Ultra.2747b6cf-fa34-460c-97db-267566918881', name: 'Sarah Miller' };
             // One exchange keeps the video short: the caller asks and gives what Harper needs to book in the same breath
             const ask = `${(script.callQuestion || 'Hi, I would like to book an appointment.').replace(/\s*$/, '')} I'm ${caller.name}, 555-0142, your first opening works.`;
             const replies = (await askAgent([ask])).map(r => { try { return JSON.parse(r).reply || ''; } catch (_) { return ''; } });
@@ -728,7 +836,7 @@ async function renderVideo(d, script, presence, { out, onProgress = () => { }, f
             if (sc.html) await page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'paused'; })).catch(() => { });
             const t1 = Date.now();
             const stats = await recordFrames(page, path.join(dir, `v${i}.mp4`), durs[i], async (ms, vclock) => {
-                if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : scenes[i].id === 'site' ? '12%' : '19%');
+                if (burn) await burnCaptions(page, cueChunks((scenes[i].lines || []).filter(l => !l.who), 40), sc.html ? 50 : 18, sc.html ? '9%' : ['site', 'booking'].includes(scenes[i].id) ? '12%' : '19%');
                 if (sc.html) return page.evaluate(() => document.querySelectorAll('.in').forEach(e => { e.style.animationPlayState = 'running'; })).catch(() => { });
                 const clk = vclock;
                 // at(cue, lead): waits until `lead` ms before the sentence with that cue starts (false when the script has no such cue)
@@ -872,4 +980,4 @@ async function lookAtSite(url) {
     } catch (e) { console.warn('[video] look at site:', e.message); return null; } finally { await browser.close().catch(() => { }); }
 }
 
-module.exports = { renderVideo, lookAtSite, FORMATS, _tts: tts, _toVtt: toVtt, _cueChunks: cueChunks };
+module.exports = { renderVideo, lookAtSite, FORMATS, _tts: tts, _toVtt: toVtt, _cueChunks: cueChunks, _recordFrames: recordFrames, _scenePlan: scenePlan, _prepare: prepare, _burnCaptions: burnCaptions };

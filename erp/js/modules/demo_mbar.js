@@ -9,7 +9,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 // Default since 2026-11-30: dark glass, floating pill
-export const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' };
+export const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };
 const PRESETS = [
     [['Givré pleine largeur (ancien)', 'Frosted full width (old)'], { style: 'light', opacity: 90, blur: 16, shape: 'edge', radius: 0, border: true, shadow: 'none' }],
     [['Verre clair flottant', 'Floating light glass'], { style: 'glass-light', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' }],
@@ -68,19 +68,29 @@ export function mountMbar(root, { state, demo, persist }) {
         const dark = ['dark', 'glass-dark'].includes(m.style) || (m.style === 'brand' && isDark(primary)) || (m.style === 'custom' && isDark(custom));
         const r = m.radius >= 40 ? 999 : m.radius, float = m.shape === 'float';
         const line = dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.1)';
-        const shadow = { none: 'none', soft: float ? '0 8px 22px -8px rgba(0,0,0,.35)' : '0 -6px 18px -10px rgba(0,0,0,.3)', strong: float ? '0 14px 30px -6px rgba(0,0,0,.55)' : '0 -8px 26px -6px rgba(0,0,0,.45)' }[m.shadow] || 'none';
+        const shadow = { none: 'none', soft: float ? '0 -6px 20px -8px rgba(0,0,0,.35)' : '0 -6px 18px -10px rgba(0,0,0,.3)', strong: float ? '0 -10px 28px -6px rgba(0,0,0,.5)' : '0 -8px 26px -6px rgba(0,0,0,.45)' }[m.shadow] || 'none';
         const bar = [
-            float ? 'left:8px;right:8px;bottom:8px' : 'left:0;right:0;bottom:0',
+            float ? 'left:8px;right:8px;bottom:0' : 'left:0;right:0;bottom:0',
             `background:color-mix(in srgb, ${base} ${m.opacity}%, transparent)`,
             `backdrop-filter:blur(${m.blur}px);-webkit-backdrop-filter:blur(${m.blur}px)`,
-            `border-radius:${float ? `${r}px` : `${r}px ${r}px 0 0`}`,
-            m.border ? (float ? `border:1px solid ${line}` : `border-top:1px solid ${line}`) : '',
+            `border-radius:${float ? `${Math.min(r, 18)}px ${Math.min(r, 18)}px 0 0` : `${r}px ${r}px 0 0`}`,
+            m.border ? (float ? `border:1px solid ${line};border-bottom:0` : `border-top:1px solid ${line}`) : '',
             `box-shadow:${shadow}`
         ].join(';');
         const light = dark ? 'background:rgba(255,255,255,.14);color:#fff' : (m.style === 'brand' ? 'background:rgba(255,255,255,.35);color:#111' : 'background:rgba(0,0,0,.06);color:#111');
         const main = m.style === 'brand' ? `background:#fff;color:${primary}` : `background:${primary};color:#fff`;
         const img = d.heroImage ? `background-image:url('${esc(d.heroImage)}')` : 'background-image:linear-gradient(135deg,#d9d4cc,#8b8478)';
-        return `<div class="dmb-pv" style="${img}"><div class="dmb-pv-bar" style="${bar}"><span style="${light}">${L('Appeler', 'Call')}</span><span style="${main}">${L('Écrire', 'Write')}</span><span style="${light}">☰</span></div></div>`;
+        // Layout: the hero's button (wide) + Call, or Call / Write (smart: as shown over the hero). The menu (☰)
+        // is a round button of its own beside the bar
+        const ctaTxt = esc(L(d.heroCta_fr || d.heroCta || 'Faire une demande', d.heroCta || d.heroCta_fr || 'Make a request'));
+        const cell = 'display:block;line-height:34px;text-align:center;padding:0 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis';
+        const btns = m.layout === 'cta-icons' ? `<span style="${main};${cell}">${ctaTxt}</span><span style="${light}">📞</span>`
+            : m.layout === 'cta-menu' ? `<span style="${main};${cell}">${ctaTxt}</span>`
+            : `<span style="${light}">${L('Appeler', 'Call')}</span><span style="${light}">${L('Écrire', 'Write')}</span>`;
+        const cols = m.layout === 'cta-icons' ? '1fr 34px' : m.layout === 'cta-menu' ? '1fr' : '1fr 1fr';
+        const menuBg = `background:color-mix(in srgb, ${base} ${m.opacity}%, transparent);backdrop-filter:blur(${m.blur}px);border:1px solid ${line};color:${dark ? '#fff' : '#111'}`;
+        const burger = `<span style="position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.8rem;box-shadow:0 6px 16px -8px rgba(0,0,0,.45);${menuBg}">☰</span>`;
+        return `<div class="dmb-pv" style="${img}"><div class="dmb-pv-bar" style="${bar.replace(/right:\d+px/, `right:${float ? 50 : 44}px`)};grid-template-columns:${cols}">${btns}</div>${burger}</div>`;
     };
     const set = (patch, repaint = true) => {
         state.set({ ...M(), ...patch }); save();
@@ -94,7 +104,8 @@ export function mountMbar(root, { state, demo, persist }) {
         const rng = (k, label, min, max, txt) => `<div class="dmb-f"><label><span>${label}</span><b data-v="${k}">${txt(m[k])}</b></label><input type="range" data-k="${k}" min="${min}" max="${max}" step="1" value="${m[k]}"></div>`;
         root.innerHTML = `
             <div class="dm-sub" style="margin-top:0">${L('Barre du bas (mobile)', 'Bottom bar (mobile)')}</div>
-            <div class="text-muted" style="font-size:.82rem;line-height:1.5">${L('Les boutons Appeler / Écrire / ☰ en bas de l’écran sur téléphone.', 'The Call / Write / ☰ buttons at the bottom of the screen on phones.')}</div>
+            <div class="text-muted" style="font-size:.82rem;line-height:1.5">${L('Les boutons Appeler / Écrire en bas de l’écran sur téléphone, avec le menu ☰ en bouton rond à côté.', 'The Call / Write buttons at the bottom of the screen on phones, with the ☰ menu as a round button beside them.')} ${L('Elle monte du bas quelques secondes après l’arrivée sur la page.', 'It rises from the bottom a few seconds after the page opens.')}</div>
+            ${sel('layout', L('Disposition des boutons', 'Button layout'), [['smart', L('Intelligente : Appeler · Écrire tant que le bouton du hero se voit, puis ce bouton + Appeler', 'Smart: Call · Write while the hero’s button is in view, then that button + Call')], ['cta-icons', L('Bouton du hero + Appeler (toujours)', 'Hero button + Call (always)')], ['cta-menu', L('Bouton du hero seul', 'Hero button only')], ['classic', L('Appeler · Écrire (sans le bouton du hero)', 'Call · Write (no hero button)')]])}
             <div class="dmb-chips">${PRESETS.map(([n], i) => `<button type="button" data-preset="${i}">${esc(L(...n))}</button>`).join('')}</div>
             ${preview()}
             <div class="dmb-row">

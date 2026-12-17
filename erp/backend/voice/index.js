@@ -255,7 +255,7 @@ async function notifyClient(projectId, { subject, title, sms, details = [], snip
     try {
         const s = await getSettings(projectId);
         if (s.alertPhone) {
-            try { await require('../twilio-service').sendSms({ to: s.alertPhone, message: sms.slice(0, 600), allowLandline: true }); sent = true; }
+            try { await require('../twilio-service').sendSms({ to: s.alertPhone, message: sms.slice(0, 600), allowLandline: true, dncExempt: 'staff' }); sent = true; }
             catch (e) { console.warn('[Voice] Client SMS alert failed:', e.message); }
         }
         if (s.alertEmail) {

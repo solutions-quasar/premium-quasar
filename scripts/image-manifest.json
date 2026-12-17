@@ -1,0 +1,335 @@
+{
+  "client_caissiecape.png": {
+    "webp": "/img/client_caissiecape.webp",
+    "webpSmall": "/img/client_caissiecape-800.webp",
+    "width": 1000,
+    "height": 554,
+    "smallWidth": 760,
+    "origKB": 590.3,
+    "webpKB": 34.1
+  },
+  "client_cliniquetn.png": {
+    "webp": "/img/client_cliniquetn.webp",
+    "webpSmall": "/img/client_cliniquetn-800.webp",
+    "width": 1000,
+    "height": 720,
+    "smallWidth": 760,
+    "origKB": 796.8,
+    "webpKB": 38.4
+  },
+  "client_crmaeq.png": {
+    "webp": "/img/client_crmaeq.webp",
+    "webpSmall": "/img/client_crmaeq-800.webp",
+    "width": 1000,
+    "height": 756,
+    "smallWidth": 760,
+    "origKB": 687.2,
+    "webpKB": 59
+  },
+  "client_soccer.png": {
+    "webp": "/img/client_soccer.webp",
+    "webpSmall": "/img/client_soccer-800.webp",
+    "width": 1000,
+    "height": 666,
+    "smallWidth": 760,
+    "origKB": 878.7,
+    "webpKB": 36.4
+  },
+  "feat_ai_concierge.png": {
+    "webp": "/img/feat_ai_concierge.webp",
+    "webpSmall": "/img/feat_ai_concierge-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 757.3,
+    "webpKB": 96.8
+  },
+  "feat_ai_content.png": {
+    "webp": "/img/feat_ai_content.webp",
+    "webpSmall": "/img/feat_ai_content-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 725.2,
+    "webpKB": 95.8
+  },
+  "feat_ai_docs.png": {
+    "webp": "/img/feat_ai_docs.webp",
+    "webpSmall": "/img/feat_ai_docs-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 541.7,
+    "webpKB": 43.3
+  },
+  "feat_ai_score.png": {
+    "webp": "/img/feat_ai_score.webp",
+    "webpSmall": "/img/feat_ai_score-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 683.5,
+    "webpKB": 87.8
+  },
+  "feat_app_dash.png": {
+    "webp": "/img/feat_app_dash.webp",
+    "webpSmall": "/img/feat_app_dash-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 680.6,
+    "webpKB": 79.4
+  },
+  "feat_app_portal.png": {
+    "webp": "/img/feat_app_portal.webp",
+    "webpSmall": "/img/feat_app_portal-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 675.5,
+    "webpKB": 49
+  },
+  "feat_app_security.png": {
+    "webp": "/img/feat_app_security.webp",
+    "webpSmall": "/img/feat_app_security-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 811.8,
+    "webpKB": 109
+  },
+  "feat_app_workflow.png": {
+    "webp": "/img/feat_app_workflow.webp",
+    "webpSmall": "/img/feat_app_workflow-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 453.9,
+    "webpKB": 25.9
+  },
+  "feat_communication.png": {
+    "webp": "/img/feat_communication.webp",
+    "webpSmall": "/img/feat_communication-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 757.3,
+    "webpKB": 96.8
+  },
+  "feat_communication_new.png": {
+    "webp": "/img/feat_communication_new.webp",
+    "webpSmall": "/img/feat_communication_new-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 560.5,
+    "webpKB": 52.9
+  },
+  "feat_conversion.png": {
+    "webp": "/img/feat_conversion.webp",
+    "webpSmall": "/img/feat_conversion-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 777.2,
+    "webpKB": 95.7
+  },
+  "feat_marketing_ads.png": {
+    "webp": "/img/feat_marketing_ads.webp",
+    "webpSmall": "/img/feat_marketing_ads-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 598.9,
+    "webpKB": 63.3
+  },
+  "feat_marketing_analytics.png": {
+    "webp": "/img/feat_marketing_analytics.webp",
+    "webpSmall": "/img/feat_marketing_analytics-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 717.3,
+    "webpKB": 68.2
+  },
+  "feat_marketing_seo.png": {
+    "webp": "/img/feat_marketing_seo.webp",
+    "webpSmall": "/img/feat_marketing_seo-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 591.8,
+    "webpKB": 59.7
+  },
+  "feat_marketing_social.png": {
+    "webp": "/img/feat_marketing_social.webp",
+    "webpSmall": "/img/feat_marketing_social-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 549.9,
+    "webpKB": 45.5
+  },
+  "feat_mobile.png": {
+    "webp": "/img/feat_mobile.webp",
+    "webpSmall": "/img/feat_mobile-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 534.7,
+    "webpKB": 36.8
+  },
+  "feat_mobile_cross.png": {
+    "webp": "/img/feat_mobile_cross.webp",
+    "webpSmall": "/img/feat_mobile_cross-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 622.1,
+    "webpKB": 70
+  },
+  "feat_mobile_native.png": {
+    "webp": "/img/feat_mobile_native.webp",
+    "webpSmall": "/img/feat_mobile_native-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 604.7,
+    "webpKB": 54.4
+  },
+  "feat_mobile_store.png": {
+    "webp": "/img/feat_mobile_store.webp",
+    "webpSmall": "/img/feat_mobile_store-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 766.5,
+    "webpKB": 79.4
+  },
+  "feat_mobile_ui.png": {
+    "webp": "/img/feat_mobile_ui.webp",
+    "webpSmall": "/img/feat_mobile_ui-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 667.6,
+    "webpKB": 47.9
+  },
+  "feat_service.png": {
+    "webp": "/img/feat_service.webp",
+    "webpSmall": "/img/feat_service-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 675.5,
+    "webpKB": 49
+  },
+  "feat_web_arch.png": {
+    "webp": "/img/feat_web_arch.webp",
+    "webpSmall": "/img/feat_web_arch-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 694.5,
+    "webpKB": 76.9
+  },
+  "feat_web_mobile.png": {
+    "webp": "/img/feat_web_mobile.webp",
+    "webpSmall": "/img/feat_web_mobile-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 534.7,
+    "webpKB": 36.8
+  },
+  "feat_web_seo.png": {
+    "webp": "/img/feat_web_seo.webp",
+    "webpSmall": "/img/feat_web_seo-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 777.2,
+    "webpKB": 95.7
+  },
+  "feat_web_speed.png": {
+    "webp": "/img/feat_web_speed.webp",
+    "webpSmall": "/img/feat_web_speed-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 636.5,
+    "webpKB": 65.6
+  },
+  "hero-desktop.png": {
+    "webp": "/img/hero-desktop.webp",
+    "webpSmall": "/img/hero-desktop-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 778.8,
+    "webpKB": 116.9
+  },
+  "hero_bg_ai.png": {
+    "webp": "/img/hero_bg_ai.webp",
+    "webpSmall": "/img/hero_bg_ai-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 673.7,
+    "webpKB": 73.1
+  },
+  "hero_bg_apps.png": {
+    "webp": "/img/hero_bg_apps.webp",
+    "webpSmall": "/img/hero_bg_apps-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 475.4,
+    "webpKB": 25.1
+  },
+  "hero_bg_marketing.png": {
+    "webp": "/img/hero_bg_marketing.webp",
+    "webpSmall": "/img/hero_bg_marketing-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 750.4,
+    "webpKB": 109.5
+  },
+  "hero_bg_mobile.png": {
+    "webp": "/img/hero_bg_mobile.webp",
+    "webpSmall": "/img/hero_bg_mobile-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 817.4,
+    "webpKB": 125.8
+  },
+  "hero_bg_websites.png": {
+    "webp": "/img/hero_bg_websites.webp",
+    "webpSmall": "/img/hero_bg_websites-800.webp",
+    "width": 1024,
+    "height": 1024,
+    "smallWidth": 760,
+    "origKB": 612.9,
+    "webpKB": 65.5
+  },
+  "logo.png": {
+    "webp": "/img/logo.webp",
+    "webpSmall": null,
+    "width": 120,
+    "height": 118,
+    "smallWidth": null,
+    "origKB": 179.6,
+    "webpKB": 5.4
+  },
+  "services-abstract.png": {
+    "webp": "/img/services-abstract.webp",
+    "webpSmall": "/img/services-abstract-800.webp",
+    "width": 1000,
+    "height": 1000,
+    "smallWidth": 760,
+    "origKB": 579.3,
+    "webpKB": 50.4
+  }
+}

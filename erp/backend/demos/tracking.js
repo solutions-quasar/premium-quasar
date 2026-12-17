@@ -30,6 +30,35 @@ const mmss = (s) => `${Math.floor((s || 0) / 60)}:${String(Math.round(s || 0) % 
  * what: 'video' (the video page, with its picture) or 'site' (the demo site itself, no video needed).
  * Each email / SMS gets its own link (?r=<sendId>): the visits it brings are tied to it.
  */
+// The demo SMS shows in the inbox thread with this prospect (created if there is none yet)
+async function logDemoSmsInConversation(convRef, conv, { normalized, text, sendRes, user, demo, demoId, sendId }) {
+    const at = nowIso();
+    const message = {
+        role: 'assistant', author: 'human',
+        senderName: user?.name || user?.email || 'Agent Solutions Quasar',
+        content: text, channel: 'sms', timestamp: at,
+        messageId: sendRes?.messageSid || sendRes?.message_id || sendRes?.messageId || `demo_${sendId}`,
+        demoId, demoSendId: sendId
+    };
+    await db.runTransaction(async (tx) => {
+        const snap = await tx.get(convRef);
+        const history = snap.exists ? (snap.data().messages || []) : [];
+        if (history.some(m => m.messageId === message.messageId)) return;
+        history.push(message);
+        tx.set(convRef, {
+            ...(snap.exists ? {} : {
+                sessionId: convRef.id, channel: 'sms', phoneNumber: normalized,
+                clientName: demo.clinicName || null, companyName: demo.clinicName || null
+            }),
+            ...(!conv?.leadId && demo.leadId ? { leadId: demo.leadId } : {}),
+            ...(sendRes?.provider ? { provider: sendRes.provider } : {}),
+            ...(sendRes?.from ? { fromNumber: sendRes.from } : {}),
+            updatedAt: at, unread: false,
+            messages: history.slice(-50)
+        }, { merge: true });
+    });
+}
+
 async function sendVideo(demoId, user, { email, phone, subject, message, sms, lang, what } = {}) {
     const ref = db.collection('demos').doc(String(demoId));
     const snap = await ref.get();
@@ -74,10 +103,19 @@ async function sendVideo(demoId, user, { email, phone, subject, message, sms, la
             ? (lang === 'fr' ? `Bonjour ! Nous avons préparé une démo de nouveau site Web pour ${name} : {link}` : `Hi! We built a demo of a new website for ${name}: {link}`)
             : (lang === 'fr' ? `Bonjour ! Nous avons préparé une courte vidéo pour ${name} : {link}` : `Hi! We made a short video for ${name}: {link}`));
         text = text.includes('{link}') ? text.replace(/\{link\}/g, url) : `${text} ${url}`;
-        let ok = true, error = null;
-        try { await require('../twilio-service').sendSms({ to: phone, message: text, leadContext: { address: d.address } }); }
+        let ok = true, error = null, sendRes = null;
+        const twilio = require('../twilio-service');
+        // The message also lands in the inbox thread with this prospect (sendSms keeps the thread's sender number)
+        const normalized = twilio.normalizePhone(phone);
+        const convRef = normalized ? db.collection('conversations').doc(`sms_${normalized.replace('+', '')}`) : null;
+        const conv = convRef ? await convRef.get().then(x => (x.exists ? x.data() : null)).catch(() => null) : null;
+        try {
+            sendRes = await twilio.sendSms({ to: phone, message: text, leadContext: { address: d.address } });
+        }
         catch (e) { ok = false; error = String(e.message || e).slice(0, 300); }
         await doc.set({ demoId: ref.id, what: site ? 'site' : 'video', channel: 'sms', to: phone, message: text, lang, url, at: nowIso(), by: user?.email || null, ok, error });
+        if (ok && convRef) await logDemoSmsInConversation(convRef, conv, { normalized, text, sendRes, user, demo: d, demoId: ref.id, sendId: doc.id })
+            .catch(e => console.warn('[Demo send] Conversation log failed:', e.message));
         results.push({ channel: 'sms', ok, error });
     }
     const sent = results.filter(r => r.ok).length;

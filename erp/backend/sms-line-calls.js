@@ -62,7 +62,7 @@ async function logInThread(phone, content, extra = {}) {
 async function alertBen(text) {
     const s = await settings();
     if (s.adminAlertsEnabled === false || !s.adminAlertPhone) return;
-    await twilio().sendSms({ to: s.adminAlertPhone, message: text }).catch(e => console.warn('[SMS line] Alert SMS failed:', e.message));
+    await twilio().sendSms({ to: s.adminAlertPhone, message: text, dncExempt: 'staff' }).catch(e => console.warn('[SMS line] Alert SMS failed:', e.message));
 }
 
 const leadLabel = (lead, phone) => lead
@@ -104,7 +104,7 @@ async function handleIncoming(body) {
     const alerts = [];
     if (seller) {
         alerts.push(
-            twilio().sendSms({ to: seller.phone, message: `📞 Appel entrant Quasar : ${leadLabel(lead, from)} (${from}). Ouvrir la fiche : ${sellerCardUrl}` })
+            twilio().sendSms({ to: seller.phone, dncExempt: 'staff', message: `📞 Appel entrant Quasar : ${leadLabel(lead, from)} (${from}). Ouvrir la fiche : ${sellerCardUrl}` })
                 .catch(e => console.warn('[SMS line] Seller alert SMS failed:', e.message))
         );
     } else {
@@ -145,6 +145,7 @@ async function handleDialDone(sid, body) {
             const cardUrl = call.leadId ? `https://solutionsquasar.ca/erp/#seller?lead=${encodeURIComponent(call.leadId)}` : 'https://solutionsquasar.ca/erp/#seller';
             twilio().sendSms({
                 to: call.assignedSellerPhone,
+                dncExempt: 'staff',
                 message: `📞 Appel manqué Quasar : ${call.company || call.from || 'Prospect'} (${call.from || ''}) vient de rappeler. Fiche : ${cardUrl}`
             }).catch(() => {});
         }

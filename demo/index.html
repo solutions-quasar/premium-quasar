@@ -11,23 +11,51 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
-    <link rel="stylesheet" href="/demo/site.css?v=26">
+    <link rel="stylesheet" href="/demo/site.css?v=39">
     <link rel="icon" href="/demo/assets/images/logo.png" id="demo-favicon">
+    <script>
+        // Tab title + icon from the first moment: the business's name (saved on a previous visit, else read from the address)
+        try {
+            (function () {
+                var s = (location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
+                if (!s) return;
+                var b = JSON.parse(localStorage.getItem('qd-brand:' + s.toLowerCase()) || 'null') || {};
+                document.title = b.name || s.replace(/-\d+$/, '').split('-').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+                if (/^https:\/\//.test(b.fav || '')) document.getElementById('demo-favicon').href = b.fav;
+            })();
+        } catch (e) { }
+    </script>
 </head>
 
 <body>
     <div id="app" aria-live="polite"></div>
 
     <div id="demo-loader">
-        <div class="loader-ring"></div>
+        <div class="ld-brand"><span class="ld-logo"><img alt=""></span><div class="ld-name"></div></div>
+        <div class="ld-bar"><i></i></div>
     </div>
+    <script>
+        // Repeat visit: paint the loader in the demo's colours at once (saved by template-loader.js)
+        try {
+            var s = (location.pathname.match(/^\/d\/([a-z0-9-]+)/i) || [])[1];
+            var b = s && JSON.parse(localStorage.getItem('qd-brand:' + s.toLowerCase()) || 'null');
+            if (b) {
+                var L = document.getElementById('demo-loader'), st = document.documentElement.style;
+                if (/^#[0-9a-f]{6}$/i.test(b.dark || '')) st.setProperty('--dark', b.dark);
+                if (/^#[0-9a-f]{6}$/i.test(b.accent || '')) st.setProperty('--accent', b.accent);
+                if (b.name) L.querySelector('.ld-name').textContent = b.name;
+                if (/^https:\/\//.test(b.logo || '')) { L.querySelector('.ld-logo img').src = b.logo; L.classList.add('has-logo'); if (b.chip) L.classList.add('ld-chip'); }
+                L.classList.add('branded');
+            }
+        } catch (e) { }
+    </script>
 
     <div id="lightbox" hidden>
         <button class="lb-close" aria-label="Fermer"><span class="material-icons-round">close</span></button>
         <img alt="">
     </div>
 
-    <script type="module" src="/demo/template-loader.js?v=51"></script>
+    <script type="module" src="/demo/template-loader.js?v=76"></script>
 </body>
 
 </html>

@@ -30,36 +30,11 @@ export async function erpApiFetch(path, options = {}) {
 }
 window.erpApiFetch = erpApiFetch;
 
-// Imports with versioning removed for stability in this step
-// Imports with versioning removed for stability in this step
-// Imports
-import { initDashboard } from './modules/dashboard.js?v=4';
-import { initProspectionStats } from './modules/prospection_stats.js?v=3';
-import { initSellerPortal } from './modules/seller_portal.js?v=18';
+// Boot only loads what every page needs; each page's code is loaded when that page is opened (PAGE_MODULES below),
+// then the other pages are fetched in the background once it is drawn (prefetchOtherPages).
 import { initMobileBottomNav, openMobileNavCustomizerModal } from './services/mobileNavService.js?v=1';
-import { initCRM, addClient } from './modules/crm.js?v=4';
-import { initCalendar } from './modules/calendar.js?v=39';
-import { initSales } from './modules/sales.js?v=22';
-import { initLeads, cleanupLeadsRealtime } from './modules/leads.js?v=103';
-import { initSms } from './modules/sms.js?v=103';
-import { initLeadHunter } from './modules/leadhunter.js?v=46';
-import { initColdCall } from './modules/coldcall.js?v=21';
-import { initFollowup } from './modules/followup.js';
-import { initAccount } from './modules/account.js?v=3';
-import { initTeam } from './modules/team.js?v=3';
-import { initAiAgents } from './modules/ai_agents.js?v=4';
-import { initEmails } from './modules/emails.js?v=2';
-import { initCashflow } from './modules/cashflow.js?v=2';
-import { initAutomations } from './modules/automations.js?v=5';
-import { initDemos } from './modules/demos.js?v=93';
-import { initCampaigns } from './modules/campaigns.js?v=6';
-import { initInvestments } from './modules/investments.js?v=9';
-import { closeInvestmentAssistant } from './modules/investment_assistant.js?v=1';
-import { initWorkspace, cleanupWorkspaceRealtime } from './modules/workspace.js?v=85';
-import { openSequencesConfigModal, initProspectionView } from './modules/sequences.js?v=73';
-import { openAuditConfigModal } from './modules/audit.js?v=49';
 import { applyTranslations, setLanguage, t, getCurrentLanguage } from './services/translationService.js?v=73';
-import { initProspectionAlertService } from './services/prospectionAlertService.js?v=68';
+import { initProspectionAlertService } from './services/prospectionAlertService.js?v=70';
 
 // --- UTILS ---
 
@@ -223,31 +198,91 @@ async function startApp() {
 // Personal booking link (/rdv) from any record: client, lead, demo… (booking_admin.js, loaded on first use)
 window.bookCallFor = (ctx) => import('./modules/booking_admin.js?v=2').then(m => m.openBookingLink(typeof ctx === 'string' ? JSON.parse(ctx) : (ctx || {})));
 
-const routes = {
-    '': initDashboard,
-    '#dashboard': initDashboard,
-    '#crm': initCRM,
-    '#workspace': initWorkspace,
-    '#calendar': initCalendar,
-    '#sales': initSales,
-    '#prospection': initProspectionView,
-    '#prospection-stats': initProspectionStats,
-    '#leads': initLeads,
-    '#sms': initSms,
-    '#leadhunter': initLeadHunter,
-    '#coldcall': initColdCall,
-    '#followup': initFollowup,
-    '#automations': initAutomations,
-    '#account': initAccount,
-    '#team': initTeam,
-    '#ai-agents': initAiAgents,
-    '#emails': initEmails,
-    '#cashflow': initCashflow,
-    '#demos': initDemos,
-    '#campaigns': initCampaigns,
-    '#investments': initInvestments,
-    '#seller': initSellerPortal
+// Page code, loaded on first visit (same URLs as before, so modules that import each other share one copy)
+const PAGE_MODULES = {
+    dashboard: () => import('./modules/dashboard.js?v=4'),
+    prospectionStats: () => import('./modules/prospection_stats.js?v=3'),
+    seller: () => import('./modules/seller_portal.js?v=23'),
+    crm: () => import('./modules/crm.js?v=5'),
+    calendar: () => import('./modules/calendar.js?v=39'),
+    sales: () => import('./modules/sales.js?v=23'),
+    leads: () => import('./modules/leads.js?v=109'),
+    sms: () => import('./modules/sms.js?v=110'),
+    leadhunter: () => import('./modules/leadhunter.js?v=46'),
+    coldcall: () => import('./modules/coldcall.js?v=21'),
+    followup: () => import('./modules/followup.js'),
+    account: () => import('./modules/account.js?v=3'),
+    team: () => import('./modules/team.js?v=3'),
+    aiAgents: () => import('./modules/ai_agents.js?v=4'),
+    emails: () => import('./modules/emails.js?v=2'),
+    cashflow: () => import('./modules/cashflow.js?v=2'),
+    automations: () => import('./modules/automations.js?v=5'),
+    demos: () => import('./modules/demos.js?v=110'),
+    campaigns: () => import('./modules/campaigns.js?v=6'),
+    marketing: () => import('./modules/marketing.js?v=15'),
+    investments: () => import('./modules/investments.js?v=9'),
+    workspace: () => import('./modules/workspace.js?v=86'),
+    sequences: () => import('./modules/sequences.js?v=73'),
+    audit: () => import('./modules/audit.js?v=49')
 };
+const loadedPages = {};
+function loadPage(key) {
+    if (!loadedPages[key]) {
+        loadedPages[key] = PAGE_MODULES[key]().catch(err => { delete loadedPages[key]; throw err; });
+    }
+    return loadedPages[key];
+}
+/** Runs a function of an already loaded page module; does nothing if that page was never opened. */
+function ifPageLoaded(key, fn) {
+    if (loadedPages[key]) loadedPages[key].then(m => m[fn]?.()).catch(() => { });
+}
+
+// Hash → [page module, its init function]
+const routes = {
+    '': ['dashboard', 'initDashboard'],
+    '#dashboard': ['dashboard', 'initDashboard'],
+    '#crm': ['crm', 'initCRM'],
+    '#workspace': ['workspace', 'initWorkspace'],
+    '#calendar': ['calendar', 'initCalendar'],
+    '#sales': ['sales', 'initSales'],
+    '#prospection': ['sequences', 'initProspectionView'],
+    '#prospection-stats': ['prospectionStats', 'initProspectionStats'],
+    '#leads': ['leads', 'initLeads'],
+    '#sms': ['sms', 'initSms'],
+    '#leadhunter': ['leadhunter', 'initLeadHunter'],
+    '#coldcall': ['coldcall', 'initColdCall'],
+    '#followup': ['followup', 'initFollowup'],
+    '#automations': ['automations', 'initAutomations'],
+    '#account': ['account', 'initAccount'],
+    '#team': ['team', 'initTeam'],
+    '#ai-agents': ['aiAgents', 'initAiAgents'],
+    '#emails': ['emails', 'initEmails'],
+    '#cashflow': ['cashflow', 'initCashflow'],
+    '#demos': ['demos', 'initDemos'],
+    '#campaigns': ['campaigns', 'initCampaigns'],
+    '#marketing': ['marketing', 'initMarketing'],
+    '#investments': ['investments', 'initInvestments'],
+    '#seller': ['seller', 'initSellerPortal']
+};
+
+// After the opened page is drawn, the code of the other pages comes in the background, one at a time, so it never
+// competes with that page's own data. Several pages define window.* helpers used across the ERP (e.g. the audit and
+// sequence settings), and later page changes are then instant. Not for external sellers (only #seller).
+let prefetchStarted = false;
+function prefetchOtherPages() {
+    if (prefetchStarted || window.__isExternalSeller) return;
+    prefetchStarted = true;
+    const queue = Object.keys(PAGE_MODULES).filter(k => k !== 'seller' && !loadedPages[k]);
+    const idle = window.requestIdleCallback || ((cb) => setTimeout(cb, 300));
+    const next = () => {
+        const key = queue.shift();
+        if (!key) return;
+        if (loadedPages[key]) return next();
+        loadPage(key).catch(e => console.warn('[Prefetch]', key, e)).finally(() => idle(next, { timeout: 2000 }));
+    };
+    setTimeout(() => idle(next, { timeout: 2000 }), 1500);
+}
+
 
 const MODULE_TITLES = {
     '': { fr: 'Tableau de Bord', en: 'Dashboard' },
@@ -257,7 +292,7 @@ const MODULE_TITLES = {
     '#prospection': { fr: 'Réglages IA', en: 'AI Settings' },
     '#prospection-stats': { fr: 'Statistiques de prospection', en: 'Prospecting Analytics' },
     '#leads': { fr: 'Pipeline', en: 'Pipeline' },
-    '#sms': { fr: 'Messages', en: 'Messages' },
+    '#sms': { fr: 'Boîte de réception', en: 'Inbox' },
     '#leadhunter': { fr: 'Chasseur de Leads', en: 'Lead Hunter' },
     '#coldcall': { fr: 'Appels et suivis', en: 'Calls and follow-ups' },
     '#followup': { fr: 'Suivis', en: 'Follow-ups' },
@@ -266,6 +301,7 @@ const MODULE_TITLES = {
     '#cashflow': { fr: 'Trésorerie', en: 'Cashflow' },
     '#demos': { fr: 'Démos Web', en: 'Web Demos' },
     '#campaigns': { fr: 'Campagnes clients', en: 'Client campaigns' },
+    '#marketing': { fr: 'Marketing', en: 'Marketing' },
     '#investments': { fr: 'Investissement digital', en: 'Digital investment' },
     '#team': { fr: 'Équipe', en: 'Team' },
     '#emails': { fr: 'Modèles de Courriel', en: 'Email Templates' },
@@ -344,17 +380,17 @@ function handleRoute() {
 
     // Teardown leads listener when leaving leads module
     if (activeBaseHash === '#leads' && baseHash !== '#leads') {
-        cleanupLeadsRealtime();
+        ifPageLoaded('leads', 'pauseLeadsRealtime');
     }
 
     // Teardown workspace realtime & presence when leaving workspace module
     if (activeBaseHash === '#workspace' && baseHash !== '#workspace') {
-        cleanupWorkspaceRealtime();
+        ifPageLoaded('workspace', 'cleanupWorkspaceRealtime');
     }
 
     // Close retractable investment AI assistant when leaving investments module
     if (activeBaseHash === '#investments' && baseHash !== '#investments') {
-        closeInvestmentAssistant();
+        import('./modules/investment_assistant.js?v=1').then(m => m.closeInvestmentAssistant()).catch(() => { });
     }
 
     // Teardown SMS thread open state (restore bottom nav) when leaving SMS module
@@ -382,10 +418,19 @@ function handleRoute() {
         viewEl.classList.add('active');
         viewEl.style.display = 'block';
 
-        const loadFunc = routes[baseHash];
-        if (loadFunc) {
+        const route = routes[baseHash];
+        if (route) {
             console.log(`[Router] Initializing Module for: ${baseHash}`);
-            loadFunc();
+            const [pageKey, initName] = route;
+            if (!loadedPages[pageKey]) viewEl.innerHTML = '<div class="text-center text-muted" style="padding:3rem;">Chargement…</div>';
+            loadPage(pageKey).then(m => {
+                if (activeBaseHash !== baseHash) return; // left the page while its code was loading
+                m[initName]();
+                prefetchOtherPages();
+            }).catch(err => {
+                console.error(`[Router] Module load failed for ${baseHash}`, err);
+                if (activeBaseHash === baseHash) viewEl.innerHTML = '<div class="text-danger" style="text-align:center; padding:3rem;">Impossible de charger cette page. Rechargez (Ctrl+R).</div>';
+            });
         } else {
             console.warn(`[Router] No init function for: ${baseHash}`);
         }
@@ -691,3 +736,27 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('hashchange', autoExpandNavGroup);
+
+// Mobile: the page itself must never stay scrolled (only inner panes scroll).
+// Browsers shift the whole document when the keyboard opens; put it back once
+// no field is being typed in, so the top of the ERP is never left cut off.
+(function lockMobileDocumentScroll() {
+    const isMobile = () => window.innerWidth <= 1023;
+    const isTyping = () => {
+        const el = document.activeElement;
+        return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+    };
+    const reset = () => {
+        if (!isMobile() || isTyping()) return;
+        if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) {
+            window.scrollTo(0, 0);
+            document.documentElement.scrollTop = 0;
+            document.body.scrollTop = 0;
+        }
+    };
+    window.addEventListener('scroll', reset, { passive: true });
+    document.addEventListener('focusout', () => setTimeout(reset, 120));
+    window.addEventListener('hashchange', () => setTimeout(reset, 0));
+    window.addEventListener('orientationchange', () => setTimeout(reset, 300));
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', () => setTimeout(reset, 120));
+})();

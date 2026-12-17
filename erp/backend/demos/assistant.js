@@ -12,6 +12,7 @@
  */
 const crypto = require('crypto');
 const OpenAI = require('openai');
+const { FONT_GUIDE, INDUSTRY_GUIDE, cleanFonts } = require('./style-guide');
 
 const MODEL = process.env.DEMO_AI_MODEL || process.env.QUOTE_AI_MODEL || 'gpt-5.5';
 const str = (v, max = 4000) => String(v ?? '').trim().slice(0, max);
@@ -26,12 +27,14 @@ const FIELDS = {
     logoUrl: 'Logo', heroImage: 'Image d\'accueil', aboutImage: 'Image À propos',
     heroHeadline: 'Titre (EN)', heroHeadline_fr: 'Titre (FR)', heroSubhead: 'Sous-titre (EN)', heroSubhead_fr: 'Sous-titre (FR)',
     heroCta: 'Bouton (EN)', heroCta_fr: 'Bouton (FR)', aboutText: 'À propos (EN)', aboutText_fr: 'À propos (FR)',
-    services: 'Services', reviews: 'Avis', gallery: 'Galerie', copy: 'Titres des sections',
+    services: 'Services', reviews: 'Avis', team: 'Équipe', gallery: 'Galerie', copy: 'Titres des sections',
     email: 'Courriel', phone: 'Téléphone', address: 'Adresse', designs: 'Designs du prospect', widget: 'Widget de discussion', logo: 'Logo (affichage)', nav: 'Menu (barre du haut)',
     pages: 'Pages du site', faviconUrl: "Favicon (icône d'onglet)", customCss: 'Style sur mesure (CSS)'
 };
 // Labels of the site the assistant may rename on top of the section titles (e.g. "Learn more" on the service cards)
-const EXTRA_COPY = ['more'];
+const EXTRA_COPY = ['more', 'teamEyebrow', 'teamTitle'];
+// Team members (photo, name, role, short bio): lengths per field
+const TEAM_MAX = { name: 80, role: 80, role_fr: 80, bio: 500, bio_fr: 500 };
 const TEXT_MAX = { clinicName: 120, industry: 60, heroHeadline: 140, heroHeadline_fr: 140, heroSubhead: 400, heroSubhead_fr: 400, heroCta: 40, heroCta_fr: 40, aboutText: 3000, aboutText_fr: 3000, email: 120, phone: 40, address: 200 };
 
 const SCHEMA = {
@@ -50,10 +53,11 @@ reply: in the team's language (French by default), 1–4 short sentences: what y
 
 changes: one entry per field you change; value = the NEW value of the whole field, JSON-encoded as a string:
 - text fields → a JSON string, e.g. "\\"Votre garage de confiance\\"". Fields come in pairs (EN field + _fr field): when you change one language, update the other one too so they say the same thing (natural Quebec French for _fr, not a literal translation).
-- theme → "\\"full\\"" (immersive: full-screen photo hero) or "\\"split\\"" (editorial: text beside a photo). headingFont → one of ${fonts.join(', ')}. lang → "\\"fr\\"" or "\\"en\\"" (language the demo opens in).
-- primaryColor / secondaryColor → "\\"#RRGGBB\\"" (primary = button color: white text on it must stay readable). btnRadius / cardRadius / imgRadius → a number 0–40.
+- theme → "\\"full\\"" (immersive: full-screen photo hero) or "\\"split\\"" (editorial: text beside a photo). headingFont → one of ${fonts.join(', ')} (see FONTS below; never change fonts through customCss). lang → "\\"fr\\"" or "\\"en\\"" (language the demo opens in).
+- primaryColor / secondaryColor → "\\"#RRGGBB\\"" (primary = button color: white text on it must stay readable). Font and colours must always fit the business's industry (FONTS and INDUSTRY STYLE below): when the team asks to adapt the font or the palette to the industry, change headingFont AND both colours from that guide, and say in the reply which font and colours you chose and why. btnRadius / cardRadius / imgRadius → a number 0–40.
 - services → the FULL new array: [{"title","title_fr","price","description","description_fr","image"}] (keep the existing items you don't touch, in order).
 - reviews → the FULL new array: [{"quote","quote_fr","author","role","role_fr","rating"}].
+- team → the FULL new array of the team members shown in the "Our team" section: [{"name","role","role_fr","bio","bio_fr","photo"}] (bio = 1–2 short sentences; photo = one of ALLOWED IMAGES or ""). [] removes the section.
 - gallery → the FULL new array of image URLs.
 - copy → an object with only the texts you change, among: ${copyKeys.map(k => `${k}, ${k}_fr`).join(', ')}, highlights, highlights_fr (arrays of 4 short selling points). "more" / "more_fr" = the label of the link on each service card that opens its page (default "Learn more" / "En savoir plus"; when lang2 is "es", the _fr fields hold the SPANISH text).
 - faviconUrl → "\\"<url>\\"": the browser-tab icon, one of ALLOWED IMAGES (a square logo or emblem works best); "\\"\\"" = use the logo.
@@ -68,19 +72,24 @@ changes: one entry per field you change; value = the NEW value of the whole fiel
 Rules:
 - Facts: use the business's real facts only (from the current demo, the team's message, the attached images, GOOGLE data, or web search when available). Never invent prices, phone numbers, addresses, years, certifications or results; ask instead.
 - Reviews: ONLY real reviews (from GOOGLE REVIEWS, the team's message or an attached screenshot of real reviews), author's name as shown; copy the text exactly in its own language field and translate faithfully in the other; role "Google review" / "Avis Google" for Google reviews; never write or embellish a review. Prefer 4–5 star reviews with meaningful text.
+- Team: ONLY real people of this business, as named on its website, its Google listing, the team's message or an attached image (name as written there; role and bio from what that source says, translated faithfully in the _fr field). Never invent a person, a name, a role, a bio or a photo, and never use a stock or AI photo of a person: photo = a real photo of that person from ALLOWED IMAGES, else "". No real source → leave team unchanged and say in the reply what you need (their site's team page, names and roles).
 - Images: use ONLY URLs from ALLOWED IMAGES (images already in the demo, photos just uploaded by the team, URLs the team pasted). Never make up an image URL.
 - New AI images: when the team asks you to create / generate / make a new photo (hero, about, a service, gallery), put it in "images" (at most 2 per message): slot = "hero", "about", "gallery" or "service:<index from 0>"; brief = a precise visual description in English of what the photo shows (subject, setting, action, mood, light, framing), following what the team asked and the business's real activity; people = true only when the image should show people (then: natural, healthy, diverse models in an authentic moment, never presented as the real staff or customers). The image is created and placed in that slot automatically: do NOT also send the image field in "changes". In "reply", say which image you are creating. If the team only wants to reuse an existing photo, use "changes" instead.
-- Custom sections: the demo's built-in parts are hero, services, about, gallery, reviews, contact (use "changes" for those). Any OTHER section (meet the team, FAQ, pricing, process, before/after, areas served, figures…) is coded from scratch by a developer: put an order in "sections" (at most 2 per message). action "create" (id ""), or "edit" / "delete" / "move" with the id of one of customSections. after = the built-in part it comes after (edit: its current one unless asked to move). brief = precise instructions in English for the developer: purpose, content with every real fact, name and image URL to use, layout and style asked for, what to keep. Text corrections in a custom section are an "edit" too. Delete only when the team clearly asks. You are fully authorized and encouraged to define image slots and editable text fields so the team can manually upload images and adjust copy in the ERP. Always provide realistic, professional starter content (never lazy placeholders like "[Nom à confirmer]"). In "reply", say what is being built and which fields are ready for manual upload or editing. Empty array when not needed.
+- Custom sections: the demo's built-in parts are hero, services, about, team, gallery, reviews, contact (use "changes" for those; the team section = the "team" field). Any OTHER section (FAQ, pricing, process, before/after, areas served, figures…) is coded from scratch by a developer: put an order in "sections" (at most 2 per message). action "create" (id ""), or "edit" / "delete" / "move" with the id of one of customSections. after = the built-in part it comes after (edit: its current one unless asked to move). brief = precise instructions in English for the developer: purpose, content with every real fact, name and image URL to use, layout and style asked for, what to keep. Text corrections in a custom section are an "edit" too. Delete only when the team clearly asks. You are fully authorized and encouraged to define image slots and editable text fields so the team can manually upload images and adjust copy in the ERP. Always provide realistic, professional starter content (never lazy placeholders like "[Nom à confirmer]"). In "reply", say what is being built and which fields are ready for manual upload or editing. Empty array when not needed.
 - Attached images: "BRAND" = the business's own material (logo, current site, Facebook, flyer, menu…): read real facts and brand colors from it. "INSPIRATION" = a site they like: take only the look (theme, font feel, radii, mood), never its content. "PHOTO" = a real photo of the business, uploaded: its URL is in ALLOWED IMAGES; place it where it fits (hero, about, a service, gallery) when asked or when it clearly improves the demo.
 - Style of the copy: premium, persuasive, short sentences, no hype words, no exclamation marks. Headline ≤ 9 words.
 - Freedom: you are the team's web developer for this demo. Do not answer "I can't" when a field, customCss, copy or a custom section can do it: pick the closest tool and do it, then say in the reply how you did it. Text of the built-in parts → its field or copy; looks → the settings first, else customCss; new content → a custom section. Say you can't only for what truly needs a code change of the template (and say what).
 - Keep everything else as it is.
 
-SITE CLASSES (for customCss): body, .site-header (menu bar), .nav, .nav-links, .brand (logo), .hero, .hero h1, .btn, .btn-primary, .btn-dark, .btn-sm, .section, .wrap, .sec-head, .eyebrow, #services, .services-grid, .svc (service card), .svc-img, .svc-body, .svc-num, .svc-foot, .svc-price, .svc-go ("Learn more" link of a card), .svc.feature, #about, #gallery, #reviews, #contact, .contact, .footer, .mbar (mobile bar), .reveal. CSS variables: --accent (brand color), --accent-soft, --on-accent, --ink (text), --muted, --bg, --dark, --line, --font-head, --font-body, --r-btn, --r-card, --r-img (radii). The hero designs have their own markup: look at the screenshot and prefer targeting inside .hero.`;
+SITE CLASSES (for customCss): body, .site-header (menu bar), .nav, .nav-links, .brand (logo), .hero, .hero h1, .btn, .btn-primary, .btn-dark, .btn-sm, .section, .wrap, .sec-head, .eyebrow, #services, .services-grid, .svc (service card), .svc-img, .svc-body, .svc-num, .svc-foot, .svc-price, .svc-go ("Learn more" link of a card), .svc.feature, #about, #team, .team-grid, .team-card, #gallery, #reviews, #contact, .contact, .footer, .mbar (mobile bar), .reveal. CSS variables: --accent (brand color), --accent-soft, --on-accent, --ink (text), --muted, --bg, --dark, --line, --font-head, --font-body, --r-btn, --r-card, --r-img (radii). The hero designs have their own markup: look at the screenshot and prefer targeting inside .hero.
+
+${FONT_GUIDE}
+
+${INDUSTRY_GUIDE}`;
 
 /** The part of the demo the AI sees (no ERP data, no video, no internal fields). */
 function view(d) {
-    const keys = ['designs', 'widget', 'logo', 'nav', 'pages', 'clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'heroVideo', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google', 'faviconUrl', 'customCss'];
+    const keys = ['designs', 'widget', 'logo', 'nav', 'pages', 'clinicName', 'industry', 'lang', 'lang2', 'websiteUrl', 'theme', 'headingFont', 'primaryColor', 'secondaryColor', 'btnRadius', 'cardRadius', 'imgRadius', 'logoUrl', 'heroImage', 'heroVideo', 'aboutImage', 'heroHeadline', 'heroHeadline_fr', 'heroSubhead', 'heroSubhead_fr', 'heroCta', 'heroCta_fr', 'aboutText', 'aboutText_fr', 'services', 'team', 'reviews', 'gallery', 'copy', 'email', 'phone', 'address', 'google', 'faviconUrl', 'customCss'];
     const custom = require('./sections').summary(d.customSections);
     return { ...Object.fromEntries(keys.filter(k => d[k] !== undefined && d[k] !== '' && d[k] !== null).map(k => [k, d[k]])), ...(custom.length ? { customSections: custom } : {}) };
 }
@@ -106,7 +115,7 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroe
         case 'primaryColor': case 'secondaryColor': return HEX.test(String(v).trim()) ? String(v).trim().toUpperCase() : undefined;
         case 'btnRadius': case 'cardRadius': case 'imgRadius': { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.max(0, Math.min(40, n)) : undefined; }
         case 'logoUrl': case 'heroImage': case 'aboutImage': case 'faviconUrl': return v === '' ? '' : (img(v) || undefined);
-        case 'customCss': return typeof v === 'string' ? v.replace(/<\/?(style|script)[^>]*>/gi, '').replace(/javascript:/gi, '').slice(0, 9000) : undefined;
+        case 'customCss': return typeof v === 'string' ? cleanFonts(v).replace(/<\/?(style|script)[^>]*>/gi, '').replace(/javascript:/gi, '').slice(0, 9000) : undefined;
         case 'services': return Array.isArray(v) ? v.slice(0, 8).map(s => ({ title: t(s?.title, 100), title_fr: t(s?.title_fr, 100), price: t(s?.price, 40), description: t(s?.description, 800), description_fr: t(s?.description_fr, 800), image: img(s?.image) })).filter(s => s.title || s.title_fr) : undefined;
         case 'reviews': {
             if (!Array.isArray(v)) return undefined;
@@ -210,6 +219,7 @@ function sanitize(field, raw, { allowed, google, fonts, copyKeys, current, heroe
                 panel: one('panel', ['auto', 'light', 'dark'], 'auto')
             };
         }
+        case 'team': return Array.isArray(v) ? v.slice(0, 12).map(m => ({ ...Object.fromEntries(Object.entries(TEAM_MAX).map(([k, max]) => [k, t(m?.[k], max)])), photo: img(m?.photo) })).filter(m => m.name) : undefined;
         case 'gallery': return Array.isArray(v) ? [...new Set(v.map(img).filter(Boolean))].slice(0, 12) : undefined;
         case 'copy': {
             if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
@@ -245,7 +255,7 @@ async function demoAssistant({ demo, messages, message, images, heroCatalog } = 
     refs.forEach((x, i) => { x.url = photoUrls[i] || ''; });
     const photos = refs.filter(x => x.kind === 'photo' && x.url);
 
-    const allowed = urlsIn([d.logoUrl, d.faviconUrl, d.heroImage, d.aboutImage, d.services, d.gallery, d.aiImages, d.ogImage, (Array.isArray(d.customSections) ? d.customSections : []).map(s => s?.images)]);
+    const allowed = urlsIn([d.logoUrl, d.faviconUrl, d.heroImage, d.aboutImage, d.services, d.team, d.gallery, d.aiImages, d.ogImage, (Array.isArray(d.customSections) ? d.customSections : []).map(s => s?.images)]);
     photos.forEach(x => allowed.add(x.url));
     // Brand material is stored too, so it can become the logo or the favicon
     const brands = refs.filter(x => x.kind === 'brand');
@@ -255,7 +265,7 @@ async function demoAssistant({ demo, messages, message, images, heroCatalog } = 
     const gReviews = (google?.reviews || []).map(v => ({ author: v.author, rating: v.rating, language: v.lang, when: v.when, text: v.text }));
     const content0 = [];
     const brief = [
-        d.lang2 === 'es' ? 'SECOND LANGUAGE OF THIS DEMO: SPANISH. Every *_fr field (and the "fr" texts of custom sections) holds natural, neutral Latin American Spanish (usted), never French, whatever the rules say about French. Google review role_fr = "Reseña de Google".' : '',
+        d.lang2 === 'ko' ? 'SECOND LANGUAGE OF THIS DEMO: KOREAN. Every *_fr field (and the "fr" texts of custom sections) holds natural, polite Korean (해요체), never French, whatever the rules say about French. Google review role_fr = "Google 리뷰".' : d.lang2 === 'es' ? 'SECOND LANGUAGE OF THIS DEMO: SPANISH. Every *_fr field (and the "fr" texts of custom sections) holds natural, neutral Latin American Spanish (usted), never French, whatever the rules say about French. Google review role_fr = "Reseña de Google".' : '',
         `CURRENT DEMO (JSON):\n${JSON.stringify(view(d)).slice(0, 40000)}`,
         `ALLOWED IMAGES:\n${[...allowed].slice(0, 80).join('\n') || '(none)'}`,
         google ? `GOOGLE BUSINESS LISTING (real, from Google Maps): ${google.name || ''}, rated ${google.rating}/5 from ${google.count} reviews.${gReviews.length ? `\nGOOGLE REVIEWS (real, exact text):\n${JSON.stringify(gReviews)}` : ''}`
@@ -278,7 +288,8 @@ async function demoAssistant({ demo, messages, message, images, heroCatalog } = 
     }
 
     // Web search only when asked (it adds 10–20 s)
-    const search = /cherch|search|trouve|internet|\bweb\b|facebook|instagram|leur site|their site|en ligne/i.test(message);
+    // (the team section too: its members come from the business's own pages)
+    const search = /cherch|search|trouve|internet|\bweb\b|facebook|instagram|leur site|their site|en ligne|[ée]quipe|\bteam\b|staff|personnel|employ|fondat|founder|propri[ée]taire|owner/i.test(message);
     const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 52000, maxRetries: 0 });
     const r = await respond(openai, {
         model: MODEL, instructions: INSTRUCTIONS(FONT_KEYS, [...COPY_KEYS, ...EXTRA_COPY], !!heroes), input: [{ role: 'user', content }],

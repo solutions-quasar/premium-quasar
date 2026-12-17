@@ -95,6 +95,32 @@ function emptyBucket(key) {
 
 const TOLL_FREE = new Set(['800', '833', '844', '855', '866', '877', '888']);
 // 'US' or 'CA' for an instance: a +1 geographic area code decides; otherwise the stored target / provider
+/**
+ * Day (YYYY-MM-DD) each waiting step of an ACTIVE sequence can really go out, keyed by step index.
+ * The current step goes at its date (overdue = today); each later step waits for the one before it plus its
+ * interval, since the engine sends one step at a time. Steps before the current one never go out.
+ */
+function projectWaitingSteps(inst, now = new Date(), intervalHours = () => 24) {
+    const steps = Array.isArray(inst?.steps) ? inst.steps : [];
+    const cur = Math.max(0, Number(inst?.currentStep || 1) - 1);
+    const out = {};
+    let prevMs = null;
+    for (let i = cur; i < steps.length; i++) {
+        const st = steps[i];
+        if (st.status !== 'PENDING' && st.status !== 'SCHEDULED') { prevMs = null; break; }
+        const ownMs = new Date(st.scheduledFor || 0).getTime();
+        let t;
+        if (prevMs === null) t = Math.max(Number.isFinite(ownMs) ? ownMs : now.getTime(), now.getTime());
+        else {
+            const gapMs = intervalHours(st.stepNumber || i + 1, st.delayHours, steps[i - 1]?.delayHours) * 3600000;
+            t = Math.max(Number.isFinite(ownMs) ? ownMs : 0, prevMs + gapMs);
+        }
+        out[i] = new Date(t).toISOString().slice(0, 10);
+        prevMs = t;
+    }
+    return out;
+}
+
 function instanceCountry(inst) {
     const d = String(inst.phone || '').replace(/\D/g, '');
     const ten = d.length === 11 && d.startsWith('1') ? d.slice(1) : (d.length === 10 ? d : '');
@@ -177,6 +203,7 @@ async function computeProspectionStats({
     const contactedPhones = new Set();
 
     const week7EndYmd = new Date(now.getTime() + 6 * 86400000).toISOString().slice(0, 10);
+    let deferredEmails = 0;
 
     instSnap.forEach(doc => {
         const inst = doc.data();
@@ -195,8 +222,11 @@ async function computeProspectionStats({
 
         const steps = Array.isArray(inst.steps) ? inst.steps : [];
         let touchedInRange = false;
+        // When each waiting step can really go out: a sequence sends one step at a time, so a later step
+        // never goes before the current one (+ its interval), even if its stored date is in the past
+        const projected = inst.status === 'ACTIVE' ? projectWaitingSteps(inst, now, smsSequenceService.calculateStepIntervalHours) : {};
 
-        for (const st of steps) {
+        for (const [stIdx, st] of steps.entries()) {
             const isEmail = st.channel === 'email';
             if (channel === 'sms' && isEmail) continue;
             if (channel === 'email' && !isEmail) continue;
@@ -265,13 +295,13 @@ async function computeProspectionStats({
                         if (b) b.sms_failed++;
                     }
                 }
+            } else if (st.status === 'DEFERRED' && isEmail && ['ACTIVE', 'COMPLETED'].includes(inst.status)) {
+                // Email waiting in the email queue: spread over the next days at the daily email cap (below)
+                deferredEmails++;
             } else if ((st.status === 'PENDING' || st.status === 'SCHEDULED') && inst.status === 'ACTIVE') {
                 // Both statuses are waiting steps that the worker sends (isWaiting in sms-sequence-service)
-                const iso = toIso(st.scheduledFor);
-                const ymd = ymdOf(iso);
-                if (!ymd) continue;
-                // Overdue pending steps are bucketed into today (they will go out on the next tick)
-                const effectiveYmd = ymd < todayYmd ? todayYmd : ymd;
+                const effectiveYmd = projected[stIdx];
+                if (!effectiveYmd) continue;
                 if (effectiveYmd >= todayYmd && effectiveYmd <= forecastEndYmd) {
                     const fb = forecastMap[effectiveYmd];
                     if (isEmail) {
@@ -322,6 +352,20 @@ async function computeProspectionStats({
             }
         }
     });
+
+    // Queued emails go out at the daily email cap, after the email steps already planned that day
+    const emailCap = Math.max(1, Number(settings?.emailDailyCap) || 40);
+    let queueLeft = deferredEmails;
+    for (const k of forecastKeys) {
+        if (queueLeft <= 0) break;
+        const fb = forecastMap[k];
+        const take = Math.min(queueLeft, Math.max(0, emailCap - fb.emails));
+        fb.emails += take;
+        totals.emails_forecast_total += take;
+        if (k <= week7EndYmd) totals.emails_forecast_7d += take;
+        queueLeft -= take;
+    }
+    totals.emails_queued = deferredEmails;
 
     totals.prospects_contacted = contactedPhones.size;
     totals.sms_cost_usd = Number(totals.sms_cost_usd.toFixed(2));
@@ -421,6 +465,7 @@ async function saveDashboardKpiPrefs(prefs = {}) {
 
 module.exports = {
     computeProspectionStats,
+    projectWaitingSteps,
     getCustomCharts,
     saveCustomChart,
     deleteCustomChart,

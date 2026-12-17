@@ -4,6 +4,7 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, getDocs, query } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
 import '../services/uiService.js'; // the ERP's own dialogs (window.erpConfirm), never the browser's
+import { openUnifiedCallModal } from './lead_call_workspace.js?v=2';
 
 // Google Calendar routes require the signed-in staff token
 const gFetch = async (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${(await auth.currentUser?.getIdToken()) || localStorage.getItem('authToken')}` } });
@@ -512,7 +513,7 @@ function openEventDrawer(event) {
             <div class="qc-db">
                 <div class="qc-row"><span class="material-icons">schedule</span><div>${esc(when)}<small>${esc(dateLong)}</small></div></div>
                 ${p.prospectName ? `<div class="qc-row"><span class="material-icons">person</span><div>${esc(p.prospectName)}</div></div>` : ''}
-                ${p.prospectPhone ? `<div class="qc-row"><span class="material-icons">call</span><div><a href="tel:${esc(p.prospectPhone)}" style="color:var(--gold)">${esc(p.prospectPhone)}</a></div></div>` : ''}
+                ${p.prospectPhone ? `<div class="qc-row"><span class="material-icons">call</span><div><button type="button" data-call-prospect style="background:none;border:none;padding:0;color:var(--gold);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline;" title="Appeler depuis l'ERP (Twilio WebRTC)">${esc(p.prospectPhone)}</button></div></div>` : ''}
                 ${p.location ? `<div class="qc-row"><span class="material-icons">place</span><div>${esc(p.location)}</div></div>` : ''}
                 ${p.remindersActive ? `<div class="qc-row"><span class="material-icons" style="color:var(--gold)">notifications_active</span><div>Rappels texto actifs<small>24 h avant, 1 h avant et à l'heure</small></div></div>` : ''}
                 ${meet ? `<a class="qc-btn gold" href="${meet}" target="_blank" rel="noopener" style="align-self:flex-start;text-decoration:none"><span class="material-icons">videocam</span>Rejoindre Google Meet</a>` : ''}
@@ -539,6 +540,13 @@ function openEventDrawer(event) {
     host.querySelector('[data-x]').onclick = closeCalModal;
     const onKey = (e) => { if (e.key === 'Escape') { closeCalModal(); document.removeEventListener('keydown', onKey); } };
     document.addEventListener('keydown', onKey);
+    host.querySelector('[data-call-prospect]')?.addEventListener('click', () => openUnifiedCallModal({
+        id: p.leadId || null,
+        phone: p.prospectPhone,
+        business_name: p.prospectName || cleanTitle(event.title),
+        dm_name: p.prospectName || '',
+        email: p.prospectEmail || ''
+    }));
     host.querySelector('[data-edit]')?.addEventListener('click', () => window.openEditEventModal(eventId));
     host.querySelector('[data-del]')?.addEventListener('click', () => { host.querySelector('#cal-delete-confirm-box').style.display = 'block'; });
     host.querySelector('[data-del-no]')?.addEventListener('click', () => { host.querySelector('#cal-delete-confirm-box').style.display = 'none'; });

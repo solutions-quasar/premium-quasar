@@ -42,6 +42,27 @@ function quickIntent(messages) {
     return null;
 }
 
+/**
+ * "Yes" to OUR demo offer, decided without the AI: the prospect's last message is a short yes / show me / send it,
+ * and the Quasar message just before it offered the demo (send, show, check it out, a call to show it).
+ * A "yes" to "are you still open?" or to anything else is left to the AI.
+ */
+const DEMO_YES_RE = /^(?:(?:yes|yeah|yea|yep|yup|ya|sure|ok|okay|k|of course|absolutely|definitely|why not|sounds good|go ahead|please do|please|yes please|yes you can|sure you can|you can|show me|send it|send it over|send me|send me the (?:demo|link)|let'?s see|let me see|i'?d like to see|i want to see|interested|s[ií]|claro|dale|por supuesto|me interesa|m[uú]estrame|mu[eé]strame|env[ií]ame|env[ií]alo|oui|ouais|d'?accord|bien s[uû]r|avec plaisir|montrez[- ]moi|montre[- ]moi|envoyez|envoyez[- ]la|envoie|envoie[- ]la|int[ée]ress[ée]e?)[\s,.!]*)+(?:thanks?|thank you|thx|ty|merci|gracias|please|svp|stp)?[\s.!🙂😊👍🙏]*$/iu;
+const DEMO_OFFER_RE = /\b(?:demo|d[ée]mo|demostraci[oó]n|show you|show it|i show you|check it out|take a look|send (?:it|you|the)|can i send|want me to send|te (?:lo )?muestro|te (?:lo )?env[ií]o|le (?:muestro|env[ií]o)|vous (?:la |le )?montre|vous (?:la |l')?envoie|vous montrer|voir (?:la|une) (?:d[ée]mo|simulation)|simulation)\b/iu;
+const OPENER_RE = /still open|open for business|taking new clients|encore ouverts?|toujours ouverts?|siguen abiertos|est[aá]n abiertos/i;
+
+function isDemoYes(messages) {
+    const msgs = (messages || []).filter(m => textOf(m));
+    let i = msgs.length - 1;
+    if (i < 0 || roleOf(msgs[i]) !== 'prospect') return false;
+    const reply = textOf(msgs[i]);
+    if (reply.length > 60 || !DEMO_YES_RE.test(reply.trim())) return false;
+    while (i >= 0 && roleOf(msgs[i]) === 'prospect') i--; // the Quasar message the prospect answered
+    if (i < 0) return false;
+    const ours = textOf(msgs[i]);
+    return DEMO_OFFER_RE.test(ours) && !OPENER_RE.test(ours);
+}
+
 const SYSTEM_PROMPT = `You classify SMS / email conversations between Solutions Quasar (a web agency selling demo websites, AI assistants and booking software to small businesses) and a prospect business.
 Judge the prospect's CURRENT stance toward Quasar's offer, using the whole conversation (later messages weigh more).
 
@@ -53,6 +74,8 @@ Intents:
 - AUTO_REPLY: only automatic messages, out-of-office notices or emoji / "Loved …" reactions.
 
 Rules: politeness is not interest. A prospect who believes we are a customer is NEUTRAL. A refusal after earlier interest is NOT_INTERESTED. A price question about Quasar's offer is INTERESTED only if they also engage; a bare "how much?" is INTERESTED with confidence about 0.6.
+Read a short answer ("yes", "ok", "sure", "sí", "oui") against Quasar's LAST question: yes to "can I show / send you the demo?" is INTERESTED; yes to "are you still open?" is NEUTRAL.
+"acceptsDemo" is true only when the prospect's latest messages say yes to seeing or receiving the demo Quasar offered, or ask to see / receive it ("show me", "send it", "send me the link", gives an email for it, "sí, envíamelo", "oui montrez-moi"). False for questions only (who is this, price), small talk, a customer request, or any refusal.
 Answer in JSON. "reason" is one short sentence in French quoting what the prospect said.`;
 
 const SCHEMA = {
@@ -64,9 +87,10 @@ const SCHEMA = {
         properties: {
             intent: { type: 'string', enum: INTENTS },
             confidence: { type: 'number' },
-            reason: { type: 'string' }
+            reason: { type: 'string' },
+            acceptsDemo: { type: 'boolean' }
         },
-        required: ['intent', 'confidence', 'reason']
+        required: ['intent', 'confidence', 'reason', 'acceptsDemo']
     }
 };
 
@@ -88,6 +112,10 @@ function transcript(messages, max = 16) {
 async function classifyReply({ messages, companyName = '', client = null, model = DEFAULT_MODEL } = {}) {
     const quick = quickIntent(messages);
     if (quick) return quick;
+    if (isDemoYes(messages)) {
+        const last = textOf([...messages].reverse().find(m => roleOf(m) === 'prospect' && textOf(m)));
+        return { intent: 'INTERESTED', confidence: 0.9, acceptsDemo: true, reason: `Dit oui à la démo proposée : « ${last.slice(0, 80)} ».`, source: 'rules' };
+    }
 
     const openai = client || (process.env.OPENAI_API_KEY ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY }) : null);
     if (!openai) return { intent: 'NEUTRAL', confidence: 0, reason: 'Classification IA indisponible : réponse à qualifier.', source: 'fallback' };
@@ -106,7 +134,7 @@ async function classifyReply({ messages, companyName = '', client = null, model 
         const out = JSON.parse(res.choices?.[0]?.message?.content || '{}');
         const intent = INTENTS.includes(out.intent) ? out.intent : 'NEUTRAL';
         const confidence = Math.max(0, Math.min(1, Number(out.confidence) || 0));
-        return { intent, confidence, reason: String(out.reason || '').slice(0, 300), source: 'ai', model };
+        return { intent, confidence, acceptsDemo: out.acceptsDemo === true && intent === 'INTERESTED', reason: String(out.reason || '').slice(0, 300), source: 'ai', model };
     } catch (e) {
         console.warn('[ReplyIntent] Classification failed:', e.message);
         return { intent: 'NEUTRAL', confidence: 0, reason: 'Classification IA en erreur : réponse à qualifier.', source: 'fallback' };
@@ -144,4 +172,26 @@ function intentFields(result, nowIso = new Date().toISOString()) {
     };
 }
 
-module.exports = { classifyReply, statusForIntent, intentFields, quickIntent, isReaction, isAutoReply, INTENTS, DEFAULT_MODEL, MIN_CONFIDENCE };
+/**
+ * Does this reply deserve an alert to Ben (SMS / email / ERP pop-up)? Only clear dead ends are muted:
+ * auto-replies / reactions, and a refusal the AI is certain about (≥ 0.98). Everything else alerts,
+ * including questions, neutral answers, low-confidence calls and an unclassified reply: better a
+ * useless alert than a missed interested lead. (STOP / plain-words opt-outs never reach this: no alert.)
+ */
+const MUTE_REFUSAL_CONFIDENCE = 0.98; // 0.9-0.95 = soft no ("redesign planned in January", "too expensive"): still alerted
+function shouldAlertOnReply(result) {
+    if (!result || !result.intent) return true;
+    if (result.intent === 'AUTO_REPLY') return false;
+    if (result.intent === 'NOT_INTERESTED' && Number(result.confidence) >= MUTE_REFUSAL_CONFIDENCE) return false;
+    return true;
+}
+
+/**
+ * Start the draft demo now? Yes when the prospect accepted the demo (rule or AI), so it is being built while
+ * we ask for their email. Never on a reply alone: the reply must be INTERESTED and accept the demo itself.
+ */
+function shouldStartDraftDemo(result) {
+    return !!result && result.acceptsDemo === true && result.intent === 'INTERESTED' && Number(result.confidence) >= MIN_CONFIDENCE;
+}
+
+module.exports = { shouldStartDraftDemo, isDemoYes, shouldAlertOnReply, MUTE_REFUSAL_CONFIDENCE, classifyReply, statusForIntent, intentFields, quickIntent, isReaction, isAutoReply, INTENTS, DEFAULT_MODEL, MIN_CONFIDENCE };

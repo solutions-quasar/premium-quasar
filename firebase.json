@@ -27,10 +27,45 @@
       "**/.*",
       "**/node_modules/**",
       "erp/backend/**",
+      "scripts/**",
       ".claude/**",
       ".git/**"
     ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Strict-Transport-Security",
+            "value": "max-age=31536000; includeSubDomains; preload"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "strict-origin-when-cross-origin"
+          }
+        ]
+      },
+      {
+        "source": "{/,/fr/**,/websites.html,/apps.html,/ai.html,/marketing.html,/seo-growth.html,/mobile.html,/pricing,/pricing.html,/about.html,/clients.html,/privacy.html,/terms.html,/website-redesign,/website-redesign.html}",
+        "headers": [
+          {
+            "key": "Cross-Origin-Opener-Policy",
+            "value": "same-origin"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self'; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+          }
+        ]
+      },
       {
         "source": "/book/**",
         "headers": [
@@ -45,7 +80,7 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, no-store, must-revalidate"
+            "value": "public, max-age=0, must-revalidate"
           }
         ]
       },
@@ -54,7 +89,16 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache, no-store, must-revalidate"
+            "value": "public, max-age=0, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "/fr/",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=0, must-revalidate"
           }
         ]
       },
@@ -99,12 +143,51 @@
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "no-cache"
+            "value": "public, max-age=86400, must-revalidate"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(webp|avif|png|jpg|jpeg|svg|ico|woff2|mp4|vtt)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=2592000, immutable"
           }
         ]
       }
     ],
+    "redirects": [
+      {
+        "source": "/index.html",
+        "destination": "/",
+        "type": 301
+      },
+      {
+        "source": "/fr/index.html",
+        "destination": "/fr/",
+        "type": 301
+      },
+      {
+        "source": "/privacy",
+        "destination": "/privacy.html",
+        "type": 301
+      },
+      {
+        "source": "/terms",
+        "destination": "/terms.html",
+        "type": 301
+      }
+    ],
     "rewrites": [
+      {
+        "source": "/fr/tarifs",
+        "destination": "/fr/tarifs.html"
+      },
+      {
+        "source": "/website-redesign",
+        "destination": "/website-redesign.html"
+      },
       {
         "source": "/pricing",
         "destination": "/pricing.html"
