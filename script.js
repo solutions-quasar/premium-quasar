@@ -97,14 +97,12 @@ const CONFIG = {
         address: { en: "Quebec & New Brunswick, Canada", fr: "Québec & Nouveau-Brunswick, Canada" },
         offices: [
             {
-                name: { en: "Quebec Office", fr: "Bureau de Québec" },
-                address: "131 Rue Montambault, Deschambault, QC G0A 1S0",
-                mapUrl: "https://www.google.com/maps/search/?api=1&query=131+Rue+Montambault+Deschambault+QC+G0A+1S0"
+                name: { en: "Service Area", fr: "Zone de service" },
+                address: { en: "Canada & United States — 100% Online", fr: "Canada & États-Unis — 100 % en ligne" }
             },
             {
-                name: { en: "New Brunswick Office", fr: "Bureau du Nouveau-Brunswick" },
-                address: "1611 Route 950, Trois-Ruisseaux, NB E4N 2Y7",
-                mapUrl: "https://www.google.com/maps/search/?api=1&query=1611+Route+950+Trois-Ruisseaux+NB+E4N+2Y7"
+                name: { en: "Based in Canada", fr: "Basés au Canada" },
+                address: { en: "Quebec & New Brunswick", fr: "Québec & Nouveau-Brunswick" }
             }
         ],
     },

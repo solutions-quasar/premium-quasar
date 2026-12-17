@@ -27,7 +27,7 @@
                 metrics: { lcpVal: '≤ 2,5 s', lcp: 'Cible LCP mobile', redirects: 'Redirections SEO', bilingual: 'Bilingue inclus' }
             },
             trust: [
-                { title: 'Bureaux au QC & NB', desc: 'Deschambault (QC) & Trois-Ruisseaux (NB)' },
+                { title: 'Basés au QC & NB', desc: '100 % en ligne — Canada & États-Unis' },
                 { title: 'Code sur mesure', desc: 'Sans thèmes lourds ni surcharge de plugins' },
                 { title: 'GA4 + Search Console', desc: 'Suivi complet + bilan inclus à 30 jours' },
                 { title: 'Prix fixe clair', desc: 'Aucun frais caché, hébergement 49 $/mois' }
@@ -203,7 +203,7 @@
                 metrics: { lcpVal: '≤ 2.5s', lcp: 'Mobile LCP target', redirects: 'SEO redirects', bilingual: 'Bilingual included' }
             },
             trust: [
-                { title: 'QC & NB Offices', desc: 'Deschambault (QC) & Trois-Ruisseaux (NB)' },
+                { title: 'Based in QC & NB', desc: '100% Online — Canada & United States' },
                 { title: 'Custom-Coded', desc: 'No bloated templates or heavy plugin stacks' },
                 { title: 'GA4 + Search Console', desc: 'Full tracking setup + 30-day performance report' },
                 { title: 'Clear Fixed Price', desc: 'No hidden fees, managed hosting $49/mo' }
