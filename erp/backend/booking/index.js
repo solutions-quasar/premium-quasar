@@ -27,6 +27,157 @@ const { db } = require('../firebase-admin');
 const accounts = require('./accounts');
 
 const PUBLIC = process.env.PUBLIC_APP_URL || 'https://solutionsquasar.ca';
+const BOOKING_CLIENT_TOKEN = process.env.BOOKING_CLIENT_TOKEN || 'pq-booking-v1';
+const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
+const TURNSTILE_SECRET_KEY = process.env.TURNSTILE_SECRET_KEY || '';
+const CYRILLIC_RE = /[А-Яа-яЁё]/;
+const SPAM_LINK_RE = /(https?:\/\/|www\.|bit\.ly|tinyurl\.com|t\.me\/|wa\.me\/)/i;
+const DISPOSABLE_DOMAINS = new Set([
+    'mailinator.com', 'guerrillamail.com', 'guerrillamail.org', 'tempmail.com', 'temp-mail.org',
+    '10minutemail.com', 'yopmail.com', 'sharklasers.com', 'trashmail.com', 'throwawaymail.com',
+    'getnada.com', 'dispostable.com', 'fakeinbox.com', 'maildrop.cc', 'mohmal.com', 'burnermail.io'
+]);
+const normPhone = (p) => String(p || '').replace(/\D/g, '');
+const isNorthAmericaPhone = (p) => { const d = normPhone(p); return d.length === 10 || (d.length === 11 && d.startsWith('1')); };
+const hashVal = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+const isDisposableEmail = (e) => DISPOSABLE_DOMAINS.has(String(e || '').split('@')[1]?.toLowerCase() || '');
+
+function isBotPayload(body = {}, { hasLink = false } = {}) {
+    if (body.website) return true; // honeypot
+    const elapsed = Number(body.elapsedMs);
+    if (!hasLink && Number.isFinite(elapsed) && elapsed >= 0 && elapsed < 2500) return true; // filled faster than human
+    const fields = [body.name, body.company, body.message].map(v => String(v || ''));
+    if (fields.some(f => CYRILLIC_RE.test(f))) return true;
+    if ([body.name, body.company].some(f => SPAM_LINK_RE.test(String(f || '')))) return true;
+    return false;
+}
+
+async function verifyTurnstile(tokenVal, ip) {
+    if (!TURNSTILE_SECRET_KEY) return true;
+    if (!tokenVal || typeof tokenVal !== 'string') throw err('captcha_required', 400);
+    try {
+        const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ secret: TURNSTILE_SECRET_KEY, response: tokenVal, ...(ip ? { remoteip: ip } : {}) })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!data.success) throw err('captcha_failed', 403);
+        return true;
+    } catch (e) {
+        if (e.status) throw e;
+        console.warn('[Booking] Turnstile verification error:', e.message);
+        throw err('captcha_failed', 403);
+    }
+}
+
+async function checkActiveDuplicate({ email, phone }) {
+    const nowIso = new Date().toISOString();
+    const byEmail = await db.collection('appointments')
+        .where('prospectEmail', '==', email)
+        .where('status', '==', 'confirmed')
+        .limit(10).get();
+    if (byEmail.docs.some(d => String(d.data().appointmentTime || '') > nowIso)) {
+        throw err('already_booked', 409);
+    }
+    const cleanP = normPhone(phone);
+    if (cleanP.length >= 10) {
+        const byPhone = await db.collection('appointments')
+            .where('prospectPhone', '==', phone)
+            .where('status', '==', 'confirmed')
+            .limit(10).get();
+        if (byPhone.docs.some(d => String(d.data().appointmentTime || '') > nowIso)) {
+            throw err('already_booked', 409);
+        }
+    }
+}
+
+async function checkPersistentIpLimit(ip) {
+    if (!ip) return;
+    const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+    const recent = await db.collection('appointments')
+        .where('ip', '==', str(ip, 60))
+        .limit(20).get();
+    const count = recent.docs.filter(d => String(d.data().created_at || '') >= since).length;
+    if (count >= 2) throw err('rate_limit', 429);
+}
+
+async function requestOtp(body = {}, { ip = '' } = {}) {
+    const c = await context({ type: body.type, member: body.member, l: body.l });
+    if (c.link) return { ok: true, required: false };
+    if (isBotPayload(body, { hasLink: false })) return { ok: true, sent: true }; // silent fake success for bots
+    const email = str(body.email, 160).toLowerCase();
+    const lang = body.lang === 'fr' ? 'fr' : 'en';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw err('email');
+    if (isDisposableEmail(email)) throw err('disposable_email');
+    await verifyTurnstile(body.turnstileToken, ip);
+    await checkActiveDuplicate({ email, phone: str(body.phone, 40) });
+    await checkPersistentIpLimit(ip);
+
+    const key = hashVal(email);
+    const ref = db.collection('booking_otps').doc(key);
+    const now = Date.now();
+    const prev = await ref.get();
+    if (prev.exists) {
+        const d = prev.data();
+        if (d.lastSentAt && now - d.lastSentAt < 45e3) throw err('otp_cooldown', 429);
+        const recentSends = (d.sentTimes || []).filter(t => now - t < 15 * 60e3);
+        if (recentSends.length >= 2) throw err('rate_limit', 429);
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    const sentTimes = prev.exists ? (prev.data().sentTimes || []).filter(t => now - t < 15 * 60e3) : [];
+    sentTimes.push(now);
+    await ref.set({
+        codeHash: hashVal(`${email}:${code}`),
+        expiresAt: now + 10 * 60e3,
+        attempts: 0,
+        lastSentAt: now,
+        sentTimes,
+        ip: str(ip, 60)
+    });
+
+    const fr = lang === 'fr';
+    const mail = await require('../email-alert-service').sendAdminAlertEmail({
+        to: email,
+        subject: fr ? `Votre code de vérification : ${code} · Solutions Quasar` : `Your verification code: ${code} · Solutions Quasar`,
+        title: fr ? `Code de vérification : ${code}` : `Verification code: ${code}`,
+        badgeText: fr ? 'Vérification rendez-vous' : 'Booking verification',
+        badgeColor: '#DFAB3A',
+        snippet: fr
+            ? 'Entrez ce code à 6 chiffres sur la page de réservation pour confirmer votre appel découverte. Ce code expire dans 10 minutes.'
+            : 'Enter this 6-digit code on the booking page to confirm your discovery call. This code expires in 10 minutes.',
+        ctaUrl: null,
+        ctaText: ''
+    });
+    if (!mail?.success) throw err('otp_send_failed', 502);
+    return { ok: true, sent: true, expiresInSec: 600 };
+}
+
+async function verifyOtp(email, otpCode) {
+    const clean = String(otpCode || '').replace(/\D/g, '');
+    if (clean.length !== 6) throw err('otp_invalid', 400);
+    const ref = db.collection('booking_otps').doc(hashVal(email));
+    const snap = await ref.get();
+    if (!snap.exists) throw err('otp_expired', 400);
+    const d = snap.data();
+    if (Date.now() > Number(d.expiresAt || 0)) {
+        await ref.delete().catch(() => { });
+        throw err('otp_expired', 400);
+    }
+    if ((d.attempts || 0) >= 5) {
+        await ref.delete().catch(() => { });
+        throw err('otp_locked', 429);
+    }
+    const expected = Buffer.from(String(d.codeHash || ''), 'hex');
+    const actual = Buffer.from(hashVal(`${email}:${clean}`), 'hex');
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+        await ref.update({ attempts: (d.attempts || 0) + 1 }).catch(() => { });
+        throw err('otp_invalid', 400);
+    }
+    await ref.delete().catch(() => { });
+    return true;
+}
 const str = (v, max = 300) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ').trim().slice(0, max);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const err = (msg, status = 400) => Object.assign(new Error(msg), { status });
@@ -242,6 +393,8 @@ async function pageData(q) {
         members: cands.map(publicMember), fixedMember: c.memberKey && cands.length === 1 ? publicMember(cands[0]) : null,
         prefill: { ...(c.link?.prefill || {}), ...(demo && !c.link?.prefill?.company ? { company: demo.name } : {}) },
         lang: c.link?.lang || null,
+        requireOtp: !c.link,
+        turnstileSiteKey: TURNSTILE_SITE_KEY || null,
         manage: c.appt ? {
             status: c.appt.status, start: c.appt.appointmentTime, end: c.appt.endTime, name: c.appt.prospectName, host: c.appt.hostName || 'Solutions Quasar',
             meetLink: c.appt.meetLink || '', location: c.appt.location || 'meet', canChange: c.appt.status === 'confirmed' && Date.parse(c.appt.appointmentTime) > Date.now() + 3600e3
@@ -278,16 +431,37 @@ async function pickMember(ids) {
 const fmt = (t, tz, lang) => new Date(t).toLocaleString(lang === 'fr' ? 'fr-CA' : 'en-CA', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
 async function book(body, { ip }) {
-    if (body.website) throw err('bad_request'); // honeypot
-    const name = str(body.name, 120), email = str(body.email, 160).toLowerCase(), phone = str(body.phone, 40), company = str(body.company, 160), message = str(body.message, 1500);
+    const c = await context({ type: body.type, member: body.member, l: body.l });
+    const type = c.type;
     const lang = body.lang === 'fr' ? 'fr' : 'en';
+    const start = Date.parse(body.start);
+    if (isBotPayload(body, { hasLink: !!c.link })) {
+        // Silent fake 200 OK for bots so they don't retry, without creating any calendar event or sending emails/SMS
+        const fakeStart = Number.isFinite(start) ? start : Date.now() + 86400e3;
+        return {
+            ok: true,
+            start: new Date(fakeStart).toISOString(),
+            end: new Date(fakeStart + type.duration * 60e3).toISOString(),
+            host: 'Solutions Quasar',
+            meetLink: '',
+            location: type.location,
+            manage: token(12),
+            type: lang === 'fr' ? type.name_fr : type.name_en
+        };
+    }
+    const name = str(body.name, 120), email = str(body.email, 160).toLowerCase(), phone = str(body.phone, 40), company = str(body.company, 160), message = str(body.message, 1500);
     const tz = validTz(body.tz) ? body.tz : 'America/Moncton';
     if (name.length < 2) throw err('name');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw err('email');
-    const start = Date.parse(body.start);
+    if (isDisposableEmail(email)) throw err('disposable_email');
     if (!Number.isFinite(start)) throw err('slot');
-    const c = await context({ type: body.type, member: body.member, l: body.l });
-    const type = c.type;
+
+    if (!c.link) {
+        await verifyOtp(email, body.otpCode);
+        await checkPersistentIpLimit(ip);
+    }
+    await checkActiveDuplicate({ email, phone });
+
     const cands = candidates(type, c.members, c.memberKey);
     const free = (await freeSlots(type, cands, { only: start })).get(start) || [];
     if (!free.length) throw err('slot_taken', 409);
@@ -310,7 +484,7 @@ async function book(body, { ip }) {
             memberId, hostName: m.name, hostEmail: m.email, typeId: type.id, typeName: lang === 'fr' ? type.name_fr : type.name_en, location: type.location,
             status: 'confirmed', source: 'booking_page', linkToken: c.link?.id || null, manageToken, ip: str(ip, 60),
             meetLink: '', google_calendar_synced: false, google_event_id: null,
-            reminders: phone ? reminders(start) : {}, created_at: new Date().toISOString()
+            reminders: (phone && isNorthAmericaPhone(phone)) ? reminders(start) : {}, created_at: new Date().toISOString()
         });
     });
 
@@ -467,14 +641,23 @@ function mountBooking(app, { verifyToken }) {
         try { res.json({ success: true, ...(await fn(req)) }); }
         catch (e) { if (!e.status || e.status >= 500) console.error('[Booking]', e.message); res.status(e.status || 400).json({ success: false, error: e.message }); }
     };
-    const pub = (max) => (req, res, next) => (limited(`${req.path.split('/')[1]}:${ipOf(req)}`, max, 3600e3) ? res.status(429).json({ success: false, error: 'rate_limit' }) : next());
+    const pub = (max, winMs = 3600e3) => (req, res, next) => (limited(`${req.path.split('/')[1]}:${ipOf(req)}`, max, winMs) ? res.status(429).json({ success: false, error: 'rate_limit' }) : next());
+    const guardClient = (req, res, next) => {
+        if (req.get('x-quasar-client') !== BOOKING_CLIENT_TOKEN) return res.status(403).json({ success: false, error: 'forbidden' });
+        const origin = req.get('origin') || req.get('referer') || '';
+        if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|(?:www\.)?solutionsquasar\.ca|quasar-erp-b26d5\.web\.app)(:|\/|$)/i.test(origin)) {
+            return res.status(403).json({ success: false, error: 'forbidden' });
+        }
+        return next();
+    };
     const staff = (req, res, next) => (req.user?.staff === true ? next() : res.status(403).json({ success: false, error: 'Réservé à l\'équipe.' }));
 
     r.get('/page', pub(120), handle(req => pageData(req.query)));
     r.get('/slots', pub(120), handle(req => slotsData(req.query)));
-    r.post('/book', pub(8), handle(req => book(req.body || {}, { ip: ipOf(req) })));
-    r.post('/manage/:token/cancel', pub(10), handle(req => manageAction(req.params.token, 'cancel', req.body || {})));
-    r.post('/manage/:token/reschedule', pub(10), handle(req => manageAction(req.params.token, 'reschedule', req.body || {})));
+    r.post('/otp', guardClient, pub(4, 15 * 60e3), handle(req => requestOtp(req.body || {}, { ip: ipOf(req) })));
+    r.post('/book', guardClient, pub(5, 3600e3), handle(req => book(req.body || {}, { ip: ipOf(req) })));
+    r.post('/manage/:token/cancel', guardClient, pub(10), handle(req => manageAction(req.params.token, 'cancel', req.body || {})));
+    r.post('/manage/:token/reschedule', guardClient, pub(10), handle(req => manageAction(req.params.token, 'reschedule', req.body || {})));
 
     r.post('/links', verifyToken, staff, handle(req => createLink(req.body || {}, req.user)));
     r.get('/members/:id/connect', verifyToken, staff, handle(req => connectUrl(str(req.params.id, 60), req)));
