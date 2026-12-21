@@ -8,9 +8,10 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-// Default since 2026-11-30: dark glass, floating pill
-export const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };
+// Default since 2026-12-18: no bar, only the buttons (style none)
+export const MBAR_DEFAULTS = { style: 'none', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };
 const PRESETS = [
+    [['Boutons seuls (sans fond)', 'Buttons only (no background)'], { style: 'none', opacity: 72, blur: 24, shape: 'float', radius: 40, border: false, shadow: 'none' }],
     [['Givré pleine largeur (ancien)', 'Frosted full width (old)'], { style: 'light', opacity: 90, blur: 16, shape: 'edge', radius: 0, border: true, shadow: 'none' }],
     [['Verre clair flottant', 'Floating light glass'], { style: 'glass-light', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' }],
     [['Verre sombre flottant', 'Floating dark glass'], { style: 'glass-dark', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft' }],
@@ -64,12 +65,13 @@ export function mountMbar(root, { state, demo, persist }) {
     // Small phone mock-up: same colours as the site
     const preview = () => {
         const m = M(), d = demo(), primary = hex(d.primaryColor, '#C9A84C'), custom = hex(m.color, '#0F1416');
-        const base = { light: '#ffffff', white: '#ffffff', 'glass-light': '#ffffff', dark: '#0F1216', 'glass-dark': '#0F1216', brand: primary, custom }[m.style] || '#ffffff';
-        const dark = ['dark', 'glass-dark'].includes(m.style) || (m.style === 'brand' && isDark(primary)) || (m.style === 'custom' && isDark(custom));
+        const base = { light: '#ffffff', white: '#ffffff', 'glass-light': '#ffffff', dark: '#0F1216', 'glass-dark': '#0F1216', none: '#0F1216', brand: primary, custom }[m.style] || '#ffffff';
+        const none = m.style === 'none';
+        const dark = ['dark', 'glass-dark', 'none'].includes(m.style) || (m.style === 'brand' && isDark(primary)) || (m.style === 'custom' && isDark(custom));
         const r = m.radius >= 40 ? 999 : m.radius, float = m.shape === 'float';
         const line = dark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.1)';
         const shadow = { none: 'none', soft: float ? '0 -6px 20px -8px rgba(0,0,0,.35)' : '0 -6px 18px -10px rgba(0,0,0,.3)', strong: float ? '0 -10px 28px -6px rgba(0,0,0,.5)' : '0 -8px 26px -6px rgba(0,0,0,.45)' }[m.shadow] || 'none';
-        const bar = [
+        const bar = none ? (float ? 'left:8px;right:8px;bottom:0' : 'left:0;right:0;bottom:0') : [
             float ? 'left:8px;right:8px;bottom:0' : 'left:0;right:0;bottom:0',
             `background:color-mix(in srgb, ${base} ${m.opacity}%, transparent)`,
             `backdrop-filter:blur(${m.blur}px);-webkit-backdrop-filter:blur(${m.blur}px)`,
@@ -77,7 +79,8 @@ export function mountMbar(root, { state, demo, persist }) {
             m.border ? (float ? `border:1px solid ${line};border-bottom:0` : `border-top:1px solid ${line}`) : '',
             `box-shadow:${shadow}`
         ].join(';');
-        const light = dark ? 'background:rgba(255,255,255,.14);color:#fff' : (m.style === 'brand' ? 'background:rgba(255,255,255,.35);color:#111' : 'background:rgba(0,0,0,.06);color:#111');
+        const glass = `background:color-mix(in srgb, #0F1216 ${Math.max(m.opacity, 72)}%, transparent);backdrop-filter:blur(${m.blur}px);border:1px solid rgba(255,255,255,.14);color:#fff;box-shadow:0 6px 16px -8px rgba(0,0,0,.45)`;
+        const light = none ? glass : dark ? 'background:rgba(255,255,255,.14);color:#fff' : (m.style === 'brand' ? 'background:rgba(255,255,255,.35);color:#111' : 'background:rgba(0,0,0,.06);color:#111');
         const main = m.style === 'brand' ? `background:#fff;color:${primary}` : `background:${primary};color:#fff`;
         const img = d.heroImage ? `background-image:url('${esc(d.heroImage)}')` : 'background-image:linear-gradient(135deg,#d9d4cc,#8b8478)';
         // Layout: the hero's button (wide) + Call, or Call / Write (smart: as shown over the hero). The menu (☰)
@@ -88,7 +91,7 @@ export function mountMbar(root, { state, demo, persist }) {
             : m.layout === 'cta-menu' ? `<span style="${main};${cell}">${ctaTxt}</span>`
             : `<span style="${light}">${L('Appeler', 'Call')}</span><span style="${light}">${L('Écrire', 'Write')}</span>`;
         const cols = m.layout === 'cta-icons' ? '1fr 34px' : m.layout === 'cta-menu' ? '1fr' : '1fr 1fr';
-        const menuBg = `background:color-mix(in srgb, ${base} ${m.opacity}%, transparent);backdrop-filter:blur(${m.blur}px);border:1px solid ${line};color:${dark ? '#fff' : '#111'}`;
+        const menuBg = `background:color-mix(in srgb, ${base} ${none ? Math.max(m.opacity, 72) : m.opacity}%, transparent);backdrop-filter:blur(${m.blur}px);border:1px solid ${line};color:${dark ? '#fff' : '#111'}`;
         const burger = `<span style="position:absolute;right:8px;bottom:8px;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.8rem;box-shadow:0 6px 16px -8px rgba(0,0,0,.45);${menuBg}">☰</span>`;
         return `<div class="dmb-pv" style="${img}"><div class="dmb-pv-bar" style="${bar.replace(/right:\d+px/, `right:${float ? 50 : 44}px`)};grid-template-columns:${cols}">${btns}</div>${burger}</div>`;
     };
@@ -109,7 +112,7 @@ export function mountMbar(root, { state, demo, persist }) {
             <div class="dmb-chips">${PRESETS.map(([n], i) => `<button type="button" data-preset="${i}">${esc(L(...n))}</button>`).join('')}</div>
             ${preview()}
             <div class="dmb-row">
-                ${sel('style', L('Fond', 'Background'), [['light', L('Couleur de la page (givré)', 'Page colour (frosted)')], ['white', L('Blanc', 'White')], ['glass-light', L('Verre clair', 'Light glass')], ['dark', L('Sombre', 'Dark')], ['glass-dark', L('Verre sombre', 'Dark glass')], ['brand', L('Couleur de la marque', 'Brand colour')], ['custom', L('Couleur personnalisée', 'Custom colour')]])}
+                ${sel('style', L('Fond', 'Background'), [['light', L('Couleur de la page (givré)', 'Page colour (frosted)')], ['white', L('Blanc', 'White')], ['glass-light', L('Verre clair', 'Light glass')], ['dark', L('Sombre', 'Dark')], ['glass-dark', L('Verre sombre', 'Dark glass')], ['none', L('Aucun (boutons seuls)', 'None (buttons only)')], ['brand', L('Couleur de la marque', 'Brand colour')], ['custom', L('Couleur personnalisée', 'Custom colour')]])}
                 ${m.style === 'custom' ? `<div class="dmb-f"><label>${L('Couleur', 'Colour')}</label><input type="color" data-k="color" value="${esc(hex(m.color, '#0F1416'))}"></div>` : ''}
                 ${rng('opacity', L('Opacité', 'Opacity'), 20, 100, v => `${v} %`)}
                 ${rng('blur', L('Flou (effet verre)', 'Blur (glass effect)'), 0, 40, v => `${v} px`)}

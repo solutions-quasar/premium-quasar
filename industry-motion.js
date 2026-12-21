@@ -14,17 +14,51 @@
   scenes.forEach(function (s) { io.observe(s); });
 })();
 
-// Phones: the CTA stays at the bottom of the screen once the hero button has scrolled away, and steps aside
-// while the contact form or the example demo buttons are on screen (one gold CTA visible at a time).
+// The hero button becomes the floating CTA: when it scrolls up under the header it glides down to the bottom of the
+// screen (and back up into the hero when the visitor returns to the top). The floating CTA steps aside while the
+// contact form or the example demo buttons are on screen (one gold CTA visible at a time).
+// Reduced motion: no glide, the floating CTA simply fades in and out.
 (function () {
   var cta = document.querySelector('[data-sticky]');
-  var hero = document.querySelector('.ind-hero');
+  var heroBtn = document.querySelector('.ind-hero .btn-primary');
   var contact = document.getElementById('contact');
-  if (!cta || !hero || !('IntersectionObserver' in window)) return;
+  if (!cta || !heroBtn || !('IntersectionObserver' in window)) return;
   var demoBtns = document.querySelector('.ind-demo-btns');
-  var heroOn = true, contactOn = false, demoOn = false;
-  var sync = function () { cta.classList.toggle('is-on', !heroOn && !contactOn && !demoOn); };
-  new IntersectionObserver(function (e) { heroOn = e[0].isIntersecting; sync(); }, { threshold: 0.15 }).observe(hero);
+  var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var heroOn = true, contactOn = false, demoOn = false, ready = false, flight = null;
+  var want = function () { return !heroOn && !contactOn && !demoOn; };
+  var sync = function () { if (!flight) cta.classList.toggle('is-on', want()); };
+
+  // down = hero button → floating spot; up = floating spot → hero button
+  function fly(down) {
+    if (flight) flight.finish();
+    var b = heroBtn.getBoundingClientRect();
+    cta.classList.add('is-on', 'is-flying');
+    var s = cta.getBoundingClientRect();
+    var end = getComputedStyle(cta).borderRadius, start = getComputedStyle(heroBtn).borderRadius;
+    var at = function (r, radius) { return { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: radius }; };
+    cta.style.right = 'auto'; cta.style.bottom = 'auto';
+    heroBtn.style.visibility = 'hidden';
+    var frames = [at(b, start), at(s, end)];
+    flight = cta.animate(down ? frames : frames.reverse(), { duration: 700, easing: 'cubic-bezier(.65,0,.35,1)' });
+    flight.onfinish = function () {
+      flight = null;
+      cta.classList.remove('is-flying');
+      cta.style.right = cta.style.bottom = '';
+      if (!down) { cta.classList.remove('is-on'); heroBtn.style.visibility = ''; }
+      sync();
+    };
+  }
+
+  var header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 80;
+  new IntersectionObserver(function (e) {
+    var was = heroOn;
+    heroOn = e[0].isIntersecting;
+    if (!ready || still || was === heroOn) { ready = true; return sync(); }
+    if (!heroOn && want()) fly(true);
+    else if (heroOn && cta.classList.contains('is-on')) fly(false);
+    else { heroBtn.style.visibility = ''; sync(); }
+  }, { rootMargin: '-' + header + 'px 0px 0px 0px' }).observe(heroBtn);
   if (contact) new IntersectionObserver(function (e) { contactOn = e[0].isIntersecting; sync(); }, { threshold: 0.05 }).observe(contact);
   if (demoBtns) new IntersectionObserver(function (e) { demoOn = e[0].isIntersecting; sync(); }, { rootMargin: '0px 0px -60px 0px' }).observe(demoBtns);
 })();

@@ -122,9 +122,9 @@ const CONFIG = {
         { label: { en: "Client Portal", fr: "Portail Client" }, href: "portal.html", icon: ICONS.user, topIcon: true } // topIcon: an icon next to the email in the desktop header
     ],
     hero: {
-        h1: { en: "Premium websites and apps for high standard businesses.", fr: "Sites web et applications premium pour entreprises exigeantes." },
+        h1: { en: "Websites That Bring Clients. Software That Saves Time.", fr: "Des sites web qui attirent des clients. Des logiciels qui vous font gagner du temps." },
         subhead: { en: "Fast, modern, mobile-first builds that convert.", fr: "Créations rapides, modernes et mobiles qui convertissent." },
-        cta: { en: "Book a Strategy Call", fr: "Réserver un Appel Stratégique" },
+        cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" },
         trust: { en: "Mobile-first • Performance-focused • Clean SEO foundations", fr: "Mobile d'abord • Axé sur la performance • Fondations SEO solides" },
         imageDesktop: "hero-desktop.png",
         imageMobile: "hero-desktop.png"
@@ -211,15 +211,15 @@ const CONFIG = {
     },
     about: {
         hero: {
-            subtitle: { en: "Who We Are", fr: "Qui Nous Sommes" },
-            h1: { en: "Building Digital Excellence for High-Standard Businesses", fr: "Créer l'Excellence Numérique pour les Entreprises Exigeantes" },
-            desc: { en: "We're a team of digital architects dedicated to creating premium web solutions that convert.", fr: "Nous sommes une équipe d'architectes numériques dédiés à créer des solutions web premium qui convertissent." }
+            subtitle: { en: "About Solutions Quasar", fr: "À propos de Solutions Quasar" },
+            h1: { en: "Canadian Web Design, Custom Software & AI Automation Agency", fr: "Agence canadienne de sites web, logiciels sur mesure et automatisation IA" },
+            desc: { en: "Based in Quebec and New Brunswick, we build fast bilingual websites, custom ERP software, and 24/7 AI assistants for businesses across Canada and the United States.", fr: "Basés au Québec et au Nouveau-Brunswick, nous concevons des sites web bilingues rapides, des logiciels ERP sur mesure et des assistants IA 24/7 pour les entreprises au Canada et aux États-Unis." }
         },
         story: {
-            subtitle: { en: "Our Story", fr: "Notre Histoire" },
-            title: { en: "Crafting Premium Digital Experiences", fr: "Créer des Expériences Numériques Premium" },
-            p1: { en: "Solutions Quasar was founded on a simple belief: businesses with high standards deserve digital solutions that match their excellence. We specialize in creating ultra-premium, mobile-first websites and applications for professionals who demand the best.", fr: "Solutions Quasar a été fondée sur une conviction simple : les entreprises exigeantes méritent des solutions numériques à la hauteur de leur excellence. Nous nous spécialisons dans la création de sites web et d'applications ultra-premium, mobiles d'abord, pour les professionnels qui exigent le meilleur." },
-            p2: { en: "Every project we undertake is built with meticulous attention to detail, combining cutting-edge technology with timeless design principles. We don't just build websites—we architect digital experiences that elevate brands and drive measurable results.", fr: "Chaque projet que nous entreprenons est construit avec une attention méticuleuse aux détails, combinant technologie de pointe et principes de design intemporels. Nous ne construisons pas seulement des sites web—nous concevons des expériences numériques qui élèvent les marques et génèrent des résultats mesurables." }
+            subtitle: { en: "How We Work", fr: "Notre approche" },
+            title: { en: "Custom Websites, ERP & AI Built for Real Business Growth", fr: "Sites web, ERP et IA conçus pour la croissance de votre entreprise" },
+            p1: { en: "Solutions Quasar was founded to give small and mid-sized businesses access to custom-coded websites, internal software, and practical AI automation without bloated templates or agency overhead.", fr: "Solutions Quasar a été fondée pour offrir aux PME des sites web codés sur mesure, des logiciels internes et une automatisation IA concrète, sans modèles lourds ni frais d'agence superflus." },
+            p2: { en: "Every project is engineered from the ground up for speed, search visibility, and daily time savings—connecting your website, lead capture, calendar booking, and operations into one reliable system.", fr: "Chaque projet est pensé dès le départ pour la vitesse, la visibilité sur Google et le gain de temps au quotidien — en reliant votre site web, la capture de prospects, la prise de rendez-vous et vos opérations." }
         },
         values: {
             subtitle: { en: "Our Values", fr: "Nos Valeurs" },
@@ -236,7 +236,6 @@ const CONFIG = {
             title: { en: "The People Behind the Work", fr: "Les Personnes Derrière le Travail" },
             members: [
                 { name: "Benjamin Sultan", role: { en: "Developer", fr: "Développeur" }, bio: { en: "Full-stack developer dedicated to building robust and scalable digital solutions.", fr: "Développeur full-stack dédié à la construction de solutions numériques robustes et évolutives." } },
-                { name: "Tim Rieg", role: { en: "Web and AI Consultant", fr: "Consultant Web et IA" }, bio: { en: "Specializing in frontend performance and creating seamless user experiences.", fr: "Spécialisé dans la performance frontend et la création d'expériences utilisateur fluides." } },
                 { name: "Mathieu Rieg", role: { en: "Admin Director", fr: "Directeur Administratif" }, bio: { en: "Overseeing strategic operations and ensuring the highest standards of service delivery.", fr: "Supervision des opérations stratégiques et garantie des plus hauts standards de prestation de services." } }
             ]
         },
@@ -284,10 +283,10 @@ const CONFIG = {
     },
     websites: {
         hero: {
-            tag: { en: "Premium Engineering", fr: "Ingénierie Premium" },
-            h1: { en: "Websites that define your authority.", fr: "Des sites web qui définissent votre autorité." },
-            desc: { en: "Stop losing clients to competitors with better sites. We build custom, ultra-fast digital assets that perform.", fr: "Cessez de perdre des clients face à des concurrents mieux équipés. Nous créons des actifs numériques sur mesure, ultra-rapides et performants." },
-            cta: { en: "Start Your Build", fr: "Lancez Votre Projet" }
+            tag: { en: "Bilingual Website Design", fr: "Conception de sites web bilingues" },
+            h1: { en: "Professional Bilingual Website Design Built to Convert", fr: "Conception de sites web professionnels bilingues conçus pour convertir" },
+            desc: { en: "Fast, mobile-first websites custom-coded for search visibility and qualified leads—no bloated templates, no slow plugins.", fr: "Des sites web rapides, pensés d'abord pour le mobile et codés sur mesure pour Google et la prise de contact — sans modèles lourds ni extensions lentes." },
+            cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" }
         },
         features: {
             arch: {
@@ -334,10 +333,10 @@ const CONFIG = {
     },
     apps: {
         hero: {
-            tag: { en: "Digital Transformation", fr: "Transformation Numérique" },
-            h1: { en: "Web Apps that power your operations.", fr: "Des applis web qui propulsent vos opérations." },
-            desc: { en: "Stop running your business on spreadsheets. We build secure, custom dashboards and client portals that scale.", fr: "Arrêtez de gérer votre entreprise sur des tableurs. Nous construisons des tableaux de bord et portails clients sécurisés qui évoluent." },
-            cta: { en: "Build Your App", fr: "Créez Votre Application" }
+            tag: { en: "Custom Software & ERP", fr: "Logiciels sur mesure & ERP" },
+            h1: { en: "Custom Web Applications, Client Portals & ERP Development", fr: "Développement d'applications web, portails clients et ERP sur mesure" },
+            desc: { en: "Replace scattered spreadsheets with secure custom dashboards, automated workflows, and client portals built around your exact operations.", fr: "Remplacez vos tableurs dispersés par des tableaux de bord sécurisés, des flux automatisés et des portails clients conçus pour vos opérations." },
+            cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" }
         },
         features: {
             workflow: {
@@ -384,10 +383,10 @@ const CONFIG = {
     },
     ai: {
         hero: {
-            tag: { en: "Artificial Intelligence", fr: "Intelligence Artificielle" },
-            h1: { en: "Future-proof your firm with practical AI.", fr: "Pérennisez votre firme avec une IA pratique." },
-            desc: { en: "Automate the mundane. Predict the future. Multiply your output without increasing headcount.", fr: "Automatisez le banal. Prédis l'avenir. Multipliez votre production sans augmenter les effectifs." },
-            cta: { en: "Integrate AI Now", fr: "Intégrez l'IA Maintenant" }
+            tag: { en: "AI Automation & Voice Agents", fr: "Automatisation IA & Agents Vocaux" },
+            h1: { en: "24/7 AI Receptionists, Voice Agents & Business Automation", fr: "Réceptionnistes IA 24/7, agents vocaux et automatisation d'entreprise" },
+            desc: { en: "Answer every call and message in English and French, book appointments directly into your calendar, and automate repetitive admin work.", fr: "Répondez à chaque appel et message en français et en anglais, réservez des rendez-vous dans votre agenda et automatisez vos tâches répétitives." },
+            cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" }
         },
         features: {
             concierge: {
@@ -434,10 +433,10 @@ const CONFIG = {
     },
     marketing: {
         hero: {
-            tag: { en: "Market Dominance", fr: "Domination du Marché" },
-            h1: { en: "Be seen by the clients who matter.", fr: "Soyez vu par les clients qui comptent." },
-            desc: { en: "Traffic is vanity, revenue is sanity. We deploy precision targeted campaigns to put your firm in front of high-net-worth individuals exactly when they need you.", fr: "Le trafic est une vanité, le revenu est une santé. Nous déployons des campagnes ciblées avec précision pour placer votre firme devant les individus à haute valeur nette exactement quand ils ont besoin de vous." },
-            cta: { en: "Launch Your Campaign", fr: "Lancez Votre Campagne" }
+            tag: { en: "SEO & Google Ads", fr: "SEO & Google Ads" },
+            h1: { en: "SEO & Google Ads Management for Qualified Business Leads", fr: "Référencement SEO et gestion Google Ads pour générer des clients qualifiés" },
+            desc: { en: "Rank on Google for high-intent local and national searches and turn ad spend into tracked calls, quote requests, and booked consultations.", fr: "Positionnez votre entreprise sur Google pour les recherches à forte intention et transformez votre budget publicitaire en appels et demandes de devis mesurés." },
+            cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" }
         },
         features: {
             seo: {
@@ -484,10 +483,10 @@ const CONFIG = {
     },
     mobile: {
         hero: {
-            tag: { en: "Mobile Innovation", fr: "Innovation Mobile" },
-            h1: { en: "Your brand, right in their pocket.", fr: "Votre marque, directement dans leur poche." },
-            desc: { en: "Stay connected with your clients 24/7. We design and build premium native mobile applications that offer seamless access to your services and portals.", fr: "Restez connecté avec vos clients 24/7. Nous concevons et construisons des applications mobiles natives premium offrant un accès fluide à vos services et portails." },
-            cta: { en: "Start Your App", fr: "Démarrez Votre App" }
+            tag: { en: "iOS & Android Development", fr: "Développement iOS & Android" },
+            h1: { en: "Custom iOS & Android Mobile App Development for Businesses", fr: "Développement d'applications mobiles iOS et Android sur mesure" },
+            desc: { en: "Native and cross-platform mobile apps for field teams, bookings, and customer portals—connected directly to your web platform and ERP.", fr: "Applications mobiles natives et multiplateformes pour équipes terrain, réservations et portails clients — connectées directement à votre plateforme web et ERP." },
+            cta: { en: "Book a Discovery Call", fr: "Réserver un appel découverte" }
         },
         features: {
             native: {
@@ -620,8 +619,8 @@ const CONFIG = {
     clientsPage: {
         hero: {
             subtitle: { en: "Our Work", fr: "Nos Réalisations" },
-            h1: { en: "Premium Digital Experiences we built", fr: "Expériences Numériques Premium que nous avons conçues" },
-            desc: { en: "Explore the systems and architectures that power some of our most demanding clients.", fr: "Explorez les systèmes et architectures qui propulsent certains de nos clients les plus exigeants." }
+            h1: { en: "Client Websites, Booking Platforms & Custom Web Portals", fr: "Sites web clients, systèmes de réservation et portails sur mesure" },
+            desc: { en: "Real websites, online booking systems, and custom web applications designed and built by Solutions Quasar for businesses and organizations.", fr: "Des sites web réels, systèmes de réservation en ligne et applications web sur mesure conçus et développés par Solutions Quasar pour nos clients." }
         },
         showcase: {
             subtitle: { en: "Portfolio", fr: "Portfolio" },

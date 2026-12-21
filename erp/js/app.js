@@ -217,7 +217,7 @@ const PAGE_MODULES = {
     emails: () => import('./modules/emails.js?v=2'),
     cashflow: () => import('./modules/cashflow.js?v=2'),
     automations: () => import('./modules/automations.js?v=5'),
-    demos: () => import('./modules/demos.js?v=110'),
+    demos: () => import('./modules/demos.js?v=113'),
     campaigns: () => import('./modules/campaigns.js?v=6'),
     marketing: () => import('./modules/marketing.js?v=15'),
     investments: () => import('./modules/investments.js?v=9'),

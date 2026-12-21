@@ -2742,6 +2742,8 @@ html:is(.nv-bg-bar-glass, .nv-bg-bar-dark, .nv-bg-bar-white, .nv-bg-bar-custom) 
 
     html .mbar.mbar[data-mode^="cta"] .mb-cta { animation: mbCtaIn .35s cubic-bezier(.2, .8, .2, 1); }
     html.rm .mbar .mb-cta { animation: none; }
+    /* Arrived by flying down from the hero (template-loader.js › flyCta): no second entrance */
+    html .mbar.mbar .mb-cta.mb-flown { animation: none; }
     @keyframes mbCtaIn { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
     html.mb-float .mbar .btn { height: 46px; }
     html.mb-float .mbar .mbar-menu { width: 46px; }
@@ -2757,6 +2759,13 @@ html:is(.nv-bg-bar-glass, .nv-bg-bar-dark, .nv-bg-bar-white, .nv-bg-bar-custom) 
     html.mb-on-dark .mbar .btn-primary { box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
     /* Brand-coloured bar: the main button turns white so it still stands out */
     html.mb-st-brand .mbar .btn-primary { background: #fff; color: var(--primary); box-shadow: none; }
+    /* No bar (style none, default since 2026-12-18): no background, blur, border or shadow behind the buttons; each
+       button floats on its own, Call / Write in dark glass like the round menu button */
+    html.mb-st-none .mbar.mbar:not(.mbar-side) { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; border: 0; box-shadow: none; }
+    html.mb-st-none .mbar.mbar[data-mode] :is([data-call], [data-chat]) {
+        background: var(--mb-bg); color: #fff; border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 8px 22px -10px rgba(0, 0, 0, .45);
+        backdrop-filter: saturate(160%) blur(var(--mb-blur, 16px)); -webkit-backdrop-filter: saturate(160%) blur(var(--mb-blur, 16px));
+    }
     html.mb-st-brand:not(.mb-on-dark) .mbar .btn-light { background: rgba(255, 255, 255, .35); }
 }
 
@@ -3252,3 +3261,57 @@ html.lg-col-auto.lg-tone-light body.hero-full .site-header:not(.solid) .lg img {
         white-space: nowrap;
     }
 }
+
+/* Overlap ("À propos"): the frame takes the photo's own shape, the photo is never cropped.
+   A tall photo is capped in height and its frame narrows with it. min 1px: a lazy image of 0 x 0 is never loaded. */
+.about-overlap .about-photo { aspect-ratio: auto; width: fit-content; max-width: 78%; background: none; }
+.about-overlap .about-photo img { display: block; width: auto; height: auto; min-width: 1px; min-height: 1px; max-width: 100%; max-height: min(72vh, 640px); object-fit: contain; }
+@media (max-width: 1060px) {
+    .about-overlap .about-photo { max-width: 100%; margin-inline: auto; }
+    .about-overlap .about-photo img { max-height: min(78vh, 620px); }
+}
+/* Computer: photo and card side by side, the card over the photo's right edge (a narrow photo no longer leaves the card alone) */
+@media (min-width: 1061px) {
+    .about-overlap .wrap { display: flex; align-items: flex-end; }
+    .about-overlap .about-photo { flex: 0 1 auto; }
+    .about-overlap .about-copy { flex: 0 1 560px; width: auto; min-width: 380px; margin: 0 0 -48px clamp(-140px, -9vw, -72px); }
+}
+
+/* Main call to action (hero button, header button, and its copy in the bottom bar): a touch of 3D — light from above
+   (lit top edge, slightly darker bottom) and a soft shadow behind. The light is a background gradient and the shadow a
+   filter, so the ring / glow animations (which animate box-shadow) keep working on top. */
+:is(.hero .btn-primary, .site-header .nav-acts .btn-primary, .mbar .mb-cta) {
+    background-image:
+        linear-gradient(180deg, rgba(255, 255, 255, .38) 0, rgba(255, 255, 255, 0) 2px),
+        linear-gradient(180deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, .06) 46%, rgba(0, 0, 0, 0) 54%, rgba(0, 0, 0, .14) 100%);
+    filter: drop-shadow(0 7px 10px rgba(0, 0, 0, .2)) drop-shadow(0 2px 2px rgba(0, 0, 0, .12));
+    text-shadow: 0 1px 1px rgba(0, 0, 0, .2);
+}
+
+/* Main button "wave" (html.btn-wave; heroLook.btn, auto for spas / beauty — template-loader.js › applyHeroLook):
+   a fluid gradient in the brand colour with soft overlapping curves, light text and a thin long arrow.
+   Same look on the hero, the header and the bottom bar (and the copy that flies between them). */
+html.btn-wave :is(.hero .btn-primary, .site-header .nav-acts .btn-primary, .mbar .mb-cta, .mb-ghost) {
+    --wv-lt: color-mix(in srgb, var(--accent) 50%, #fff);
+    --wv-dk: color-mix(in srgb, var(--accent) 82%, #000);
+    background-color: var(--accent);
+    background-image:
+        linear-gradient(180deg, rgba(255, 255, 255, .34) 0, rgba(255, 255, 255, 0) 2px),
+        radial-gradient(75% 170% at -8% -35%, rgba(255, 255, 255, .26) 0 47%, transparent 47.6%),
+        radial-gradient(60% 150% at 30% 135%, rgba(255, 255, 255, .14) 0 46%, transparent 46.6%),
+        radial-gradient(95% 210% at 118% 118%, color-mix(in srgb, var(--wv-lt) 80%, transparent) 0 44%, transparent 44.6%),
+        radial-gradient(70% 180% at 78% -45%, rgba(255, 255, 255, .12) 0 50%, transparent 50.6%),
+        linear-gradient(100deg, var(--wv-lt) 0%, var(--accent) 48%, var(--wv-dk) 100%);
+    font-weight: 500; letter-spacing: .01em;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+    gap: .7em;
+}
+html.btn-wave :is(.hero .btn-primary, .site-header .nav-acts .btn-primary, .mbar .mb-cta, .mb-ghost)::before {
+    content: ""; order: 2; flex: none; width: 1.5em; height: .7em; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 14'%3E%3Cpath d='M1 7h27M22 1.5 28 7l-6 5.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 14'%3E%3Cpath d='M1 7h27M22 1.5 28 7l-6 5.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: transform .3s var(--ease, ease);
+}
+html.btn-wave :is(.hero .btn-primary, .site-header .nav-acts .btn-primary, .mbar .mb-cta):hover::before { transform: translateX(4px); }
+/* The theme's own icon in the button would make two arrows */
+html.btn-wave :is(.hero .btn-primary, .site-header .nav-acts .btn-primary, .mbar .mb-cta) .material-icons-round { display: none; }

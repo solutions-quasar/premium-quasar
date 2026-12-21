@@ -9,8 +9,8 @@ import { designsSection, mountDesigns } from './demo_designs.js?v=9';
 import { widgetBlock, mountWidget } from './demo_widget.js?v=2';
 import { logoBlock, mountLogo } from './demo_logo.js?v=8';
 import { navBlock, mountNav } from './demo_nav.js?v=4';
-import { mbarBlock, mountMbar } from './demo_mbar.js?v=5';
-import { heroLookBlock, mountHeroLook } from './demo_hero_look.js?v=6';
+import { mbarBlock, mountMbar } from './demo_mbar.js?v=6';
+import { heroLookBlock, mountHeroLook } from './demo_hero_look.js?v=7';
 import { aboutLookBlock, mountAboutLook } from './demo_about_look.js?v=1';
 import { revLookBlock, mountRevLook } from './demo_rev_look.js?v=1';
 import { pagesBlock, mountPagesEditor } from './demo_pages.js?v=3';
@@ -756,7 +756,7 @@ function openGenerateDialog(prefill = {}) {
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const body = { url: form.url.value.trim(), name: form.name.value.trim(), city: form.city.value.trim(), notes: form.notes.value.trim(), images: refs.map(r => ({ data: r.data, kind: r.kind })) };
+        const body = { url: form.url.value.trim(), name: form.name.value.trim(), city: form.city.value.trim(), notes: form.notes.value.trim(), images: refs.map(r => ({ data: r.data, kind: r.kind })), ...(pendingLeadId ? { leadId: pendingLeadId } : {}) };
         if (!body.url && !body.name) { form.url.focus(); return window.showToast?.(L('Indiquez le site web ou le nom de l\'entreprise.', 'Enter the website or the business name.'), 'error'); }
         const btn = form.querySelector('[type=submit]');
         const status = ov.querySelector('.gen-status');
@@ -1393,7 +1393,7 @@ async function renderDemosGrid() {
         const hero = /^https?:/.test(demo.heroImage || '') ? demo.heroImage : ((demo.gallery || []).find(u => /^https?:/.test(u)) || '');
         const primary = /^#[0-9a-f]{3,8}$/i.test(demo.primaryColor || '') ? demo.primaryColor : '#DFA53A';
         const secondary = /^#[0-9a-f]{3,8}$/i.test(demo.secondaryColor || '') ? demo.secondaryColor : '#1f2937';
-        const serif = ['instrument', 'newsreader'].includes(demo.headingFont);
+        const serif = ['fraunces', 'instrument', 'newsreader'].includes(demo.headingFont);
         const v = demo.video || {};
         const vBusy = ['queued', 'running'].includes(v.status), vDone = v.status === 'done' && v.url;
         const dur = (n) => `${Math.floor((n || 0) / 60)}:${String((n || 0) % 60).padStart(2, '0')}`;
@@ -1713,14 +1713,15 @@ const DEMO_FONTS = () => [
     ['outfit', 'Outfit', 'Outfit', 600, L('Rond, amical', 'Round, friendly')],
     ['bricolage', 'Bricolage Grotesque', 'Inter', 700, L('Caractère, créatif', 'Bold, creative')],
     ['spacegrotesk', 'Space Grotesk', 'Inter', 600, L('Technique, actuel', 'Technical, current')],
-    ['instrument', 'Instrument Serif', 'Inter', 400, L('Élégant, haut de gamme', 'Elegant, upscale')],
+    ['fraunces', 'Fraunces', 'Inter', 500, L('Élégant, chaleureux (spas, beauté)', 'Elegant, warm (spas, beauty)')],
+    ['instrument', 'Instrument Serif', 'Inter', 400, L('Étroit, éditorial', 'Narrow, editorial')],
     ['newsreader', 'Newsreader', 'Inter', 500, L('Classique, rassurant', 'Classic, reassuring')]
 ];
 // The demo's own fallback: old 'serif' / 'sans' keys, else Geist (the only design is immersive)
 const demoFontKey = (k) => (DEMO_FONTS().some(f => f[0] === k) ? k : k === 'serif' ? 'newsreader' : k === 'sans' ? 'intertight' : 'geist');
 const loadDemoFonts = () => {
     if (document.getElementById('dm-fonts-css')) return;
-    const fam = ['Geist:wght@400;600', 'Inter+Tight:wght@600', 'Inter:wght@400', 'Manrope:wght@400;700', 'Outfit:wght@400;600', 'Bricolage+Grotesque:wght@700', 'Space+Grotesk:wght@600', 'Instrument+Serif', 'Newsreader:wght@500'];
+    const fam = ['Geist:wght@400;600', 'Inter+Tight:wght@600', 'Inter:wght@400', 'Manrope:wght@400;700', 'Outfit:wght@400;600', 'Bricolage+Grotesque:wght@700', 'Space+Grotesk:wght@600', 'Fraunces:wght@500', 'Instrument+Serif', 'Newsreader:wght@500'];
     document.head.insertAdjacentHTML('beforeend', `<link id="dm-fonts-css" rel="stylesheet" href="https://fonts.googleapis.com/css2?${fam.map(f => `family=${f}`).join('&')}&display=swap">`);
 };
 const dmFonts = (value) => {
