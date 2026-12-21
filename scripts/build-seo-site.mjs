@@ -302,20 +302,20 @@ function renderFooter(routeKey, lang) {
             <p>${esc(CONFIG.footer.desc[lang])}</p>
           </div>
           <div class="footer-col">
-            <h4>Services</h4>
+            <p class="footer-heading">Services</p>
             <ul>
               ${SERVICE_NAV_ITEMS.map(s => `<li><a href="${ROUTES[s.key][lang]}">${esc(s.title[lang])}</a></li>`).join('')}
               <li><a href="${ROUTES.pricing[lang]}">${lang === 'fr' ? 'Tarifs' : 'Pricing'}</a></li>
             </ul>
           </div>
           <div class="footer-col footer-industries">
-            <h4>${lang === 'fr' ? 'Secteurs' : 'Industries'}</h4>
+            <p class="footer-heading">${lang === 'fr' ? 'Secteurs' : 'Industries'}</p>
             <ul>
               ${INDUSTRY_PAGES.map(ind => `<li><a href="${ROUTES[`ind_${ind.key}`][lang]}">${esc(tr(ind.name, lang))}</a></li>`).join('')}
             </ul>
           </div>
           <div class="footer-col">
-            <h4>${lang === 'fr' ? 'Entreprise' : 'Company'}</h4>
+            <p class="footer-heading">${lang === 'fr' ? 'Entreprise' : 'Company'}</p>
             <ul>
               <li><a href="${ROUTES.about[lang]}">${lang === 'fr' ? 'À Propos' : 'About Us'}</a></li>
               <li><a href="${ROUTES.clients[lang]}">${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</a></li>
@@ -325,7 +325,7 @@ function renderFooter(routeKey, lang) {
             </ul>
           </div>
           <div class="footer-col">
-            <h4>Contact</h4>
+            <p class="footer-heading">Contact</p>
             <ul>
               <li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:15062337006">+1 506 233 7006</a></li>
               <li><a href="mailto:info@solutionsquasar.ca">info@solutionsquasar.ca</a></li>
@@ -2525,7 +2525,7 @@ function buildAboutPage(lang) {
     ? 'À Propos de Solutions Quasar | Équipe Web, ERP & IA'
     : 'About Solutions Quasar | Web, Custom ERP & AI Team';
   const description = isFr
-    ? 'Découvrez l’équipe de Solutions Quasar Inc. au Québec et au Nouveau-Brunswick : développeurs et consultants dédiés aux sites web bilingues, ERP sur mesure et solutions IA.'
+    ? 'Découvrez l’équipe de Solutions Quasar Inc. au Québec et au Nouveau-Brunswick : sites web bilingues, logiciels ERP sur mesure et automatisation IA.'
     : 'Meet the Solutions Quasar Inc. team in Quebec and New Brunswick building fast bilingual websites, custom ERP software and practical AI automation.';
 
   const a = CONFIG.about;
@@ -2871,8 +2871,8 @@ const SERVICE_PAGES = [
     routeKey: 'mobile',
     heroBgPng: 'hero_bg_mobile.png',
     heroData: CONFIG.mobile.hero,
-    title: { en: 'Custom Mobile App Development (iOS & Android) | Solutions Quasar', fr: 'Développement d’Applications Mobiles iOS & Android | Solutions Quasar' },
-    description: { en: 'Native and cross-platform iOS & Android mobile app development for businesses. Connected to your web platform and ERP with App Store & Google Play management.', fr: 'Conception d’applications mobiles iOS et Android natives et multiplateformes connectées à votre plateforme web et votre ERP.' },
+    title: { en: 'Custom Mobile App Development (iOS & Android) | Quasar', fr: 'Applications Mobiles iOS & Android | Solutions Quasar' },
+    description: { en: 'Native and cross-platform iOS & Android mobile apps for businesses, connected to your web platform and ERP with App Store & Google Play support.', fr: 'Conception d’applications mobiles iOS et Android natives et multiplateformes connectées à votre plateforme web et votre ERP.' },
     serviceName: { en: 'Mobile App Development', fr: 'Développement d’Applications Mobiles' },
     serviceType: { en: 'Native and cross-platform mobile application development', fr: 'Développement d’applications mobiles natives et multiplateformes' },
     features: [
@@ -2885,24 +2885,49 @@ const SERVICE_PAGES = [
   }
 ];
 
+const CHANGED_FILES = new Set();
+
 function writeOut(relPath, content) {
   const full = path.join(ROOT, relPath);
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, content, 'utf8');
+  const prev = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
+  if (prev !== content) {
+    CHANGED_FILES.add(relPath.replace(/\\/g, '/'));
+    fs.writeFileSync(full, content, 'utf8');
+  }
+}
+
+function readPrevLastmod() {
+  const map = new Map();
+  const smPath = path.join(ROOT, 'sitemap.xml');
+  if (!fs.existsSync(smPath)) return map;
+  const xml = fs.readFileSync(smPath, 'utf8');
+  for (const m of xml.matchAll(/<url>[\s\S]*?<loc>([^<]+)<\/loc>[\s\S]*?<lastmod>([^<]+)<\/lastmod>[\s\S]*?<\/url>/g)) {
+    map.set(m[1].trim(), m[2].trim());
+  }
+  return map;
 }
 
 function generateSitemap() {
+  const prevLastmod = readPrevLastmod();
   const urlBlocks = [];
   for (const r of Object.values(ROUTES)) {
     const enAbs = `${BASE_URL}${r.en}`;
     const frAbs = `${BASE_URL}${r.fr}`;
-    for (const loc of [enAbs, frAbs]) {
+    const pairs = [
+      { loc: enAbs, file: r.enFile },
+      { loc: frAbs, file: r.frFile }
+    ];
+    for (const { loc, file } of pairs) {
+      const lastmod = CHANGED_FILES.has(file) ? TODAY : (prevLastmod.get(loc) || TODAY);
       urlBlocks.push(`  <url>
     <loc>${loc}</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="${enAbs}" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="${frAbs}" />
     <xhtml:link rel="alternate" hreflang="en" href="${enAbs}" />
     <xhtml:link rel="alternate" hreflang="fr" href="${frAbs}" />
     <xhtml:link rel="alternate" hreflang="x-default" href="${enAbs}" />
-    <lastmod>${TODAY}</lastmod>
+    <lastmod>${lastmod}</lastmod>
     <changefreq>${r.changefreq}</changefreq>
     <priority>${r.priority}</priority>
   </url>`);

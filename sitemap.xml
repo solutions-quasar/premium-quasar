@@ -3,6 +3,8 @@
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
     <loc>https://solutionsquasar.ca/</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/" />
@@ -12,6 +14,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/" />
@@ -21,6 +25,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites.html" />
@@ -30,6 +36,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites.html" />
@@ -39,6 +47,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/apps.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/apps.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/applications.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/apps.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/applications.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/apps.html" />
@@ -48,6 +58,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/applications.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/apps.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/applications.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/apps.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/applications.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/apps.html" />
@@ -57,6 +69,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/ai.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/ai.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/ia.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/ai.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/ia.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/ai.html" />
@@ -66,6 +80,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/ia.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/ai.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/ia.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/ai.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/ia.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/ai.html" />
@@ -75,6 +91,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/marketing.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/marketing.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/marketing.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/marketing.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/marketing.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/marketing.html" />
@@ -84,6 +102,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/marketing.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/marketing.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/marketing.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/marketing.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/marketing.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/marketing.html" />
@@ -93,6 +113,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/seo-growth.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/seo-growth.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/refonte-seo.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/seo-growth.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/refonte-seo.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/seo-growth.html" />
@@ -102,6 +124,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/refonte-seo.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/seo-growth.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/refonte-seo.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/seo-growth.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/refonte-seo.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/seo-growth.html" />
@@ -111,6 +135,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/mobile.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/mobile.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/mobile.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/mobile.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/mobile.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/mobile.html" />
@@ -120,6 +146,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/mobile.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/mobile.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/mobile.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/mobile.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/mobile.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/mobile.html" />
@@ -129,6 +157,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/pricing</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/pricing" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/tarifs.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/pricing" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/tarifs.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/pricing" />
@@ -138,6 +168,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/tarifs.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/pricing" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/tarifs.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/pricing" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/tarifs.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/pricing" />
@@ -147,6 +179,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/about.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/about.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/a-propos.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/about.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/a-propos.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/about.html" />
@@ -156,6 +190,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/a-propos.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/about.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/a-propos.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/about.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/a-propos.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/about.html" />
@@ -165,6 +201,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/clients.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/clients.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/realisations.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/clients.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/realisations.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/clients.html" />
@@ -174,6 +212,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/realisations.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/clients.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/realisations.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/clients.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/realisations.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/clients.html" />
@@ -183,6 +223,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/confidentialite.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/privacy.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/confidentialite.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/privacy.html" />
@@ -192,6 +234,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/confidentialite.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/confidentialite.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/privacy.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/confidentialite.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/privacy.html" />
@@ -201,6 +245,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/terms.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/terms.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/conditions.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/terms.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/conditions.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/terms.html" />
@@ -210,6 +256,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/conditions.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/terms.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/conditions.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/terms.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/conditions.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/terms.html" />
@@ -219,6 +267,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/plumbers.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/plumbers.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/plombiers.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/plumbers.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/plombiers.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/plumbers.html" />
@@ -228,6 +278,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/plombiers.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/plumbers.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/plombiers.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/plumbers.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/plombiers.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/plumbers.html" />
@@ -237,6 +289,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/realtors.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/realtors.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/realtors.html" />
@@ -246,6 +300,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/realtors.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/realtors.html" />
@@ -255,6 +311,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/law-firms.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/law-firms.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/law-firms.html" />
@@ -264,6 +322,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/avocats.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/law-firms.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/law-firms.html" />
@@ -273,6 +333,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/dentists.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/dentists.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/dentists.html" />
@@ -282,6 +344,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/dentistes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/dentists.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/dentists.html" />
@@ -291,6 +355,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/medspas.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/medspas.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/medspas.html" />
@@ -300,6 +366,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/medspas.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/medspas.html" />
@@ -309,6 +377,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/accountants.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/accountants.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/accountants.html" />
@@ -318,6 +388,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/comptables.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/accountants.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/accountants.html" />
@@ -327,6 +399,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/contractors.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/contractors.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/contractors.html" />
@@ -336,6 +410,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/contractors.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/contractors.html" />
@@ -345,6 +421,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/websites/hvac.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/hvac.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/hvac.html" />
@@ -354,6 +432,8 @@
   </url>
   <url>
     <loc>https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en-CA" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <xhtml:link rel="alternate" hreflang="fr-CA" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
     <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/hvac.html" />
     <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/hvac.html" />

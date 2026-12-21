@@ -12,12 +12,12 @@ export const INDUSTRY_PAGES = [
     heroScene: 'A professional plumber at work in a clean, modern residential utility room: installing copper pipes and a new water heater, seen from behind and slightly to the side, hands and tools in focus (pipe wrench, copper fittings, a torch resting on a toolbag).',
     name: { en: 'Plumbers', fr: 'Plombiers' },
     title: {
-      en: 'Websites for Plumbers & Plumbing Companies | Solutions Quasar',
-      fr: 'Site web pour plombier et entreprise de plomberie | Solutions Quasar'
+      en: 'Plumber Website Design & Local SEO | Solutions Quasar',
+      fr: 'Site web pour plombier & entreprise de plomberie | Quasar'
     },
     description: {
-      en: 'Bilingual websites for plumbers: click-to-call on every screen, one page per plumbing service, quote requests and Google Business Profile set up. Fixed price, Canada & US.',
-      fr: 'Sites web bilingues pour plombiers : appel en un clic sur chaque écran, une page par service de plomberie, demandes de soumission et fiche Google configurée. Prix fixe.'
+      en: 'Bilingual websites for plumbers: one-tap calling, dedicated service pages, quote forms, and Google Business Profile setup at fixed CAD pricing.',
+      fr: 'Sites web bilingues pour plombiers : appel en un clic, pages par service, demandes de soumission et fiche Google configurée à prix fixe.'
     },
     hero: {
       tag: { en: 'Websites for plumbers', fr: 'Site web pour plombiers' },
@@ -677,11 +677,11 @@ export const INDUSTRY_PAGES = [
     name: { en: 'Contractors & Remodeling', fr: 'Entrepreneurs & Rénovation' },
     title: {
       en: 'General Contractor Website Design | Solutions Quasar',
-      fr: 'Création de sites web pour entrepreneurs & rénovation | Quasar'
+      fr: 'Site web pour entrepreneurs & rénovation | Solutions Quasar'
     },
     description: {
-      en: 'Win higher-value renovation and construction projects with a fast contractor website built to showcase your work, rank on Google, and capture qualified quote requests.',
-      fr: 'Décrochez plus de projets de rénovation et construction grâce à un site web d’entrepreneur rapide, optimisé pour Google et conçu pour générer des soumissions qualifiées.'
+      en: 'Win higher-value renovation projects with a fast contractor website built to showcase your craft, rank on Google, and capture qualified quote requests.',
+      fr: 'Décrochez plus de projets de rénovation grâce à un site web d’entrepreneur rapide, optimisé pour Google et conçu pour générer des soumissions.'
     },
     hero: {
       tag: { en: 'Contractor & Remodeling Web Design', fr: 'Site web entrepreneur général' },
