@@ -961,12 +961,13 @@ footer {
 }
 
 /* Footer Headings */
-.footer-col h4 {
+.footer-col h4,
+.footer-heading {
     color: var(--gold);
     font-size: 0.95rem;
     text-transform: uppercase;
     letter-spacing: 2px;
-    margin-bottom: 1.5rem;
+    margin: 0 0 1.5rem;
     font-weight: 600;
 }
 
