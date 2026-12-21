@@ -2240,11 +2240,303 @@ function buildWebsitesPage(lang) {
   });
 }
 
+function buildMarketingPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Agence SEO & Gestion Google Ads | Solutions Quasar'
+    : 'SEO Services & Google Ads Management | Solutions Quasar';
+  const description = isFr
+    ? "Améliorez votre visibilité sur Google grâce au référencement naturel, à l'optimisation SEO et à la gestion professionnelle de vos campagnes Google Ads."
+    : 'Attract qualified customers with professional SEO services, Google Ads management and search strategies designed to grow your business.';
+  const serviceName = isFr
+    ? 'Agence SEO & Gestion Google Ads'
+    : 'SEO Services & Google Ads Management';
+  const serviceType = isFr
+    ? 'Agence SEO, référencement naturel, référencement local, optimisation SEO, audit SEO et gestion Google Ads'
+    : 'SEO agency, professional SEO services, small business SEO, local SEO services, technical SEO and Google Ads management';
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    pricing: ROUTES.pricing[lang],
+    clients: ROUTES.clients[lang]
+  };
+
+  const copy = isFr ? {
+    heroTag: 'Référencement naturel & Google Ads',
+    heroH1: 'Des services SEO pour attirer davantage de clients',
+    heroDesc: "Notre agence SEO aide votre entreprise à apparaître devant les acheteurs prêts à passer à l'action grâce au référencement naturel, à l'optimisation SEO et à la gestion Google Ads.",
+    heroCta: 'Réserver un appel découverte',
+    whyEyebrow: 'Visibilité commerciale',
+    whyH2: 'Pourquoi votre entreprise doit être visible sur Google',
+    whyIntro: `Lorsque vos futurs clients ont besoin de vos services, ils commencent par chercher sur Google. Être absent de ces recherches revient à laisser des demandes qualifiées à vos concurrents. Si votre site actuel freine votre visibilité, découvrez aussi notre service de <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a> ou de <a href="${links.websites}" class="ind-link">conception de site web professionnel</a>.`,
+    whyItems: [
+      { h3: 'Capter une intention d’achat réelle', p: "Contrairement à la publicité intrusive, la recherche Google vous connecte à des prospects qui cherchent activement une solution maintenant." },
+      { h3: 'SEO vs Google Ads : quelle différence ?', p: "Le référencement naturel (SEO) bâtit une visibilité durable sans payer au clic, mais demande du temps. Google Ads génère une présence immédiate sur des recherches ciblées, tant que la campagne est active. Combinés, ils couvrent le court et le long terme." },
+      { h3: 'Un canal mesurable axé sur les demandes', p: "Chaque action vise des résultats commerciaux concrets : appels téléphoniques, demandes de soumission et prises de rendez-vous — pas du trafic inutile." }
+    ],
+    seoEyebrow: 'Référencement naturel',
+    seoH2: 'Nos services de référencement naturel',
+    seoIntro: "Une <strong>optimisation SEO</strong> efficace repose sur quatre piliers complémentaires qui renforcent durablement la compréhension de votre site par Google et la confiance de vos visiteurs.",
+    seoPillars: [
+      { h3: 'Audit et optimisation SEO technique', p: "Chaque mandat débute par un audit SEO complet : vitesse mobile, indexation, structure HTML, balises méta, données structurées JSON-LD et correction des freins techniques qui empêchent vos pages de bien se positionner." },
+      { h3: 'Recherche de mots-clés et analyse concurrentielle', p: "Nous identifions les requêtes commerciales réellement tapées par vos clients et analysons ce qui permet à vos concurrents de capter le trafic, afin de cibler les opportunités les plus rentables." },
+      { h3: 'Création de contenu et maillage interne', p: "Rédaction de pages de services dédiées, réponses claires aux questions des acheteurs et liens internes structurés pour guider à la fois vos prospects et les moteurs de recherche." },
+      { h3: 'Référencement local et Google Business Profile', p: "Optimisation de votre référencement local, cohérence de vos informations et structuration de votre fiche Google Business Profile pour capter les recherches de proximité." }
+    ],
+    adsTag: 'Acquisition immédiate',
+    adsH2: 'Gestion des campagnes Google Ads',
+    adsDesc: "Notre service de <strong>gestion Google Ads</strong> cible uniquement les recherches à forte intention commerciale — sans gaspiller votre budget sur des clics hors sujet.",
+    adsBullets: [
+      'Structuration de campagnes Google Search par service prioritaire',
+      'Listes de mots-clés négatifs pour bloquer les clics non qualifiés',
+      'Annonces claires alignées sur des pages de destination rapides',
+      'Ajustements réguliers des termes de recherche et des enchères'
+    ],
+    trackTag: 'Données & transparence',
+    trackH2: 'Suivi des performances et des conversions',
+    trackDesc: `Vous savez exactement ce qui génère des demandes. Nous relions votre site à Google Analytics 4 et Google Search Console pour mesurer les appels, formulaires et réservations — comme sur les plateformes présentées dans <a href="${links.clients}" class="ind-link">nos réalisations clients</a>.`,
+    trackBullets: [
+      'Configuration complète de GA4 et Google Search Console',
+      'Suivi des conversions réelles : formulaires, appels et clics rendez-vous',
+      'Bilans clairs centrés sur vos demandes clients, sans jargon inutile',
+      'Aucune promesse irréaliste de classement garanti : des décisions basées sur les données'
+    ],
+    procEyebrow: 'Tarifs & accompagnement',
+    procH2: "Tarifs et processus d'accompagnement",
+    procIntro: `Un accompagnement structuré et des prix fixes connus d'avance — sans frais cachés. Consultez nos formules ci-dessous ou parcourez l'ensemble de <a href="${links.pricing}" class="ind-link">nos tarifs</a>.`,
+    procSteps: [
+      { h3: 'Audit SEO & objectifs', p: "Analyse de votre visibilité actuelle, de votre site et des services que vous souhaitez développer en priorité." },
+      { h3: 'Plan d’action SEO & Ads', p: "Sélection des mots-clés prioritaires, structure des pages à créer ou optimiser et cadrage budgétaire Google Ads si souhaité." },
+      { h3: 'Déploiement & suivi', p: "Mise en ligne des optimisations techniques, pages de services, campagnes Search et suivi des conversions GA4." },
+      { h3: 'Optimisation continue', p: "Ajustements réguliers selon les requêtes réelles et les résultats observés pour améliorer la qualité de vos prospects." }
+    ],
+    faqEyebrow: 'Questions courantes',
+    faqH2: 'Questions fréquentes',
+    faqs: [
+      { q: 'Quelle est la différence entre le référencement naturel (SEO) et Google Ads ?', a: "Le SEO améliore la position organique de vos pages dans les résultats gratuits de Google : les résultats se construisent progressivement mais restent durables. Google Ads place vos annonces en haut des résultats dès le lancement contre un coût par clic. Les deux se complètent très bien." },
+      { q: 'Combien de temps faut-il pour voir des résultats en SEO ?', a: "Les améliorations techniques et l'indexation se constatent rapidement, mais la progression organique sur des requêtes concurrentielles prend généralement plusieurs semaines à quelques mois. Aucun prestataire sérieux ne peut garantir une position précise sur Google." },
+      { q: 'Mon site actuel est-il assez rapide pour le SEO et Google Ads ?', a: "Nous vérifions toujours la vitesse mobile, la structure technique et la clarté des appels à l'action dès l'audit initial. Si votre site freine les conversions, nous pouvons d'abord réaliser une refonte ciblée." },
+      { q: 'Le budget publicitaire Google Ads est-il inclus dans vos honoraires ?', a: "Non : votre budget média est payé directement à Google depuis votre propre compte publicitaire, afin que vous gardiez 100 % du contrôle et de la propriété de vos données. Nos honoraires couvrent la configuration et la gestion." },
+      { q: 'Comment démarrer avec Solutions Quasar ?', a: "Réservez un appel découverte via le formulaire ci-dessous : nous examinons votre visibilité actuelle sur Google et définissons ensemble les actions les plus rentables pour votre entreprise." }
+    ]
+  } : {
+    heroTag: 'Organic Search & Google Ads',
+    heroH1: 'SEO Services That Help Your Business Get Found',
+    heroDesc: 'As a results-focused SEO agency, we combine technical SEO, organic search optimization, and targeted Google Ads management to bring qualified inquiries directly to your business.',
+    heroCta: 'Book a Discovery Call',
+    whyEyebrow: 'Search Visibility',
+    whyH2: 'Why your business needs to be visible on Google',
+    whyIntro: `When prospective customers need your services, Google is where they start. If your business does not appear for those searches, ready-to-buy leads go straight to competitors. If your current site is holding back rankings, explore our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a> or <a href="${links.websites}" class="ind-link">custom website design</a>.`,
+    whyItems: [
+      { h3: 'Capture high-intent buyers', p: 'Unlike interruption ads, search connects your business with people actively looking for the exact service you provide right now.' },
+      { h3: 'SEO vs. Google Ads: how they differ', p: 'Organic search optimization (SEO) builds lasting visibility without paying per click, though it takes time to compound. Google Ads delivers immediate visibility for high-intent searches as long as campaigns run. Used together, they cover both immediate and long-term growth.' },
+      { h3: 'Focused on commercial inquiries, not vanity clicks', p: 'Every optimization targets measurable business outcomes: phone calls, quote requests, and booked consultations.' }
+    ],
+    seoEyebrow: 'Organic Growth',
+    seoH2: 'Our organic search optimization services',
+    seoIntro: 'Effective <strong>professional SEO services</strong> and <strong>small business SEO</strong> rely on four practical pillars that help Google understand your services and turn searches into clients.',
+    seoPillars: [
+      { h3: 'Technical SEO audit & optimization', p: 'We start with a technical SEO review covering mobile speed, crawlability, clean HTML structure, metadata, and JSON-LD structured data so search engines can index your pages cleanly.' },
+      { h3: 'Keyword research & competitor analysis', p: 'We research the exact commercial terms buyers use and analyze competing pages to prioritize the search opportunities most likely to generate real leads.' },
+      { h3: 'Content creation & internal linking', p: 'Dedicated service pages written around buyer questions, paired with structured internal linking that guides both visitors and crawlers to your highest-value offers.' },
+      { h3: 'Local SEO & Google Business Profile', p: 'Local SEO services and Google Business Profile optimization to strengthen visibility when prospects search for trusted providers nearby.' }
+    ],
+    adsTag: 'Immediate Demand',
+    adsH2: 'Google Ads campaign management',
+    adsDesc: 'Our <strong>Google Ads management</strong> focuses strictly on high-intent search queries—avoiding broad, wasteful spend so your budget goes toward prospects ready to reach out.',
+    adsBullets: [
+      'Focused Google Search campaigns structured by priority service',
+      'Negative keyword filtering to block irrelevant clicks',
+      'Clear ad copy paired with fast, conversion-focused landing pages',
+      'Ongoing search-term review and bid adjustments'
+    ],
+    trackTag: 'Measurable Outcomes',
+    trackH2: 'Performance & conversion tracking',
+    trackDesc: `Know exactly which channels bring real business. We wire up Google Analytics 4 and Google Search Console to track calls, quote forms, and bookings—just like the builds showcased in <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    trackBullets: [
+      'Full Google Analytics 4 and Search Console setup',
+      'Conversion tracking on contact forms, phone clicks, and bookings',
+      'Plain-language reporting focused on leads—not vanity metrics',
+      'No unrealistic ranking guarantees: transparent, data-driven decisions'
+    ],
+    procEyebrow: 'Pricing & Process',
+    procH2: 'Pricing & onboarding process',
+    procIntro: `Clear milestones and transparent fixed pricing from day one. Review our core options below or view our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    procSteps: [
+      { h3: 'SEO audit & commercial goals', p: 'We review your current Google visibility, website health, and the priority services you want more inquiries for.' },
+      { h3: 'SEO & Google Ads roadmap', p: 'We map target keywords, dedicated service pages to build or refine, and your Google Search ad structure if included.' },
+      { h3: 'Execution & tracking setup', p: 'We implement technical SEO fixes, publish optimized pages, launch campaigns, and verify GA4 conversion tracking.' },
+      { h3: 'Ongoing refinement', p: 'We review real search queries and conversion data regularly to keep improving lead quality over time.' }
+    ],
+    faqEyebrow: 'Common Questions',
+    faqH2: 'Frequently Asked Questions',
+    faqs: [
+      { q: 'What is the difference between SEO and Google Ads?', a: 'SEO improves your organic presence in unpaid Google results—it takes time to build but creates a durable asset. Google Ads places your business at the top of search results right away on a pay-per-click basis. Combining both gives immediate reach while organic visibility compounds.' },
+      { q: 'How long does it take to see results from SEO?', a: 'Technical fixes and indexing improvements happen quickly, while organic growth on competitive terms typically builds over several weeks to months. No reputable SEO agency can guarantee specific Google rankings.' },
+      { q: 'Does my current website need to be rebuilt before doing SEO or Google Ads?', a: 'Not always. We review mobile speed, technical structure, and conversion paths during our initial audit—if your current site limits conversions, we will tell you honestly whether targeted fixes or a redesign makes more sense.' },
+      { q: 'Is Google Ads ad spend included in your management fee?', a: 'No. Your ad budget is billed directly by Google inside your own ad account so you retain full ownership and control. Our fee covers campaign setup and ongoing management.' },
+      { q: 'How do we get started?', a: 'Book a discovery call using the form below. We will review your current search visibility and recommend the highest-impact steps for your business.' }
+    ]
+  };
+
+  const offerKeys = ['ads_search', 'outreach_essential', 'site_service_page'];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero_bg_marketing.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
+      <div class="container">
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
+          <h2>${esc(copy.whyH2)}</h2>
+          <p>${copy.whyIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
+          <h2>${esc(copy.seoH2)}</h2>
+          <p>${copy.seoIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.seoPillars.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section ind-alt">
+      <div class="container">
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.adsTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.adsH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.adsDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.adsBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_marketing_ads.png', { alt: copy.adsH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.trackTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.trackH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.trackDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.trackBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_marketing_analytics.png', { alt: copy.trackH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.procEyebrow)}</span>
+          <h2>${esc(copy.procH2)}</h2>
+          <p>${copy.procIntro}</p>
+        </div>
+        <ol class="ind-steps" style="margin-bottom:3rem;">
+          ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
+        </ol>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('marketing', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.marketing[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'marketing',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_marketing.png',
+    preloadImg: webpUrl('hero_bg_marketing.png'),
+    needsOfferJs: true,
+    schemas,
+    mainHtml
+  });
+}
+
 function main() {
   const homeOnly = process.argv.includes('--home-only');
   const seoGrowthOnly = process.argv.includes('--seo-growth-only');
   const websitesOnly = process.argv.includes('--websites-only');
+  const marketingOnly = process.argv.includes('--marketing-only');
   let count = 0;
+
+  if (marketingOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.marketing[fileProp], buildMarketingPage(lang)); count++;
+    }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} marketing pages only (marketing.html & fr/marketing.html)`);
+    return;
+  }
 
   if (websitesOnly) {
     for (const lang of ['en', 'fr']) {
@@ -2282,6 +2574,10 @@ function main() {
       }
       if (sp.routeKey === 'seoGrowth') {
         writeOut(ROUTES.seoGrowth[fileProp], buildSeoGrowthPage(lang)); count++;
+        continue;
+      }
+      if (sp.routeKey === 'marketing') {
+        writeOut(ROUTES.marketing[fileProp], buildMarketingPage(lang)); count++;
         continue;
       }
       writeOut(ROUTES[sp.routeKey][fileProp], buildServicePage({
