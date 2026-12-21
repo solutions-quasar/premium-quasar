@@ -2522,12 +2522,388 @@ function buildMarketingPage(lang) {
   });
 }
 
+function buildAiPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Réceptionniste IA & Automatisation | Solutions Quasar'
+    : 'AI Receptionist & Business Automation | Solutions Quasar';
+  const description = isFr
+    ? 'Automatisez vos appels, demandes clients et prises de rendez-vous grâce à nos réceptionnistes IA, agents vocaux et assistants intelligents.'
+    : 'Never miss a customer inquiry with AI receptionists, intelligent voice agents and business automation. Save time and capture more leads.';
+  const serviceName = isFr
+    ? 'Réceptionniste IA & Automatisation'
+    : 'AI Receptionist & Business Automation';
+  const serviceType = isFr
+    ? 'Réceptionniste virtuelle, agent vocal IA, assistant téléphonique IA, chatbot pour entreprise et automatisation des processus'
+    : 'AI receptionist services, AI answering service, AI phone answering service, AI voice agent, AI chatbot for business and business process automation';
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const links = {
+    apps: ROUTES.apps[lang],
+    websites: ROUTES.websites[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const copy = isFr ? {
+    heroTag: 'Réceptionniste virtuelle & automatisation IA',
+    heroH1: 'Une réceptionniste IA disponible pour vos clients 24h/24',
+    heroDesc: "Répondez à chaque appel et message en français et en anglais, réservez des rendez-vous automatiquement dans votre calendrier et libérez votre équipe des tâches répétitives grâce à l'automatisation IA.",
+    heroCta: 'Réserver une démonstration',
+    whatEyebrow: 'Comprendre la solution',
+    whatH2: "Qu'est-ce qu'une réceptionniste IA ?",
+    whatIntro: "Une <strong>réceptionniste virtuelle</strong> alimentée par l'intelligence artificielle accueille vos clients par téléphone ou par écrit, répond aux questions courantes à partir de vos propres informations validées et transfère les demandes qualifiées à votre équipe — en français comme en anglais.",
+    whatItems: [
+      { h3: 'Agent vocal IA (téléphone)', p: "Un assistant téléphonique IA qui décroche les appels entrants, répond naturellement de vive voix, recueille les coordonnées du prospect et propose un rendez-vous." },
+      { h3: 'Chatbot pour entreprise (site web)', p: "Un assistant écrit intégré directement sur votre site web pour répondre instantanément aux visiteurs qui préfèrent écrire plutôt qu'appeler." },
+      { h3: 'Automatisation interne des processus', p: "Des assistants internes connectés à vos outils d'entreprise pour résumer les demandes, consigner les prospects et réduire la saisie manuelle répétitive." }
+    ],
+    phoneTag: 'Assistant téléphonique IA',
+    phoneH2: 'Réceptionniste téléphonique IA disponible 24h/24',
+    phoneDesc: "Ne laissez plus les appels du soir, de la fin de semaine ou des périodes occupées tomber sur une boîte vocale. Votre <strong>agent vocal IA</strong> répond immédiatement avec un ton professionnel, en français ou en anglais selon la langue de l'appelant.",
+    phoneBullets: [
+      'Réponse immédiate aux appels entrants, de jour comme de nuit',
+      'Détection naturelle du français et de l’anglais',
+      'Collecte structurée du nom, numéro, besoin et niveau d’urgence',
+      'Transmission claire du résumé de l’appel à votre équipe'
+    ],
+    chatTag: 'Chatbot pour entreprise',
+    chatH2: 'Chatbot intelligent pour site web',
+    chatDesc: `Intégré directement sur votre site (ou conçu avec votre nouvelle <a href="${links.websites}" class="ind-link">création de site web professionnel</a>), notre <strong>chatbot pour entreprise</strong> répond aux questions fréquentes de vos visiteurs uniquement à partir de votre base de connaissances approuvée.`,
+    chatBullets: [
+      'Réponses bilingues cohérentes sur vos services, horaires et modalités',
+      'Qualification des prospects avant la prise de contact humaine',
+      'Capture des coordonnées directement dans votre suivi client',
+      'Escalade simple vers votre équipe dès qu’une question demande un humain'
+    ],
+    bookTag: 'Agenda synchronisé',
+    bookH2: 'Prise de rendez-vous automatisée',
+    bookDesc: "L'assistant vérifie vos disponibilités réelles en direct, propose des créneaux ouverts au client et confirme le rendez-vous sans allers-retours téléphoniques.",
+    bookBullets: [
+      'Lecture en direct de vos plages libres dans votre calendrier',
+      'Création automatique du rendez-vous avec les détails du client',
+      'Confirmation immédiate envoyée au client',
+      'Moins d’appels manqués et moins d’aller-retour de planification'
+    ],
+    autoTag: 'Automatisation des processus',
+    autoH2: 'Automatisation des tâches répétitives et intégration CRM, ERP et calendrier',
+    autoDesc: `Au-delà de l'accueil client, notre <strong>automatisation des processus</strong> relie vos demandes entrantes à votre calendrier et à votre <a href="${links.apps}" class="ind-link">application web ou ERP sur mesure</a> pour limiter la double saisie.`,
+    autoBullets: [
+      'Ajout automatique des nouveaux prospects dans votre pipeline',
+      'Synchronisation directe avec votre Google Agenda',
+      'Assistants internes écrits ou vocaux respectant les autorisations de chaque membre',
+      'Centralisation de l’historique des échanges au même endroit'
+    ],
+    useEyebrow: 'Cas d’usage réels',
+    useH2: "Exemples concrets d'utilisation par secteur professionnel",
+    useIntro: "Comment différents types d'entreprises utilisent une réceptionniste IA et l'automatisation au quotidien :",
+    useItems: [
+      { h3: 'Métiers de service & entrepreneurs', p: "Un plombier, électricien ou couvreur en chantier ne peut pas répondre au téléphone : l'agent vocal IA note l'adresse, la nature du problème et réserve un rappel ou une estimation." },
+      { h3: 'Cliniques & soins professionnels', p: "Le chatbot bilingue répond aux questions sur les soins offerts, les horaires et la préparation avant visite, puis propose un créneau disponible." },
+      { h3: 'Cabinets & services B2B', p: "Les prospects qui visitent le site le soir peuvent poser leurs questions préliminaires et réserver directement un appel découverte dans l'agenda." },
+      { h3: 'Hébergement, loisirs & réservations', p: "Réponses instantanées en français et en anglais sur les disponibilités, politiques d'annulation et informations pratiques, même en haute saison." }
+    ],
+    useCta: 'Réserver une démonstration',
+    howEyebrow: 'Mise en place simple',
+    howH2: 'Comment fonctionne notre solution ?',
+    howIntro: "Nous configurons votre réceptionniste IA de bout en bout autour de vos vraies informations, sans que vous ayez à gérer la technique.",
+    howSteps: [
+      { h3: 'Cadrage & base de connaissances', p: "Nous rassemblons vos services, réponses validées, horaires et règles de transfert vers votre équipe." },
+      { h3: 'Configuration bilingue', p: "Mise en place du chatbot, de l'agent vocal IA et des règles de conversation en français et en anglais." },
+      { h3: 'Connexion agenda & outils', p: "Intégration avec votre site web, votre Google Agenda et, au besoin, votre CRM ou ERP Quasar." },
+      { h3: 'Tests & mise en ligne', p: "Validation sur des scénarios réels avec vous avant activation, puis ajustements selon les vraies questions de vos clients." }
+    ],
+    costEyebrow: 'Tarification transparente',
+    costH2: 'Tarifs et fonctionnalités incluses',
+    costIntro: `Choisissez uniquement les modules utiles à votre entreprise — chatbot de site, agent vocal, prise de rendez-vous ou assistants internes. Consultez aussi la <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`,
+    faqEyebrow: 'Questions courantes',
+    faqH2: 'Questions fréquentes',
+    faqs: [
+      { q: 'La réceptionniste IA répond-elle en français et en anglais ?', a: "Oui. Nos chatbots et agents vocaux IA sont configurés pour accueillir vos clients naturellement en français et en anglais, selon la langue utilisée par votre interlocuteur." },
+      { q: 'L’IA risque-t-elle d’inventer des prix ou des informations ?', a: "Nous configurons l'assistant pour qu'il s'appuie strictement sur les informations validées par votre entreprise. Lorsqu'une demande sort de ce cadre, il recueille les coordonnées et transmet la question à votre équipe." },
+      { q: 'Quelle est la différence entre le chatbot, l’agent vocal et l’assistant interne ?', a: "Le chatbot répond par écrit sur votre site web, l'agent vocal répond de vive voix par téléphone ou sur le site, et l'assistant interne aide votre équipe dans l'ERP (notes, recherche, tâches) selon les permissions de chacun." },
+      { q: 'Puis-je connecter mon Google Agenda existant ?', a: "Oui. L'option de prise de rendez-vous lit vos disponibilités réelles sur Google Agenda afin de proposer uniquement vos créneaux libres et d'y inscrire les rendez-vous confirmés." },
+      { q: 'Puis-je voir une démonstration avant de décider ?', a: "Oui. Réservez une démonstration via le formulaire ci-dessous : nous vous montrons en direct le fonctionnement du chatbot, de l'agent vocal et de la prise de rendez-vous." }
+    ]
+  } : {
+    heroTag: 'AI Receptionist & Automation',
+    heroH1: 'AI Receptionists That Answer Calls and Book Appointments 24/7',
+    heroDesc: 'Give every caller and website visitor an instant, helpful bilingual response, automate appointment booking into your calendar, and streamline repetitive admin work with practical business process automation.',
+    heroCta: 'Book a Live Demo',
+    whatEyebrow: 'How It Helps',
+    whatH2: 'What is an AI receptionist?',
+    whatIntro: 'Modern <strong>AI receptionist services</strong> greet customers by phone or chat around the clock, answer common questions using your approved business information, and route qualified leads to your team—in both English and French.',
+    whatItems: [
+      { h3: 'AI Voice Agent (Phone Answering)', p: 'An AI phone answering service that picks up incoming calls in a natural voice, answers routine questions, captures caller details, and books appointments.' },
+      { h3: 'AI Chatbot for Business (Website)', p: 'A smart website chat assistant for visitors who prefer typing—answering service questions and capturing inquiries instantly.' },
+      { h3: 'Internal Business Process Automation', p: 'Internal assistants connected to your business tools to log leads, summarize inquiries, and cut down repetitive manual entry.' }
+    ],
+    phoneTag: 'AI Answering Service',
+    phoneH2: '24/7 AI phone receptionist & voice agent',
+    phoneDesc: 'Stop letting after-hours, weekend, or busy-period calls go to voicemail. Our <strong>AI answering service</strong> and <strong>AI voice agent</strong> answer every call promptly in English or French.',
+    phoneBullets: [
+      'Immediate response to incoming calls day and night',
+      'Seamless bilingual English and French conversations',
+      'Structured capture of caller name, phone number, and request details',
+      'Clean call summary delivered straight to your team'
+    ],
+    chatTag: 'AI Chatbot for Business',
+    chatH2: 'Intelligent website chatbot for business',
+    chatDesc: `Embedded directly on your site (or launched alongside your <a href="${links.websites}" class="ind-link">custom website design</a>), our <strong>AI chatbot for business</strong> answers visitor questions strictly from your approved business knowledge base.`,
+    chatBullets: [
+      'Consistent bilingual answers on services, hours, and policies',
+      'Lead qualification before your team steps in',
+      'Direct contact capture into your follow-up workflow',
+      'Smooth handoff to a human whenever a request needs personal attention'
+    ],
+    bookTag: 'Live Calendar Sync',
+    bookH2: 'Automated appointment booking',
+    bookDesc: 'Your AI assistant checks real-time availability in your calendar, offers open time slots, and confirms appointments without back-and-forth phone tag.',
+    bookBullets: [
+      'Reads live availability directly from your connected calendar',
+      'Books confirmed slots with full customer details',
+      'Sends immediate booking confirmation to the customer',
+      'Reduces missed opportunities and scheduling friction'
+    ],
+    autoTag: 'AI Automation Agency',
+    autoH2: 'Business process automation & CRM, ERP and calendar integration',
+    autoDesc: `As a practical <strong>AI automation agency</strong>, we connect your front-desk assistant with your calendar and <a href="${links.apps}" class="ind-link">custom web apps or ERP</a> so data flows cleanly without manual re-entry.`,
+    autoBullets: [
+      'Automatic lead logging into your CRM or ERP pipeline',
+      'Direct integration with Google Calendar',
+      'Internal chat and voice assistants with strict role-based permissions',
+      'Centralized conversation and appointment history in one place'
+    ],
+    useEyebrow: 'Practical Scenarios',
+    useH2: 'Real-world use cases by industry',
+    useIntro: 'How everyday businesses use AI receptionist services and business process automation:',
+    useItems: [
+      { h3: 'Trades & Home Services', p: 'When a plumber, electrician, or contractor is on a job site, the AI voice agent captures the address, job description, and urgency, then books an estimate or callback.' },
+      { h3: 'Clinics & Wellness Practices', p: 'The bilingual chatbot answers questions on treatments, hours, and preparation while offering open appointment times.' },
+      { h3: 'B2B & Professional Firms', p: 'Evening and weekend website visitors get clear answers on services and book a discovery call straight onto your calendar.' },
+      { h3: 'Hospitality & Bookings', p: 'Instant English and French answers on availability, policies, and practical details during peak seasons.' }
+    ],
+    useCta: 'Book a Live Demo',
+    howEyebrow: 'Guided Setup',
+    howH2: 'How our AI receptionist works',
+    howIntro: 'We handle the entire setup around your real business rules—so you get a reliable assistant without managing complex tools.',
+    howSteps: [
+      { h3: 'Discovery & approved knowledge', p: 'We gather your services, approved answers, hours, and escalation rules.' },
+      { h3: 'Bilingual configuration', p: 'We configure your website chatbot and/or AI voice agent in English and French.' },
+      { h3: 'Calendar & CRM/ERP sync', p: 'We connect your website, Google Calendar, and optional Quasar ERP or CRM workflows.' },
+      { h3: 'Live testing & launch', p: 'We test real customer scenarios with you before going live and refine responses based on actual inquiries.' }
+    ],
+    costEyebrow: 'Transparent Fixed Pricing',
+    costH2: 'Pricing & included features',
+    costIntro: `Start with the exact modules you need—website chatbot, AI voice agent, automated booking, or internal ERP assistants. You can also review our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    faqEyebrow: 'Common Questions',
+    faqH2: 'Frequently Asked Questions',
+    faqs: [
+      { q: 'Does the AI receptionist work in both English and French?', a: 'Yes. Our website chatbots and AI voice agents handle conversations naturally in both English and French based on how each customer reaches out.' },
+      { q: 'Will the AI make up prices or inaccurate answers?', a: 'We ground your assistant strictly in information your business has reviewed and approved. When a question falls outside that scope, it collects the customer’s details and hands it off to your team.' },
+      { q: 'What is the difference between the chatbot, voice agent, and internal assistant?', a: 'The chatbot handles written conversations on your website, the AI voice agent handles spoken phone or web voice calls, and the internal assistant helps your staff inside your ERP with role-based permissions.' },
+      { q: 'Can it connect to our existing Google Calendar?', a: 'Yes. Our booking option reads live busy times from Google Calendar to offer only real open slots and create confirmed appointments automatically.' },
+      { q: 'Can I see a live demo before getting started?', a: 'Yes. Book a live demo using the form below and we will walk you through the chatbot, AI voice agent, and automated booking in real time.' }
+    ]
+  };
+
+  const offerKeys = ['chat_site', 'voice_site', 'assist_booking', 'chat_internal', 'voice_internal'];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero_bg_ai.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
+      <div class="container">
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.whatEyebrow)}</span>
+          <h2>${esc(copy.whatH2)}</h2>
+          <p>${copy.whatIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.whatItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.phoneTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.phoneH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.phoneDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.phoneBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_ai_concierge.png', { alt: copy.phoneH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.chatTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.chatH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.chatDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.chatBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_ai_content.png', { alt: copy.chatH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.bookTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.bookH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.bookDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.bookBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_ai_score.png', { alt: copy.bookH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.autoTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.autoH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.autoDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.autoBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_ai_docs.png', { alt: copy.autoH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.useEyebrow)}</span>
+          <h2>${esc(copy.useH2)}</h2>
+          <p>${copy.useIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.useItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+        <div style="margin-top:2rem;">
+          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.useCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.howEyebrow)}</span>
+          <h2>${esc(copy.howH2)}</h2>
+          <p>${copy.howIntro}</p>
+        </div>
+        <ol class="ind-steps">
+          ${copy.howSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
+        </ol>
+      </div>
+    </section>
+
+    <section class="of-section ind-alt" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
+          <h2>${esc(copy.costH2)}</h2>
+          <p>${copy.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('ai', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.ai[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'ai',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_ai.png',
+    preloadImg: webpUrl('hero_bg_ai.png'),
+    needsOfferJs: true,
+    schemas,
+    mainHtml
+  });
+}
+
 function main() {
   const homeOnly = process.argv.includes('--home-only');
   const seoGrowthOnly = process.argv.includes('--seo-growth-only');
   const websitesOnly = process.argv.includes('--websites-only');
   const marketingOnly = process.argv.includes('--marketing-only');
+  const aiOnly = process.argv.includes('--ai-only');
   let count = 0;
+
+  if (aiOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.ai[fileProp], buildAiPage(lang)); count++;
+    }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} ai pages only (ai.html & fr/ia.html)`);
+    return;
+  }
 
   if (marketingOnly) {
     for (const lang of ['en', 'fr']) {
@@ -2578,6 +2954,10 @@ function main() {
       }
       if (sp.routeKey === 'marketing') {
         writeOut(ROUTES.marketing[fileProp], buildMarketingPage(lang)); count++;
+        continue;
+      }
+      if (sp.routeKey === 'ai') {
+        writeOut(ROUTES.ai[fileProp], buildAiPage(lang)); count++;
         continue;
       }
       writeOut(ROUTES[sp.routeKey][fileProp], buildServicePage({
