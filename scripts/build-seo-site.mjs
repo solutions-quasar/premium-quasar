@@ -2888,13 +2888,374 @@ function buildAiPage(lang) {
   });
 }
 
+function buildAppsPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Développement logiciel & ERP sur mesure | Solutions Quasar'
+    : 'Custom Software & ERP Development | Solutions Quasar';
+  const description = isFr
+    ? "Simplifiez votre gestion quotidienne grâce à nos logiciels sur mesure, ERP, CRM et applications web adaptés aux besoins de votre entreprise."
+    : 'Streamline your operations with custom software, ERP systems, CRM solutions and web applications built around your business needs.';
+  const serviceName = isFr
+    ? 'Développement logiciel & ERP sur mesure'
+    : 'Custom Software & ERP Development';
+  const serviceType = isFr
+    ? "Développement logiciel sur mesure, développement application web, ERP sur mesure, CRM personnalisé, logiciel de gestion d'entreprise et portail client"
+    : 'Custom software development company, custom web application development, custom ERP development, custom CRM development, business management software and client portal development';
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const links = {
+    ai: ROUTES.ai[lang],
+    websites: ROUTES.websites[lang],
+    mobile: ROUTES.mobile[lang],
+    pricing: ROUTES.pricing[lang],
+    clients: ROUTES.clients[lang]
+  };
+
+  const copy = isFr ? {
+    heroTag: 'Développement logiciel & ERP sur mesure',
+    heroH1: 'Des logiciels sur mesure pour simplifier la gestion de votre entreprise',
+    heroDesc: "Centralisez vos prospects, devis, factures, rendez-vous et tâches d'équipe dans un seul outil conçu autour de votre façon réelle de travailler — sans multiplier les abonnements ni les tableurs.",
+    heroCta: "Réserver une démonstration de l'ERP",
+    whyEyebrow: 'Logiciel standard vs sur mesure',
+    whyH2: 'Pourquoi choisir un logiciel sur mesure ?',
+    whyIntro: "La plupart des entreprises finissent par jongler entre cinq outils génériques et des fichiers Excel qui ne se parlent pas. Un <strong>développement logiciel sur mesure</strong> rassemble vos opérations dans une interface claire, pensée pour votre équipe.",
+    whyItems: [
+      { h3: 'Logiciels standards : rigides et coûteux par utilisateur', p: "Les solutions génériques vous obligent à adapter vos méthodes au logiciel, facturent souvent par siège et imposent des dizaines de menus inutiles." },
+      { h3: 'Logiciel sur mesure : calqué sur vos vrais processus', p: "Un logiciel de gestion d'entreprise conçu pour vous n'affiche que ce dont votre équipe a besoin — moins de clics, moins d'erreurs et une prise en main rapide." },
+      { h3: 'Centralisation complète des opérations', p: "Fini la double saisie entre les courriels, le calendrier, les soumissions et la facturation : toute l'information vit au même endroit." },
+      { h3: 'Un outil qui grandit avec vous', p: "Ajoutez de nouveaux modules, un portail client ou des connexions avec vos outils au rythme réel de votre croissance." }
+    ],
+    svcEyebrow: "Développement d'applications web",
+    svcH2: "Notre service de développement d'applications web et d'ERP sur mesure",
+    svcIntro: `Que vous partiez de notre socle <strong>ERP Quasar</strong> ou d'un projet de <strong>développement application web</strong> spécifique, nous bâtissons des systèmes fiables, sécurisés et accessibles sur tous vos appareils — en complément de votre <a href="${links.websites}" class="ind-link">site web professionnel</a> ou d'une <a href="${links.mobile}" class="ind-link">application mobile</a>.`,
+    erpTag: 'ERP Quasar',
+    erpH2: "ERP et logiciels de gestion d'entreprise",
+    erpDesc: "Notre <strong>ERP sur mesure</strong> réunit dans un même espace la gestion commerciale, administrative et opérationnelle de votre entreprise, avec contrôle d'accès par rôle pour chaque membre de l'équipe.",
+    erpBullets: [
+      'Tableau de bord clair pour suivre l’activité en temps réel',
+      'Gestion des utilisateurs, rôles et permissions par module',
+      'Espace de travail collaboratif pour vos notes, procédures et dossiers',
+      'Architecture web rapide accessible au bureau comme sur le terrain'
+    ],
+    crmTag: 'CRM personnalisé & ventes',
+    crmH2: 'CRM, gestion des prospects, devis, facturation et suivi des paiements',
+    crmDesc: "Suivez chaque prospect du premier contact jusqu'au paiement final grâce à un <strong>CRM personnalisé</strong> relié directement à vos devis et factures.",
+    crmBullets: [
+      'Pipeline de prospects avec historique complet des échanges',
+      'Création rapide de devis professionnels et conversion en facture',
+      'Suivi des paiements en ligne (ex. Stripe) et des soldes dus',
+      'Moins de tâches administratives et aucun oubli de suivi'
+    ],
+    calTag: 'Opérations & portail client',
+    calH2: 'Calendrier, réservation, gestion des tâches et portails clients',
+    calDesc: `Offrez à votre équipe une organisation limpide et à vos clients un <strong>portail client</strong> dédié à votre marque pour consulter leurs dossiers, documents et rendez-vous — comme les plateformes présentées dans <a href="${links.clients}" class="ind-link">nos réalisations</a>.`,
+    calBullets: [
+      'Calendrier partagé et prise de rendez-vous synchronisée',
+      'Suivi des tâches internes et responsabilités par membre',
+      'Portail client sécurisé pour documents, devis et statut de projet',
+      'Tableaux de bord opérationnels filtrés selon vos priorités'
+    ],
+    intTag: 'Écosystème connecté',
+    intH2: 'Intégration avec vos outils existants',
+    intDesc: `Votre application web s'intègre proprement à vos outils du quotidien (Google Agenda, Stripe, formulaires de site web, messagerie) et peut aussi se connecter à nos <a href="${links.ai}" class="ind-link">réceptionnistes IA et automatisations</a> pour capter et qualifier vos demandes automatiquement.`,
+    intBullets: [
+      'Synchronisation avec Google Agenda et vos boîtes courriel',
+      'Connexion directe avec les formulaires de votre site web',
+      'Intégration de paiement sécurisé et notifications automatisées',
+      'Sécurité stricte : chiffrement HTTPS, accès par rôle et sauvegardes'
+    ],
+    procEyebrow: 'Méthode éprouvée',
+    procH2: 'Notre processus de développement',
+    procIntro: "Nous avançons par étapes claires et validées avec vous, afin que votre équipe puisse utiliser un outil concret rapidement.",
+    procSteps: [
+      { h3: 'Analyse de vos processus', p: "Cartographie de votre fonctionnement actuel, de vos irritants administratifs et des modules prioritaires à centraliser." },
+      { h3: 'Maquette & architecture', p: "Validation des écrans clés, des rôles utilisateurs et des flux de travail avant le démarrage du code." },
+      { h3: 'Développement & intégrations', p: "Construction modulaire de votre ERP, CRM ou portail client avec connexion à votre agenda, site web et outils de paiement." },
+      { h3: 'Déploiement & prise en main', p: "Mise en ligne sécurisée, accompagnement de votre équipe et évolutions possibles au fil de vos besoins." }
+    ],
+    procCta: "Réserver une démonstration de l'ERP",
+    costEyebrow: 'Tarification transparente',
+    costH2: 'Tarifs et fonctionnalités',
+    costIntro: `Commencez avec le socle <strong>ERP Quasar</strong> et ajoutez les modules ou assistants internes selon vos besoins. Consultez aussi la <a href="${links.pricing}" class="ind-link">grille complète de nos tarifs</a>.`,
+    faqEyebrow: 'Questions courantes',
+    faqH2: 'Questions fréquentes',
+    faqs: [
+      { q: 'Quelle est la différence entre un ERP sur mesure et un logiciel prêt à l’emploi ?', a: "Un logiciel prêt à l'emploi impose sa propre structure et facture souvent par utilisateur pour des fonctions dont vous ne vous servez pas. Un ERP sur mesure s'adapte exactement à vos étapes de vente, de facturation et d'opération, ce qui réduit les manipulations et le temps de formation." },
+      { q: 'Faut-il tout développer à partir de zéro ?', a: "Non. Nous nous appuyons sur notre socle éprouvé ERP Quasar (CRM, calendrier, devis, factures, portail client, espace collaboratif) que nous adaptons et complétons selon votre métier, ce qui réduit les délais et les coûts." },
+      { q: 'Mon logiciel peut-il se connecter à mon site web et à Google Agenda ?', a: "Oui. Les demandes soumises sur votre site peuvent alimenter directement votre CRM, et votre calendrier interne peut se synchroniser avec Google Agenda." },
+      { q: 'Nos données d’entreprise sont-elles sécurisées ?', a: "Oui. Chaque application utilise le chiffrement HTTPS en transit, un contrôle d'accès strict par rôle et une séparation claire entre l'espace interne de l'équipe et le portail client." },
+      { q: 'Puis-je voir l’ERP Quasar en action avant de m’engager ?', a: "Oui. Réservez une démonstration de l'ERP via le formulaire ci-dessous : nous vous présentons les modules en direct et discutons de l'adaptation à vos besoins." }
+    ]
+  } : {
+    heroTag: 'Custom Software & ERP',
+    heroH1: 'Custom Software Development That Simplifies Your Business',
+    heroDesc: 'Bring your leads, quotes, invoices, schedules, and team workflows into one tailored system built around how your business actually operates—without juggling disconnected tools and spreadsheets.',
+    heroCta: 'Book an ERP Demo',
+    whyEyebrow: 'Off-the-Shelf vs. Custom',
+    whyH2: 'Why choose custom software?',
+    whyIntro: 'Most growing companies end up duct-taping five generic subscriptions and scattered spreadsheets together. Working with a <strong>custom software development company</strong> puts your operations into one clean platform designed for your team.',
+    whyItems: [
+      { h3: 'Off-the-shelf software: rigid and costly per seat', p: 'Generic platforms force you to bend your workflow to fit the tool, charge per user as you grow, and clutter screens with features you never use.' },
+      { h3: 'Custom business management software: built around you', p: 'Tailored screens show only what your team needs—fewer clicks, fewer manual errors, and faster onboarding.' },
+      { h3: 'Centralized daily operations', p: 'Eliminate double data entry across email, calendars, quotes, and billing by keeping every record in one system.' },
+      { h3: 'Built to evolve with your company', p: 'Add new modules, client portals, or integrations on your schedule instead of migrating platforms every few years.' }
+    ],
+    svcEyebrow: 'Custom Web Application Development',
+    svcH2: 'Our custom web application & ERP development service',
+    svcIntro: `Whether you start from our proven <strong>Quasar ERP</strong> core or need dedicated <strong>custom web application development</strong>, we engineer fast, secure tools that work across desktop and mobile—seamlessly complementing your <a href="${links.websites}" class="ind-link">professional website</a> or <a href="${links.mobile}" class="ind-link">mobile app</a>.`,
+    erpTag: 'Quasar ERP Core',
+    erpH2: 'ERP & business management software',
+    erpDesc: 'Our <strong>custom ERP development</strong> unifies sales, admin, and day-to-day operations in one workspace with strict role-based permissions for every team member.',
+    erpBullets: [
+      'Real-time operational dashboard built around your key metrics',
+      'Role-based user access and module-level permissions',
+      'Collaborative internal workspace for notes, SOPs, and client records',
+      'Fast web interface accessible from the office or the field'
+    ],
+    crmTag: 'Custom CRM & Billing',
+    crmH2: 'CRM, lead management, quotes, invoicing & payment tracking',
+    crmDesc: 'Track every opportunity from first inquiry to paid invoice with <strong>custom CRM development</strong> wired directly into your quoting and billing workflow.',
+    crmBullets: [
+      'Lead pipeline with complete conversation and follow-up history',
+      'Fast quote creation and one-click conversion into invoices',
+      'Online payment tracking (e.g., Stripe) and outstanding balance visibility',
+      'Less admin overhead and fewer missed follow-ups'
+    ],
+    calTag: 'Operations & Client Portals',
+    calH2: 'Calendar, booking, task management & client portals',
+    calDesc: `Keep schedules clear for your team and deliver branded <strong>client portal development</strong> where customers can view documents, quotes, and appointments—like the platforms featured in <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    calBullets: [
+      'Shared team calendar and synchronized appointment booking',
+      'Internal task tracking and clear ownership per team member',
+      'Branded client portal for documents, quotes, and project status',
+      'Tailored operational dashboards with zero clutter'
+    ],
+    intTag: 'Connected Stack',
+    intH2: 'Integration with your existing tools',
+    intDesc: `Your software connects cleanly with your daily tools (Google Calendar, Stripe, website forms, messaging) and pairs naturally with our <a href="${links.ai}" class="ind-link">AI receptionists & automation</a> when you want automated front-desk intake.`,
+    intBullets: [
+      'Sync with Google Calendar and business email workflows',
+      'Direct lead capture from your website contact and quote forms',
+      'Secure payment gateway integration and automated notifications',
+      'Defense-in-depth security: HTTPS encryption, role controls, and backups'
+    ],
+    procEyebrow: 'Clear Delivery',
+    procH2: 'Our custom software development process',
+    procIntro: 'We deliver in clear, milestone-driven stages so your team gets practical value quickly without endless delays.',
+    procSteps: [
+      { h3: 'Workflow & requirements audit', p: 'We map your current operations, admin bottlenecks, and the core modules that will save your team the most time.' },
+      { h3: 'Architecture & screen design', p: 'We validate key screens, user roles, and data flows with you before writing production code.' },
+      { h3: 'Modular build & integrations', p: 'We build your custom ERP, CRM, or client portal and connect your calendar, website, and payment tools.' },
+      { h3: 'Launch & team onboarding', p: 'Secure rollout, hands-on onboarding for your staff, and room to add modules as your business grows.' }
+    ],
+    procCta: 'Book an ERP Demo',
+    costEyebrow: 'Transparent Fixed Pricing',
+    costH2: 'Pricing & included features',
+    costIntro: `Start with our <strong>Quasar ERP</strong> core and add custom modules or internal assistants as needed. You can also review our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    faqEyebrow: 'Common Questions',
+    faqH2: 'Frequently Asked Questions',
+    faqs: [
+      { q: 'How does custom ERP development compare to off-the-shelf software?', a: 'Off-the-shelf software forces your team into rigid templates and often charges per seat for features you never use. Custom software matches your exact sales, quoting, and operational workflow—cutting clicks and admin friction.' },
+      { q: 'Do we have to build everything from scratch?', a: 'No. We build on our proven Quasar ERP foundation (CRM, calendar, quotes, invoices, client portal, team workspace) and tailor it to your business—delivering faster and more cost-effectively than starting from zero.' },
+      { q: 'Can the software connect to our website and Google Calendar?', a: 'Yes. Inquiries from your website can feed straight into your CRM pipeline, and your internal schedule can sync directly with Google Calendar.' },
+      { q: 'How is our business and client data protected?', a: 'Every application uses HTTPS encryption in transit, strict role-based access control, and clean isolation between internal staff tools and customer-facing portals.' },
+      { q: 'Can I see a live demo of Quasar ERP before deciding?', a: 'Yes. Book an ERP demo using the form below and we will walk you through the live modules and discuss how it can fit your operations.' }
+    ]
+  };
+
+  const offerKeys = ['erp_core', 'chat_internal', 'voice_internal'];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero_bg_apps.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
+      <div class="container">
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
+          <h2>${esc(copy.whyH2)}</h2>
+          <p>${copy.whyIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.svcEyebrow)}</span>
+          <h2>${esc(copy.svcH2)}</h2>
+          <p>${copy.svcIntro}</p>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.erpTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.erpH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.erpDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.erpBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_app_workflow.png', { alt: copy.erpH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.crmTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.crmH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.crmDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.crmBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_app_dash.png', { alt: copy.crmH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.calTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.calH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.calDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.calBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_app_portal.png', { alt: copy.calH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+
+        <div class="feature-row">
+          <div class="feature-text">
+            <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(copy.intTag)}</span>
+            <h2 style="margin-bottom:1.25rem;">${esc(copy.intH2)}</h2>
+            <p class="text-muted" style="margin-bottom:1rem;">${copy.intDesc}</p>
+            <ul style="list-style:none;margin-top:1.25rem;">
+              ${copy.intBullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="feature-image-wrapper">
+            ${imgTag('feat_app_security.png', { alt: copy.intH2, sizes: '(max-width:768px) 100vw, 560px' })}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.procEyebrow)}</span>
+          <h2>${esc(copy.procH2)}</h2>
+          <p>${copy.procIntro}</p>
+        </div>
+        <ol class="ind-steps">
+          ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
+        </ol>
+        <div style="margin-top:2rem;">
+          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.procCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
+          <h2>${esc(copy.costH2)}</h2>
+          <p>${copy.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('apps', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.apps[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'apps',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_apps.png',
+    preloadImg: webpUrl('hero_bg_apps.png'),
+    needsOfferJs: true,
+    schemas,
+    mainHtml
+  });
+}
+
 function main() {
   const homeOnly = process.argv.includes('--home-only');
   const seoGrowthOnly = process.argv.includes('--seo-growth-only');
   const websitesOnly = process.argv.includes('--websites-only');
   const marketingOnly = process.argv.includes('--marketing-only');
   const aiOnly = process.argv.includes('--ai-only');
+  const appsOnly = process.argv.includes('--apps-only');
   let count = 0;
+
+  if (appsOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.apps[fileProp], buildAppsPage(lang)); count++;
+    }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} apps pages only (apps.html & fr/applications.html)`);
+    return;
+  }
 
   if (aiOnly) {
     for (const lang of ['en', 'fr']) {
@@ -2958,6 +3319,10 @@ function main() {
       }
       if (sp.routeKey === 'ai') {
         writeOut(ROUTES.ai[fileProp], buildAiPage(lang)); count++;
+        continue;
+      }
+      if (sp.routeKey === 'apps') {
+        writeOut(ROUTES.apps[fileProp], buildAppsPage(lang)); count++;
         continue;
       }
       writeOut(ROUTES[sp.routeKey][fileProp], buildServicePage({
