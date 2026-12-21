@@ -1161,34 +1161,295 @@ function buildIndustryPage(ind, lang) {
 function buildPricingPage(lang) {
   const isFr = lang === 'fr';
   const title = isFr
-    ? 'Tarifs : Sites Web Bilingues, SEO, ERP & Agents IA | Solutions Quasar'
-    : 'Pricing: Bilingual Websites, SEO, ERP & AI Agents | Solutions Quasar';
+    ? 'Prix et tarifs de création de sites web | Solutions Quasar'
+    : 'Website Design & Software Development Pricing | Quasar';
   const description = isFr
-    ? 'Tarifs transparents en dollars canadiens pour nos sites web bilingues, SEO de lancement, Google Ads, ERP sur mesure et réceptionnistes/agents vocaux IA.'
-    : 'Transparent CAD pricing for bilingual websites, launch SEO, Google Search ads, custom Quasar ERP and bilingual AI chatbots & voice agents.';
+    ? 'Découvrez nos tarifs pour la création et la refonte de sites web, le référencement SEO, les logiciels sur mesure et les réceptionnistes IA.'
+    : 'Explore transparent pricing for professional website design, website redesign, custom software, SEO services and AI receptionists.';
 
-  const keys = ['site_launch', 'site_service_page', 'domain', 'mailbox', 'ads_search', 'outreach_essential', 'erp_core', 'chat_site', 'voice_site', 'assist_booking', 'chat_internal', 'voice_internal'];
   const crumbs = [
     { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
     { name: isFr ? 'Tarifs' : 'Pricing' }
   ];
 
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    apps: ROUTES.apps[lang],
+    ai: ROUTES.ai[lang],
+    mobile: ROUTES.mobile[lang],
+    clients: ROUTES.clients[lang]
+  };
+
+  const p = PRICES;
+  const copy = isFr ? {
+    heroTag: 'Tarifs transparents · CAD',
+    heroH1: 'Des tarifs transparents pour vos sites web, logiciels et solutions IA',
+    heroDesc: "Tous nos prix sont affichés en dollars canadiens (CAD), à prix fixe connu avant le démarrage. Distinguez clairement les frais uniques de création et les abonnements mensuels, et ajoutez des options seulement quand votre entreprise en a besoin.",
+    heroCta: 'Réserver un appel découverte',
+    costEyebrow: 'Comprendre nos prix',
+    costH2: 'Combien coûte un site web professionnel ?',
+    costIntro: `Le <strong>prix création site web</strong> ou le <strong>coût refonte site web</strong> dépend principalement du nombre de pages de services, des besoins d'acquisition (SEO avancé, Google Ads) et des outils connectés (ERP, réceptionniste IA). Tous nos prix sont indiqués en <strong>dollars canadiens (CAD)</strong>, taxes applicables en sus.`,
+    costItems: [
+      { h3: 'Frais uniques vs abonnements mensuels', p: "La conception de votre site, de vos pages supplémentaires ou de votre ERP est facturée en prix fixe unique. L'hébergement, la gestion publicitaire continue ou les assistants IA actifs fonctionnent en abonnement mensuel clair." },
+      { h3: 'Bilinguisme français et anglais inclus', p: "Chaque forfait de création ou de refonte inclut des pages indépendantes en français et en anglais — un avantage commercial inclus sans surcoût caché." },
+      { h3: 'Ce qui fait varier le prix d’un projet', p: "Le nombre de pages de services dédiées, la présence d'intégrations sur mesure (agenda, paiement, ERP), l'ajout de campagnes Google Ads ou d'assistants IA 24/7." }
+    ],
+    webEyebrow: 'Création & Refonte · Prix fixe CAD',
+    webH2: 'Forfaits de création et de refonte',
+    webIntro: `Un même tarif site web professionnel transparent que vous lanciez un nouveau projet (<a href="${links.websites}" class="ind-link">conception de site web</a>) ou modernisiez un site existant (<a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>). Consultez aussi <a href="${links.clients}" class="ind-link">nos réalisations</a>.`,
+    incEyebrow: 'Valeur incluse',
+    incH2: 'Services et fonctionnalités inclus',
+    incItems: [
+      { h3: '4 pages principales bilingues (FR & EN)', p: "Accueil, À propos, Contact et une page dédiée à votre service phare — rédigées dans les deux langues avec un design adapté aux mobiles." },
+      { h3: 'SEO de lancement & redirections 301', p: "Optimisation des titres, balises, vitesse mobile, jusqu'à 20 redirections 301 en cas de refonte, Google Search Console, GA4 et bilan à 30 jours." },
+      { h3: 'Conversion & crédibilité', p: "Formulaire de contact bilingue protégé contre le pourriel, intégration standard de votre outil de réservation et affichage de vos avis Google." }
+    ],
+    optEyebrow: 'Options à la carte · CAD',
+    optH2: 'Options supplémentaires',
+    optIntro: "Ajoutez des pages de services dédiées pour capter davantage de recherches Google, ou confiez-nous votre nom de domaine et vos courriels professionnels.",
+    seoEyebrow: 'Acquisition & Visibilité · CAD',
+    seoH2: 'Tarifs SEO et Google Ads',
+    seoIntro: `Complétez votre référencement naturel avec des campagnes ciblées ou de la prospection gérée. Voir tous les détails sur notre page <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`,
+    erpEyebrow: 'Gestion sur mesure · CAD',
+    erpH2: 'Tarifs ERP et logiciels sur mesure',
+    erpIntro: `Un <strong>prix logiciel sur mesure</strong> clair pour centraliser vos prospects, devis, factures, calendrier et portail client. Voir notre page <a href="${links.apps}" class="ind-link">logiciels sur mesure & ERP</a> (et <a href="${links.mobile}" class="ind-link">applications mobiles</a>).`,
+    aiEyebrow: 'Assistants 24/7 · CAD',
+    aiH2: 'Tarifs des réceptionnistes IA',
+    aiIntro: `Chaque <strong>tarif réceptionniste IA</strong> distingue clairement la mise en place unique et l'abonnement mensuel. Découvrez comment ils fonctionnent sur notre page <a href="${links.ai}" class="ind-link">réceptionniste IA & automatisation</a>.`,
+    hostEyebrow: 'Coûts récurrents · CAD',
+    hostH2: 'Hébergement et coûts récurrents',
+    hostIntro: "Aucune mauvaise surprise après la mise en ligne : voici exactement ce qui est récurrent (en dollars canadiens, CAD) :",
+    hostItems: [
+      { h3: `Hébergement site web — ${moneyFmt(p.host_site.monthly, 'fr')} / mois`, p: "Hébergement rapide, certificat HTTPS, surveillance, mises à jour de sécurité et disponibilité continue de votre site." },
+      { h3: `Hébergement ERP Quasar — ${moneyFmt(p.erp_hosting.monthly, 'fr')} / mois`, p: `Infrastructure cloud sécurisée, sauvegardes et maintenance de votre ERP (utilisateur supplémentaire : ${moneyFmt(p.erp_extra_user.monthly, 'fr')}/mois).` },
+      { h3: `Domaine & courriel (optionnels) — dès ${moneyFmt(p.domain.price, 'fr')} et ${moneyFmt(p.mailbox.price, 'fr')} / an`, p: "Facturés annuellement si vous choisissez que Quasar gère votre nom de domaine ou vos boîtes courriel professionnelles." },
+      { h3: 'Gestion Google Ads & assistants IA (optionnels)', p: `Abonnements mensuels activés uniquement si vous choisissez la gestion continue Google Ads (${moneyFmt(p.ads_search_manage.monthly, 'fr')}/mois) ou un assistant IA actif.` }
+    ],
+    hostCta: 'Réserver un appel découverte',
+    faqEyebrow: 'Questions sur les tarifs',
+    faqH2: 'Questions fréquentes sur les tarifs',
+    faqs: [
+      { q: 'Tous les tarifs sont-ils affichés en dollars canadiens (CAD) ?', a: "Oui. Tous les prix indiqués sur cette page sont en dollars canadiens (CAD). Les taxes applicables s'ajoutent selon votre province ou juridiction." },
+      { q: 'Quelle est la différence entre les frais uniques et les frais mensuels ?', a: "Les frais uniques couvrent la conception, la rédaction, la configuration ou la mise en place initiale (ex. site web bilingue à 2 499 $ CAD ou ERP à 3 899 $ CAD). Les frais mensuels couvrent uniquement l'hébergement (49 $/mois pour un site, 89 $/mois pour un ERP) et les services continus optionnels que vous activez (assistants IA, gestion Google Ads)." },
+      { q: 'Puis-je commencer avec le forfait de base et ajouter des options plus tard ?', a: "Oui. Vous pouvez lancer votre site bilingue maintenant et ajouter des pages de services, des campagnes Google Ads, un ERP ou une réceptionniste IA par étapes, sans tout reconstruire." },
+      { q: 'Le budget publicitaire Google Ads est-il inclus dans le pack Google Search ?', a: "Non. Le pack à 599 $ CAD couvre la création et les 30 premiers jours de gestion. Le budget média est payé directement à Google depuis votre propre compte publicitaire." },
+      { q: 'Proposez-vous un appel gratuit pour estimer mon projet ?', a: "Oui. Réservez un appel découverte via le formulaire ci-dessous : nous faisons le point sur vos besoins et confirmons le tarif fixe exact avant tout engagement." }
+    ]
+  } : {
+    heroTag: 'Transparent Pricing · CAD',
+    heroH1: 'Transparent Pricing for Websites, Software & AI Solutions',
+    heroDesc: 'Every price is listed in Canadian Dollars (CAD) with fixed upfront costs before we start. Clearly see one-time setup fees versus monthly recurring subscriptions, and add options only when your business needs them.',
+    heroCta: 'Book a Discovery Call',
+    costEyebrow: 'How Pricing Works',
+    costH2: 'How much does a professional website cost?',
+    costIntro: `Your <strong>small business website cost</strong> or <strong>website redesign cost</strong> depends on the number of dedicated service pages, whether you add search advertising, and any connected software or AI tools. All prices below are in <strong>Canadian Dollars (CAD)</strong>, plus applicable taxes.`,
+    costItems: [
+      { h3: 'One-time fixed fees vs. monthly subscriptions', p: 'Building your website, extra service pages, or custom ERP is billed as a one-time fixed fee. Hosting, ongoing Google Ads management, and active AI assistants are billed monthly with clear rates.' },
+      { h3: 'Bilingual English & French included', p: 'Every website design and redesign package includes independent English and French pages—built-in commercial value with no hidden add-on fee.' },
+      { h3: 'What influences project cost', p: 'The number of dedicated service pages, custom software or calendar integrations, and optional Google Search campaigns or 24/7 AI receptionists.' }
+    ],
+    webEyebrow: 'Web Design & Redesign · Fixed CAD',
+    webH2: 'Website design & redesign packages',
+    webIntro: `The same clear <strong>website design packages</strong> whether you are launching a new site (<a href="${links.websites}" class="ind-link">website design services</a>) or upgrading an outdated one (<a href="${links.redesign}" class="ind-link">website redesign & SEO</a>). See live examples in <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    incEyebrow: 'Included Value',
+    incH2: 'Included services & features',
+    incItems: [
+      { h3: '4 core bilingual pages (EN & FR)', p: 'Home, About, Contact, and one dedicated main service page—written in both languages with a fast, mobile-first custom design.' },
+      { h3: 'Launch SEO & 301 redirects', p: 'Titles, metadata, mobile speed optimization, up to 20 permanent 301 redirects for redesigns, Google Search Console, GA4, and a 30-day review.' },
+      { h3: 'Conversion & trust essentials', p: 'Spam-protected bilingual inquiry form, standard booking tool integration, and your Google reviews displayed cleanly.' }
+    ],
+    optEyebrow: 'Add-On Options · CAD',
+    optH2: 'Additional options',
+    optIntro: 'Add dedicated service pages to rank for more customer searches, or let Quasar manage your domain name and business email accounts.',
+    seoEyebrow: 'Search & Acquisition · CAD',
+    seoH2: 'SEO & Google Ads pricing',
+    seoIntro: `Pair your organic search foundation with targeted Google Search campaigns or managed outreach. Learn more on our <a href="${links.marketing}" class="ind-link">SEO & Google Ads page</a>.`,
+    erpEyebrow: 'Custom Software · CAD',
+    erpH2: 'Custom software & ERP pricing',
+    erpIntro: `Clear <strong>custom software development cost</strong> to centralize leads, quotes, invoices, schedules, and client portals. Explore <a href="${links.apps}" class="ind-link">custom software & ERP</a> (and <a href="${links.mobile}" class="ind-link">mobile app development</a>).`,
+    aiEyebrow: '24/7 AI Assistants · CAD',
+    aiH2: 'AI receptionist pricing',
+    aiIntro: `Every <strong>AI receptionist pricing</strong> option clearly separates one-time setup from monthly usage. See full details on our <a href="${links.ai}" class="ind-link">AI receptionist & automation page</a>.`,
+    hostEyebrow: 'Recurring Costs · CAD',
+    hostH2: 'Hosting & recurring costs',
+    hostIntro: 'Zero surprises after launch—here is every recurring cost in Canadian Dollars (CAD):',
+    hostItems: [
+      { h3: `Website hosting — ${moneyFmt(p.host_site.monthly, 'en')} / month`, p: 'Fast managed hosting, HTTPS security certificate, monitoring, and reliable uptime for your website.' },
+      { h3: `Quasar ERP hosting — ${moneyFmt(p.erp_hosting.monthly, 'en')} / month`, p: `Secure cloud infrastructure, backups, and ERP maintenance (additional user: ${moneyFmt(p.erp_extra_user.monthly, 'en')}/mo).` },
+      { h3: `Domain & mailbox (optional) — from ${moneyFmt(p.domain.price, 'en')} & ${moneyFmt(p.mailbox.price, 'en')} / year`, p: 'Billed annually only if you choose Quasar to register and manage your domain or professional email.' },
+      { h3: 'Google Ads management & AI assistants (optional)', p: `Monthly subscriptions apply only if you activate ongoing Google Ads management (${moneyFmt(p.ads_search_manage.monthly, 'en')}/mo) or a live AI assistant.` }
+    ],
+    hostCta: 'Book a Discovery Call',
+    faqEyebrow: 'Pricing FAQ',
+    faqH2: 'Frequently Asked Questions about pricing',
+    faqs: [
+      { q: 'Are all prices listed in Canadian Dollars (CAD)?', a: 'Yes. Every price shown on this page is in Canadian Dollars (CAD), plus applicable taxes based on your jurisdiction.' },
+      { q: 'What is the difference between one-time fees and monthly costs?', a: 'One-time fixed fees cover design, copywriting, and initial setup (for example, $2,499 CAD for a bilingual website or $3,899 CAD for Quasar ERP core). Monthly fees cover hosting ($49/mo for a website, $89/mo for ERP) and any optional active services such as AI assistants or ongoing Google Ads management.' },
+      { q: 'Can I start with the core website package and add options later?', a: 'Yes. You can launch your bilingual website now and add extra service pages, Google Search Ads, custom ERP, or an AI receptionist step by step without rebuilding.' },
+      { q: 'Is Google Ads ad spend included in the Google Search package?', a: 'No. The $599 CAD package covers campaign setup and the first 30 days of management. Your ad budget is paid directly to Google from your own ad account.' },
+      { q: 'Can we review my exact project cost on a free call?', a: 'Yes. Book a discovery call using the form below and we will confirm the exact fixed price for your scope before you commit.' }
+    ]
+  };
+
   const mainHtml = `
-    <section class="of-section" id="pricing">
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:60vh;display:flex;align-items:center;text-align:left;">
       <div class="container">
-        <div class="of-head">
-          ${renderBreadcrumbs(crumbs)}
-          <span class="uppercase text-gold">${isFr ? 'Notre offre' : 'Our offer'}</span>
-          <h1>${isFr ? 'Site web, référencement, publicité, ERP et assistants IA' : 'Website, search ranking, advertising, ERP and AI assistants'}</h1>
-          <p>${isFr ? 'Choisissez les services dont votre entreprise a besoin. Les options peuvent être ajoutées dès le lancement ou lorsque vos besoins évoluent.' : 'Choose the services your business needs. Options can be added at launch or as your needs evolve.'}</p>
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
-        <div data-offer="${keys.join(' ')}" data-offer-compact data-offer-images>${renderOfferCards(keys, lang, { compact: true, images: true })}</div>
-        <p class="of-fine"><span>${isFr ? 'Budget plus serré ? On peut commencer plus petit et faire évoluer votre site.' : 'Tighter budget? We can start smaller and grow your site over time.'}</span> <a href="/rdv" style="color:var(--gold-light);text-decoration:underline;">${isFr ? 'Parlons-en' : 'Let’s talk'}</a></p>
-        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
-        <p class="of-all"><a href="#contact" class="btn-primary" data-offer-cta>${esc(OFFER_T[lang].cta)}</a></p>
       </div>
     </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
+          <h2>${esc(copy.costH2)}</h2>
+          <p>${copy.costIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.costItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.webEyebrow)}</span>
+          <h2>${esc(copy.webH2)}</h2>
+          <p>${copy.webIntro}</p>
+        </div>
+        <div data-offer="site_launch site_service_page" data-offer-compact data-offer-images>${renderOfferCards(['site_launch', 'site_service_page'], lang, { compact: true, images: true })}</div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.incEyebrow)}</span>
+          <h2>${esc(copy.incH2)}</h2>
+        </div>
+        <div class="ind-grid">
+          ${copy.incItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="of-section">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.optEyebrow)}</span>
+          <h2>${esc(copy.optH2)}</h2>
+          <p>${copy.optIntro}</p>
+        </div>
+        <div data-offer="domain mailbox" data-offer-compact data-offer-images>${renderOfferCards(['domain', 'mailbox'], lang, { compact: true, images: true })}</div>
+      </div>
+    </section>
+
+    <section class="of-section ind-alt">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
+          <h2>${esc(copy.seoH2)}</h2>
+          <p>${copy.seoIntro}</p>
+        </div>
+        <div data-offer="ads_search outreach_essential" data-offer-compact data-offer-images>${renderOfferCards(['ads_search', 'outreach_essential'], lang, { compact: true, images: true })}</div>
+      </div>
+    </section>
+
+    <section class="of-section">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.erpEyebrow)}</span>
+          <h2>${esc(copy.erpH2)}</h2>
+          <p>${copy.erpIntro}</p>
+        </div>
+        <div data-offer="erp_core" data-offer-compact data-offer-images>${renderOfferCards(['erp_core'], lang, { compact: true, images: true })}</div>
+      </div>
+    </section>
+
+    <section class="of-section ind-alt">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.aiEyebrow)}</span>
+          <h2>${esc(copy.aiH2)}</h2>
+          <p>${copy.aiIntro}</p>
+        </div>
+        <div data-offer="chat_site voice_site assist_booking chat_internal voice_internal" data-offer-compact data-offer-images>${renderOfferCards(['chat_site', 'voice_site', 'assist_booking', 'chat_internal', 'voice_internal'], lang, { compact: true, images: true })}</div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.hostEyebrow)}</span>
+          <h2>${esc(copy.hostH2)}</h2>
+          <p>${copy.hostIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.hostItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+        <p class="of-fine" style="margin-top:2rem;"><span>${isFr ? 'Budget plus serré ? On peut commencer plus petit et faire évoluer votre site.' : 'Tighter budget? We can start smaller and grow your site over time.'}</span> <a href="/rdv" style="color:var(--gold-light);text-decoration:underline;">${isFr ? 'Parlons-en' : 'Let’s talk'}</a></p>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <div style="margin-top:1.75rem;">
+          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.hostCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
     ${renderContactSection(lang)}`;
+
+  const offerCatalogItems = [
+    { name: OFFER.site_launch[lang].title, price: PRICES.site_launch.price, url: `${BASE_URL}${ROUTES.websites[lang]}` },
+    { name: OFFER.site_service_page[lang].title, price: PRICES.site_service_page.price, url: `${BASE_URL}${ROUTES.websites[lang]}` },
+    { name: OFFER.ads_search[lang].title, price: PRICES.ads_search.price, url: `${BASE_URL}${ROUTES.marketing[lang]}` },
+    { name: OFFER.erp_core[lang].title, price: PRICES.erp_core.price, url: `${BASE_URL}${ROUTES.apps[lang]}` },
+    { name: OFFER.chat_site[lang].title, price: PRICES.chat_site.monthly, url: `${BASE_URL}${ROUTES.ai[lang]}` },
+    { name: OFFER.voice_site[lang].title, price: PRICES.voice_site.monthly, url: `${BASE_URL}${ROUTES.ai[lang]}` }
+  ];
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'OfferCatalog',
+      name: isFr ? 'Tarifs Solutions Quasar (CAD)' : 'Solutions Quasar Pricing (CAD)',
+      url: `${BASE_URL}${ROUTES.pricing[lang]}`,
+      itemListElement: offerCatalogItems.map(item => ({
+        '@type': 'Offer',
+        name: item.name,
+        price: String(item.price),
+        priceCurrency: 'CAD',
+        url: item.url,
+        seller: { '@id': `${BASE_URL}/#organization` }
+      }))
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
 
   return renderLayout({
     routeKey: 'pricing',
@@ -1196,9 +1457,9 @@ function buildPricingPage(lang) {
     title,
     description,
     ogImagePng: 'hero-desktop.png',
-    extraHead: '<style>main > .of-section { padding: calc(var(--header-height) + 5rem) 0 6rem; } main > .of-section .of-head { margin-bottom: 3.5rem; } main > .of-section .of-head p { margin-top: 1.25rem; }</style>',
+    preloadImg: webpUrl('hero-desktop.png'),
     needsOfferJs: true,
-    schemas: [breadcrumbSchema(crumbs)],
+    schemas,
     mainHtml
   });
 }
@@ -3246,7 +3507,17 @@ function main() {
   const marketingOnly = process.argv.includes('--marketing-only');
   const aiOnly = process.argv.includes('--ai-only');
   const appsOnly = process.argv.includes('--apps-only');
+  const pricingOnly = process.argv.includes('--pricing-only');
   let count = 0;
+
+  if (pricingOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.pricing[fileProp], buildPricingPage(lang)); count++;
+    }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} pricing pages only (pricing.html & fr/tarifs.html)`);
+    return;
+  }
 
   if (appsOnly) {
     for (const lang of ['en', 'fr']) {
