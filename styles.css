@@ -924,10 +924,31 @@ footer {
 /* Footer Grid Layout */
 .footer-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 3rem;
+    grid-template-columns: 1.25fr repeat(4, minmax(0, 1fr));
+    gap: 2.25rem;
     padding: 3rem 0;
     text-align: left;
+}
+@media (max-width: 1080px) {
+    .footer-grid {
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 2rem;
+    }
+}
+@media (max-width: 768px) {
+    .footer-grid {
+        grid-template-columns: 1fr;
+        gap: 2rem;
+        padding: 2.25rem 0;
+    }
+    .footer-industries ul {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.55rem 1rem;
+    }
+    .footer-industries li {
+        margin-bottom: 0;
+    }
 }
 
 /* Footer Brand Column */

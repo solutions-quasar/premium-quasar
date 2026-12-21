@@ -308,12 +308,18 @@ function renderFooter(routeKey, lang) {
               <li><a href="${ROUTES.pricing[lang]}">${lang === 'fr' ? 'Tarifs' : 'Pricing'}</a></li>
             </ul>
           </div>
+          <div class="footer-col footer-industries">
+            <h4>${lang === 'fr' ? 'Secteurs' : 'Industries'}</h4>
+            <ul>
+              ${INDUSTRY_PAGES.map(ind => `<li><a href="${ROUTES[`ind_${ind.key}`][lang]}">${esc(tr(ind.name, lang))}</a></li>`).join('')}
+            </ul>
+          </div>
           <div class="footer-col">
             <h4>${lang === 'fr' ? 'Entreprise' : 'Company'}</h4>
             <ul>
               <li><a href="${ROUTES.about[lang]}">${lang === 'fr' ? 'À Propos' : 'About Us'}</a></li>
               <li><a href="${ROUTES.clients[lang]}">${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</a></li>
-              <li><a href="/rdv">${lang === 'fr' ? 'Réserver un appel' : 'Book a Discovery Call'}</a></li>
+              <li><a href="/rdv?lang=${lang}">${lang === 'fr' ? 'Réserver un appel' : 'Book a Discovery Call'}</a></li>
               <li><a href="${ROUTES.privacy[lang]}">${esc(CONFIG.footer.privacy[lang])}</a></li>
               <li><a href="${ROUTES.terms[lang]}">${esc(CONFIG.footer.terms[lang])}</a></li>
             </ul>
@@ -469,7 +475,7 @@ ${opts.callback ? renderCallbackForm(lang, opts.callback, smsConsent) : `
                 </div>
               </div>
               <div style="margin-top:1.5rem;">
-                <a href="/rdv" class="btn-primary" style="width:100%;justify-content:center;">${lang === 'fr' ? 'Réserver un créneau directement' : 'Book a Discovery Call Directly'} ${ICONS.arrow}</a>
+                <a href="/rdv?lang=${lang}" class="btn-primary" style="width:100%;justify-content:center;">${lang === 'fr' ? 'Réserver un créneau directement' : 'Book a Discovery Call Directly'} ${ICONS.arrow}</a>
               </div>
             </div>
           </div>
@@ -502,7 +508,7 @@ function renderRelatedServices(currentKey, lang) {
     </section>`;
 }
 
-function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, alt = '', altBg = false, reverse = false, ctaText = '', ctaHref = '#contact', extraHtml = '', motion = '' }) {
+function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, alt = '', altBg = false, reverse = false, ctaText = '', ctaHref = '/rdv', extraHtml = '', motion = '' }) {
   return `
     <section class="ind-section${altBg ? ' ind-alt' : ''}">
       <div class="container">
@@ -884,7 +890,7 @@ function buildHomePage(lang) {
         <div class="hero-full-content">
           <h1>${esc(tr(CONFIG.hero.h1, lang))}</h1>
           <p>${esc(heroSubhead)}</p>
-          <a href="#contact" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -1003,7 +1009,7 @@ function buildServicePage({ routeKey, lang, title, description, serviceName, ser
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(tr(heroData.tag, lang))}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(tr(heroData.h1, lang))}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(tr(heroData.desc, lang))}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -1244,7 +1250,7 @@ function buildRealtorsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:22ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
       </div>
     </section>
 
@@ -1289,7 +1295,7 @@ function buildRealtorsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -1464,7 +1470,7 @@ function buildLawFirmsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
       </div>
     </section>
 
@@ -1507,7 +1513,7 @@ function buildLawFirmsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -1720,7 +1726,7 @@ function buildDentistsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
       </div>
     </section>
 
@@ -1762,7 +1768,7 @@ function buildDentistsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -2068,7 +2074,7 @@ function buildModernIndustryPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${t(ind.hero.desc)}</p>
-        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(heroCta)} ${ICONS.arrow}</a>
       </div>
     </section>
 
@@ -2110,7 +2116,7 @@ function buildModernIndustryPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="#contact" class="ind-sticky" data-sticky>${esc(heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(heroCta)} ${ICONS.arrow}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -2161,7 +2167,7 @@ function buildIndustryPage(ind, lang) {
       <div class="container" style="flex:0 0 90%;">
         <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:20ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2.5rem;">${t(ind.hero.desc)}</p>
-        <a href="#contact" class="btn-primary">${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary">${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>
       </div>
     </section>
 
@@ -2196,7 +2202,7 @@ function buildIndustryPage(ind, lang) {
     </section>
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="#contact" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
 
   const schemas = [
     {
@@ -2378,7 +2384,7 @@ function buildPricingPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -3056,7 +3062,7 @@ function buildSeoGrowthPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -3359,7 +3365,7 @@ function buildWebsitesPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -3634,7 +3640,7 @@ function buildMarketingPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -3936,7 +3942,7 @@ function buildAiPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -4269,7 +4275,7 @@ function buildAppsPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
@@ -4353,7 +4359,7 @@ function buildAppsPage(lang) {
           ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
         </ol>
         <div style="margin-top:2rem;">
-          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.procCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0;">${esc(copy.procCta)} ${ICONS.arrow}</a>
         </div>
       </div>
     </section>
