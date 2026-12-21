@@ -150,7 +150,7 @@
         const TYPE_FROM_LINK = !!Q.type;
         let lang = ['fr', 'en'].includes(qs.get('lang')) ? qs.get('lang') : null;
         let tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
-        let P = null, slots = [], month = null, day = null, chosen = null, step = 'pick', busy = false, error = '', result = null, form = {};
+        let P = null, slots = [], month = null, day = null, chosen = null, step = 'pick', busy = false, error = '', result = null, form = {}, formStartedAt = 0, otpCode = '', turnstileToken = '', tsLoaded = false;
         const app = document.getElementById('app');
         const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const L = (fr, en) => (lang === 'en' ? en : fr);
@@ -171,7 +171,7 @@
         };
 
         async function api(p, body) {
-            const res = await fetch(`${API}/api/booking${p}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+            const res = await fetch(`${API}/api/booking${p}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-quasar-client': 'pq-booking-v1' }, body: JSON.stringify(body) } : {});
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.success === false) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
             return data;
@@ -179,6 +179,15 @@
         const query = () => new URLSearchParams(Object.fromEntries(Object.entries(Q).filter(([, v]) => v))).toString();
         const errText = (e) => ({
             name: L('Écrivez votre nom.', 'Type your name.'), email: L('Entrez un courriel valide : la confirmation y sera envoyée.', 'Enter a valid email: the confirmation goes there.'),
+            disposable_email: L('Veuillez utiliser une adresse courriel professionnelle ou personnelle valide (pas de courriel jetable).', 'Please use a valid business or personal email address (disposable emails are not accepted).'),
+            already_booked: L('Vous avez déjà un rendez-vous confirmé à venir. Utilisez le lien dans votre courriel de confirmation pour le modifier ou l\'annuler.', 'You already have an upcoming confirmed meeting. Use the link in your confirmation email to reschedule or cancel it.'),
+            otp_invalid: L('Code invalide. Vérifiez les 6 chiffres reçus par courriel.', 'Invalid code. Please check the 6 digits sent to your email.'),
+            otp_expired: L('Ce code a expiré. Cliquez sur « Renvoyer un code ».', 'This code expired. Click "Resend code".'),
+            otp_locked: L('Trop de tentatives erronées. Demandez un nouveau code.', 'Too many wrong attempts. Please request a new code.'),
+            otp_cooldown: L('Veuillez patienter quelques secondes avant de redemander un code.', 'Please wait a few seconds before requesting another code.'),
+            otp_send_failed: L('Impossible d\'envoyer le code pour le moment. Réessayez ou écrivez à info@solutionsquasar.ca', 'Could not send the code right now. Try again or write to info@solutionsquasar.ca'),
+            captcha_required: L('Veuillez compléter la vérification de sécurité.', 'Please complete the security check.'),
+            captcha_failed: L('La vérification de sécurité a échoué. Rechargez et réessayez.', 'Security verification failed. Please reload and try again.'),
             slot_taken: L('Ce créneau vient d\'être réservé. Choisissez-en un autre.', 'This time was just booked. Please pick another one.'),
             rate_limit: L('Trop de tentatives. Réessayez dans un moment.', 'Too many attempts. Try again in a moment.'),
             too_late: L('Ce rendez-vous commence bientôt : il ne peut plus être modifié en ligne. Écrivez-nous : info@solutionsquasar.ca', 'This meeting starts soon: it can no longer be changed online. Write to us: info@solutionsquasar.ca'),
@@ -252,9 +261,26 @@
                     <label for="msg">${L('De quoi aimeriez-vous parler ? (facultatif)', 'What would you like to talk about? (optional)')}</label>
                     <textarea id="msg" name="message">${esc(f.message || '')}</textarea>
                     <input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    ${P.turnstileSiteKey ? '<div id="ts-box" style="margin-top:16px;"></div>' : ''}
                     ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
-                    <div style="margin-top:20px;"><button class="btn" type="submit" ${busy ? 'disabled' : ''}>${busy ? L('Réservation…', 'Booking…') : L('Confirmer le rendez-vous', 'Confirm the meeting')}</button></div>
-                    <div class="hint">${L('Vos coordonnées servent uniquement à organiser cet appel.', 'Your details are only used to organize this call.')}</div>
+                    <div style="margin-top:20px;"><button class="btn" type="submit" ${busy ? 'disabled' : ''}>${busy ? (P.requireOtp ? L('Envoi du code…', 'Sending code…') : L('Réservation…', 'Booking…')) : (P.requireOtp ? L('Recevoir le code de vérification', 'Send verification code') : L('Confirmer le rendez-vous', 'Confirm the meeting'))}</button></div>
+                    <div class="hint">${P.requireOtp ? L('Un code à 6 chiffres sera envoyé à votre courriel pour confirmer votre identité.', 'A 6-digit code will be sent to your email to verify your booking.') : L('Vos coordonnées servent uniquement à organiser cet appel.', 'Your details are only used to organize this call.')}</div>
+                </form>`;
+        }
+
+        function otpHtml() {
+            return `<h2>${L('Vérifiez votre courriel', 'Verify your email')}</h2>
+                <p class="sub">${L('Nous avons envoyé un code à 6 chiffres à', 'We sent a 6-digit code to')} <strong style="color:#fff">${esc(form.email || '')}</strong>.</p>
+                <form novalidate id="f-otp">
+                    <div class="chosen"><span>${esc(dfmt(chosen))} · ${esc(tfmt(chosen))}</span><button type="button" id="edit-email">${L('Modifier', 'Edit')}</button></div>
+                    <label for="otp">${L('Code de vérification (6 chiffres)', 'Verification code (6 digits)')}</label>
+                    <input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" value="${esc(otpCode)}" style="font-size:1.45rem;letter-spacing:.35em;text-align:center;font-weight:700;padding:14px;">
+                    ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+                    <div class="acts" style="justify-content:flex-start;margin-top:20px;">
+                        <button class="btn" type="submit" ${busy ? 'disabled' : ''}>${busy ? L('Confirmation…', 'Confirming…') : L('Confirmer le rendez-vous', 'Confirm the meeting')}</button>
+                        <button class="btn ghost" type="button" id="resend-otp" ${busy ? 'disabled' : ''}>${L('Renvoyer le code', 'Resend code')}</button>
+                    </div>
+                    <div class="hint">${L('Vérifiez vos courriels indésirables si le code n\'arrive pas sous 1 minute.', 'Check your spam folder if the code does not arrive within 1 minute.')}</div>
                 </form>`;
         }
 
@@ -310,10 +336,36 @@
             else if (step === 'done') pane = doneHtml();
             else if (step === 'manage') pane = manageHtml();
             else if (step === 'cancel') pane = cancelHtml();
+            else if (step === 'otp') pane = otpHtml();
             else if (step === 'form') pane = formHtml();
             else pane = pickHtml(step === 'move' ? L('Choisissez un nouveau moment', 'Pick a new time') : L('Quand êtes-vous disponible ?', 'When are you available?'));
             app.innerHTML = side() + `<section class="pane">${pane}</section>`;
             bind();
+            if (step === 'form' && P?.turnstileSiteKey) mountTurnstile();
+        }
+
+        function mountTurnstile() {
+            const box = app.querySelector('#ts-box');
+            if (!box || !P?.turnstileSiteKey) return;
+            const draw = () => {
+                if (!window.turnstile || !box.isConnected) return;
+                box.innerHTML = '';
+                turnstileToken = '';
+                window.turnstile.render(box, {
+                    sitekey: P.turnstileSiteKey,
+                    theme: 'dark',
+                    callback: (t) => { turnstileToken = t; },
+                    'expired-callback': () => { turnstileToken = ''; }
+                });
+            };
+            if (window.turnstile) return draw();
+            if (!tsLoaded) {
+                tsLoaded = true;
+                const s = document.createElement('script');
+                s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                s.async = true; s.defer = true; s.onload = draw;
+                document.head.appendChild(s);
+            }
         }
 
         function bind() {
@@ -332,12 +384,17 @@
             app.querySelectorAll('[data-slot]').forEach(b => b.onclick = async () => {
                 chosen = b.dataset.slot; error = '';
                 if (step === 'move') return move();
+                formStartedAt = Date.now();
                 step = 'form'; render();
                 if (isPhone()) app.querySelector('.pane')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); // no focus: the keyboard would hide the form
                 else app.querySelector('#n')?.focus();
             });
             app.querySelector('#change')?.addEventListener('click', () => { keep(); step = 'pick'; render(); });
             app.querySelector('#f')?.addEventListener('submit', submit);
+            app.querySelector('#f-otp')?.addEventListener('submit', confirmOtp);
+            app.querySelector('#edit-email')?.addEventListener('click', () => { error = ''; otpCode = ''; step = 'form'; render(); });
+            app.querySelector('#resend-otp')?.addEventListener('click', resendOtp);
+            app.querySelector('#otp')?.addEventListener('input', (ev) => { otpCode = ev.target.value.replace(/\D/g, '').slice(0, 6); ev.target.value = otpCode; });
             app.querySelector('#move')?.addEventListener('click', async () => { error = ''; step = 'loading'; render(); await loadSlots(); step = 'move'; render(); });
             app.querySelector('#cancel')?.addEventListener('click', () => { error = ''; step = 'cancel'; render(); });
             app.querySelector('#cancel-no')?.addEventListener('click', () => { error = ''; step = 'manage'; render(); });
@@ -349,9 +406,45 @@
             e.preventDefault(); keep();
             if ((form.name || '').trim().length < 2) { error = errText({ message: 'name' }); return render(); }
             if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((form.email || '').trim())) { error = errText({ message: 'email' }); return render(); }
+            if (P.turnstileSiteKey && !turnstileToken) { error = errText({ message: 'captcha_required' }); return render(); }
+            const elapsedMs = formStartedAt ? Date.now() - formStartedAt : 5000;
             busy = true; error = ''; render();
             try {
-                const r = await api('/book', { ...form, type: P.type.slug, member: Q.member, l: Q.l, demo: Q.demo, start: chosen, tz, lang });
+                if (P.requireOtp) {
+                    await api('/otp', { ...form, type: P.type.slug, member: Q.member, l: Q.l, start: chosen, lang, elapsedMs, turnstileToken });
+                    otpCode = '';
+                    step = 'otp';
+                } else {
+                    const r = await api('/book', { ...form, type: P.type.slug, member: Q.member, l: Q.l, demo: Q.demo, start: chosen, tz, lang, elapsedMs });
+                    result = r; step = 'done';
+                }
+            } catch (err) {
+                error = errText(err);
+                if (err.message === 'slot_taken') { await loadSlots(); step = 'pick'; chosen = null; }
+            }
+            busy = false; render();
+            if (step === 'otp') app.querySelector('#otp')?.focus();
+        }
+
+        async function resendOtp() {
+            busy = true; error = ''; render();
+            try {
+                await api('/otp', { ...form, type: P.type.slug, member: Q.member, l: Q.l, start: chosen, lang, elapsedMs: 5000, turnstileToken });
+                error = '';
+            } catch (err) {
+                error = errText(err);
+            }
+            busy = false; render();
+        }
+
+        async function confirmOtp(e) {
+            e.preventDefault();
+            otpCode = (app.querySelector('#otp')?.value || '').replace(/\D/g, '').slice(0, 6);
+            if (otpCode.length !== 6) { error = errText({ message: 'otp_invalid' }); return render(); }
+            busy = true; error = ''; render();
+            try {
+                const elapsedMs = formStartedAt ? Date.now() - formStartedAt : 5000;
+                const r = await api('/book', { ...form, type: P.type.slug, member: Q.member, l: Q.l, demo: Q.demo, start: chosen, tz, lang, elapsedMs, otpCode });
                 result = r; step = 'done';
             } catch (err) {
                 error = errText(err);
