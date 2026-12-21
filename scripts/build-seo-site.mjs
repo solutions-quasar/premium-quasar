@@ -519,6 +519,8 @@ function renderLayout({ routeKey, lang, title, description, ogImagePng = 'hero-d
     <title>${esc(title)}</title>
     <meta name="description" content="${esc(description)}">
     <link rel="canonical" href="${canonicalUrl}">
+    <link rel="alternate" hreflang="en-CA" href="${enUrl}">
+    <link rel="alternate" hreflang="fr-CA" href="${frUrl}">
     <link rel="alternate" hreflang="en" href="${enUrl}">
     <link rel="alternate" hreflang="fr" href="${frUrl}">
     <link rel="alternate" hreflang="x-default" href="${enUrl}">
@@ -676,18 +678,144 @@ function buildHomePage(lang) {
     ? 'Conception de sites web professionnels, développement logiciel sur mesure et automatisation IA pour accélérer la croissance de votre entreprise.'
     : 'Professional website design, custom software development and AI automation. Helping businesses attract more customers and save valuable time.';
 
-  const heroImg = imgTag('hero-desktop.png', {
-    alt: isFr ? 'Architecture numérique premium Solutions Quasar : site web, ERP et assistant IA' : 'Solutions Quasar digital architecture: premium website, custom ERP and AI assistant',
-    className: 'hero-image',
-    loading: '',
-    fetchpriority: 'high',
-    sizes: '(max-width:900px) 100vw, 50vw'
-  });
+  const heroSubhead = isFr
+    ? "Nous concevons des sites web professionnels, développons des logiciels sur mesure et automatisons vos tâches répétitives grâce à l'IA."
+    : 'We design professional websites, develop custom business software and automate repetitive tasks with AI.';
 
-  const serviceCards = CONFIG.services.items.map((s, idx) => {
-    const keyMap = ['websites', 'apps', 'ai', 'marketing', 'seoGrowth', 'mobile'];
-    const rKey = keyMap[idx];
-    const href = ROUTES[rKey][lang];
+  const HOME_SERVICES = [
+    {
+      rKey: 'websites',
+      icon: 'monitor',
+      image: 'hero_bg_websites.png',
+      title: { en: 'Professional Website Design', fr: 'Conception de site web professionnel' },
+      desc: {
+        en: 'As a web design agency focused on results, we deliver fast, mobile-first small business web design built to rank on Google and bring qualified leads.',
+        fr: "Notre agence web réalise la création de site web professionnel rapide et optimisé sur mobile pour attirer des clients qualifiés et renforcer votre crédibilité."
+      },
+      detail: {
+        en: 'Custom-coded websites with clean technical SEO and clear conversion paths.',
+        fr: 'Sites codés sur mesure, architecture SEO propre et parcours orientés conversion.'
+      },
+      cta: { en: 'Explore Website Design Services', fr: 'Découvrir la conception de sites web' }
+    },
+    {
+      rKey: 'apps',
+      icon: 'layout',
+      image: 'hero_bg_apps.png',
+      title: { en: 'Custom Software & ERP Development', fr: 'Développement logiciel sur mesure & ERP' },
+      desc: {
+        en: 'Tailored custom software development, client portals, and internal ERP dashboards engineered to replace spreadsheets and save hours every week.',
+        fr: 'Développement logiciel sur mesure, portails clients et tableaux de bord ERP conçus pour remplacer vos tableurs et faire gagner des heures à votre équipe.'
+      },
+      detail: {
+        en: 'Role-based portals, automated billing workflows, and centralized operations.',
+        fr: 'Portails sécurisés, facturation automatisée et opérations centralisées.'
+      },
+      cta: { en: 'Explore Custom Software & ERP', fr: 'Découvrir le développement logiciel' }
+    },
+    {
+      rKey: 'ai',
+      icon: 'database',
+      image: 'hero_bg_ai.png',
+      title: { en: 'AI Automation & 24/7 AI Assistants', fr: 'Automatisation IA & assistants 24/7' },
+      desc: {
+        en: 'Practical AI automation and business process automation: bilingual AI receptionists, voice agents, and automated booking workflows that never miss a lead.',
+        fr: "Automatisation IA concrète pour votre entreprise : réceptionnistes IA, agents vocaux bilingues et prise de rendez-vous automatisée 24/7."
+      },
+      detail: {
+        en: 'Instant call & chat handling, lead qualification, and live calendar sync.',
+        fr: "Réponses instantanées, qualification des demandes et synchronisation d'agenda."
+      },
+      cta: { en: 'Explore AI Automation Solutions', fr: "Découvrir l'automatisation IA" }
+    },
+    {
+      rKey: 'marketing',
+      icon: 'search',
+      image: 'hero_bg_marketing.png',
+      title: { en: 'SEO & Google Ads Management', fr: 'Référencement SEO & gestion Google Ads' },
+      desc: {
+        en: 'Search engine optimization and targeted Google Ads campaigns engineered to capture high-intent searches and generate tracked commercial inquiries.',
+        fr: 'Référencement naturel et campagnes Google Ads ciblées pour capter les recherches à forte intention et générer des demandes clients mesurables.'
+      },
+      detail: {
+        en: 'Technical SEO, high-intent search ads, and conversion attribution.',
+        fr: 'SEO technique, annonces Google Search et suivi précis des conversions.'
+      },
+      cta: { en: 'Explore SEO & Google Ads', fr: 'Découvrir nos services SEO & Ads' }
+    },
+    {
+      rKey: 'seoGrowth',
+      icon: 'zap',
+      image: 'feat_marketing_seo.png',
+      title: { en: 'Website Redesign & Search Growth', fr: 'Refonte de site web & croissance SEO' },
+      desc: {
+        en: 'Turn an outdated website into a steady client acquisition channel with a high-speed redesign, launch SEO, and protected search rankings.',
+        fr: "Transformez un site existant en levier d'acquisition durable grâce à une refonte rapide, un SEO de lancement propre et la préservation de votre classement."
+      },
+      detail: {
+        en: '301 redirect preservation, faster load times, and dedicated service pages.',
+        fr: 'Redirections 301 incluses, chargement rapide et pages de services ciblées.'
+      },
+      cta: { en: 'Explore Website Redesign & SEO', fr: 'Découvrir la refonte de site web' }
+    },
+    {
+      rKey: 'mobile',
+      icon: 'smartphone',
+      image: 'hero_bg_mobile.png',
+      title: { en: 'iOS & Android Mobile App Development', fr: "Développement d'applications mobiles" },
+      desc: {
+        en: 'Custom mobile applications for field teams, bookings, and customer portals—connected directly to your website and business software.',
+        fr: 'Applications mobiles iOS et Android sur mesure pour vos équipes terrain, réservations et portails clients, reliées directement à vos outils internes.'
+      },
+      detail: {
+        en: 'Native and cross-platform builds with App Store and Play Store launch.',
+        fr: 'Développement natif ou multiplateforme et publication sur les boutiques.'
+      },
+      cta: { en: 'Explore Mobile App Development', fr: 'Découvrir les applications mobiles' }
+    }
+  ];
+
+  const HOME_WHY = [
+    {
+      icon: 'zap',
+      image: 'feat_web_speed.png',
+      title: { en: 'Built for Speed & Search Visibility', fr: 'Conçu pour la vitesse et Google' },
+      desc: {
+        en: 'As a custom website design company, we write clean, lightweight code with zero template bloat so your pages load fast and rank higher.',
+        fr: 'Notre agence web code des architectures légères sans modèles lourds pour offrir un chargement instantané et de solides fondations SEO.'
+      }
+    },
+    {
+      icon: 'check',
+      image: 'feat_conversion.png',
+      title: { en: 'Designed to Bring Qualified Clients', fr: 'Pensé pour générer des clients' },
+      desc: {
+        en: 'Clear messaging, strong calls-to-action, and frictionless contact paths engineered to turn visitors into calls, quotes, and booked consultations.',
+        fr: 'Message clair, appels à l’action directs et parcours sans friction conçus pour convertir vos visiteurs en appels, devis et rendez-vous.'
+      }
+    },
+    {
+      icon: 'database',
+      image: 'feat_communication_new.png',
+      title: { en: 'Software & AI That Save Hours Weekly', fr: 'Logiciels et IA qui libèrent votre temps' },
+      desc: {
+        en: 'From custom software development to business process automation, we eliminate repetitive admin tasks so your team focuses on billable work.',
+        fr: "Du développement logiciel sur mesure à l'automatisation IA, nous éliminons les tâches répétitives pour que votre équipe se concentre sur ses clients."
+      }
+    },
+    {
+      icon: 'smartphone',
+      image: 'feat_mobile.png',
+      title: { en: 'Direct Team, Clear Execution', fr: 'Équipe directe, exécution claire' },
+      desc: {
+        en: 'Work directly with the engineers building your website, software, and AI workflows—transparent timelines, responsive support, and reliable delivery.',
+        fr: 'Travaillez directement avec les développeurs qui bâtissent votre site web, vos logiciels et vos automatisations — suivi clair et livraison fiable.'
+      }
+    }
+  ];
+
+  const serviceCards = HOME_SERVICES.map(s => {
+    const href = ROUTES[s.rKey][lang];
     return `
       <article class="service-card">
         <a href="${href}" class="service-image-header" tabindex="-1" aria-hidden="true">
@@ -698,7 +826,7 @@ function buildHomePage(lang) {
           <h3><a href="${href}">${esc(tr(s.title, lang))}</a></h3>
           <p>${esc(tr(s.desc, lang))}</p>
           <div class="service-details">${esc(tr(s.detail, lang))}</div>
-          <a href="${href}" class="text-gold uppercase" style="display:inline-block;margin-top:1.5rem;font-size:0.8rem;" aria-label="${esc((isFr ? 'En savoir plus sur ' : 'Learn more about ') + tr(s.title, lang))}">${isFr ? 'En Savoir Plus' : 'Learn More'} &rarr;</a>
+          <a href="${href}" class="text-gold uppercase" style="display:inline-block;margin-top:1.5rem;font-size:0.8rem;">${esc(tr(s.cta, lang))} &rarr;</a>
         </div>
       </article>`;
   }).join('');
@@ -710,7 +838,7 @@ function buildHomePage(lang) {
       <footer class="review-author">— ${esc(tr(r.author, lang))}</footer>
     </blockquote>`).join('');
 
-  const whyCards = CONFIG.why.items.map(item => `
+  const whyCards = HOME_WHY.map(item => `
     <article class="why-card">
       <div class="why-image-header">
         ${imgTag(item.image, { alt: tr(item.title, lang), sizes: '(max-width:768px) 100vw, 340px' })}
@@ -731,7 +859,7 @@ function buildHomePage(lang) {
       <div class="container">
         <div class="hero-full-content">
           <h1>${esc(tr(CONFIG.hero.h1, lang))}</h1>
-          <p>${esc(tr(CONFIG.hero.subhead, lang))}</p>
+          <p>${esc(heroSubhead)}</p>
           <a href="#contact" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
         </div>
       </div>
@@ -755,8 +883,8 @@ function buildHomePage(lang) {
 
     <section id="services">
       <div class="container">
-        <span class="uppercase text-gold">${esc(tr(CONFIG.services.label, lang))}</span>
-        <h2>${esc(tr(CONFIG.services.heading, lang))}</h2>
+        <span class="uppercase text-gold">${isFr ? 'Agence web & développement logiciel' : 'Web Design Agency & Software Development'}</span>
+        <h2>${isFr ? 'Conception de sites web, logiciels sur mesure et automatisation IA' : 'Web Design, Custom Software & AI Automation Services'}</h2>
         <div class="services-grid">${serviceCards}</div>
       </div>
     </section>
@@ -771,8 +899,8 @@ function buildHomePage(lang) {
 
     <section id="why-us">
       <div class="container">
-        <span class="uppercase text-gold">${esc(tr(CONFIG.why.title, lang))}</span>
-        <h2>${esc(tr(CONFIG.why.heading, lang))}</h2>
+        <span class="uppercase text-gold">${isFr ? 'Pourquoi Solutions Quasar' : 'Why Solutions Quasar'}</span>
+        <h2>${isFr ? 'Un partenaire technique axé sur vos résultats' : 'A Technical Partner Built Around Business Outcomes'}</h2>
         <div class="why-grid">${whyCards}</div>
       </div>
     </section>
@@ -1482,11 +1610,13 @@ ${urlBlocks.join('\n')}
 }
 
 function main() {
+  const homeOnly = process.argv.includes('--home-only');
   let count = 0;
 
   for (const lang of ['en', 'fr']) {
     const fileProp = lang === 'en' ? 'enFile' : 'frFile';
     writeOut(ROUTES.home[fileProp], buildHomePage(lang)); count++;
+    if (homeOnly) continue;
     writeOut(ROUTES.pricing[fileProp], buildPricingPage(lang)); count++;
     writeOut(ROUTES.about[fileProp], buildAboutPage(lang)); count++;
     writeOut(ROUTES.clients[fileProp], buildClientsPage(lang)); count++;
@@ -1509,6 +1639,11 @@ function main() {
       }));
       count++;
     }
+  }
+
+  if (homeOnly) {
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} home pages only (index.html & fr/index.html)`);
+    return;
   }
 
   for (const lang of ['en', 'fr']) {
