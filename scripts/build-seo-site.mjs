@@ -178,12 +178,8 @@ function breadcrumbSchema(items) {
   };
 }
 
-function renderBreadcrumbs(items) {
-  return `<nav class="breadcrumb-nav" aria-label="Breadcrumb">${items.map((it, idx) => {
-    const last = idx === items.length - 1;
-    if (last) return `<span class="crumb-current" aria-current="page">${esc(it.name)}</span>`;
-    return `<a href="${it.url}">${esc(it.name)}</a><span class="crumb-sep" aria-hidden="true">›</span>`;
-  }).join('')}</nav>`;
+function renderBreadcrumbs() {
+  return '';
 }
 
 const SERVICE_NAV_ITEMS = [
@@ -363,7 +359,36 @@ function renderFooter(routeKey, lang) {
     </div>`;
 }
 
-function renderContactSection(lang) {
+function renderCallbackForm(lang, topic, smsConsent) {
+  const isFr = lang === 'fr';
+  return `
+            <h2>${isFr ? 'On vous rappelle' : 'We’ll call you back'}</h2>
+            <p class="text-muted" style="margin-bottom:1.5rem;">${isFr ? 'Laissez votre numéro : on vous appelle pour parler de votre site. Sans engagement.' : 'Leave your number: we call you to talk about your website. No commitment.'}</p>
+            <form id="contact-form" class="premium-form cb-form">
+              <input type="text" name="_gotcha" style="display:none !important;" tabindex="-1" autocomplete="off" aria-hidden="true">
+              <input type="hidden" name="interest" value="${esc(topic)}">
+              <input type="hidden" name="message" value="${isFr ? 'Demande de rappel' : 'Callback request'}">
+              <div class="cb-fields">
+                <div class="form-group">
+                  <label class="form-label" for="contact-phone">${isFr ? 'Téléphone' : 'Phone'}</label>
+                  <input type="tel" id="contact-phone" name="phone" class="form-input" required inputmode="tel" autocomplete="tel" placeholder="${isFr ? '418 555-0123' : '(555) 555-0123'}" minlength="10" maxlength="20">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="contact-name">${isFr ? 'Prénom' : 'First name'}</label>
+                  <input type="text" id="contact-name" name="name" class="form-input" required autocomplete="given-name" placeholder="${isFr ? 'Jean' : 'John'}">
+                </div>
+              </div>
+              <button type="submit" class="btn-primary cb-submit">${ICONS.phone} ${isFr ? 'Rappelez-moi' : 'Call me back'}</button>
+              <label class="cb-consent">
+                <input type="checkbox" id="sms-consent" name="sms_consent">
+                <span>${smsConsent}</span>
+              </label>
+            </form>`;
+}
+
+// opts.callback: the short "We'll call you back" form (phone, then name) used on the industry landing pages,
+// with the topic sent to /api/contact as the interest
+function renderContactSection(lang, opts = {}) {
   const cf = CONFIG.contact.form;
   const privacyUrl = ROUTES.privacy[lang];
   const termsUrl = ROUTES.terms[lang];
@@ -376,6 +401,7 @@ function renderContactSection(lang) {
       <div class="container">
         <div class="contact-layout">
           <div class="form-wrapper">
+${opts.callback ? renderCallbackForm(lang, opts.callback, smsConsent) : `
             <h2>${esc(CONFIG.contact.title[lang])}</h2>
             <p class="text-muted" style="margin-bottom:1.5rem;">${esc(CONFIG.contact.subtitle[lang])}</p>
             <form id="contact-form" class="premium-form">
@@ -410,6 +436,7 @@ function renderContactSection(lang) {
               </div>
               <button type="submit" class="btn-primary" style="width:100%;padding:14px;font-size:1rem;font-weight:700;cursor:pointer;">${esc(cf.submit[lang])}</button>
             </form>
+            `}
           </div>
           <div>
             <div class="contact-card">
@@ -517,7 +544,7 @@ function renderLayout({ routeKey, lang, title, description, ogImagePng = 'hero-d
 
     <script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })}</script>
     ${extraHead}
-    <script src="/site-runtime.min.js?v=2" defer></script>
+    <script src="/site-runtime.min.js?v=6" defer></script>
     ${needsOfferJs ? '<script src="/offer.js?v=11" defer></script>' : ''}
 </head>
 
@@ -643,11 +670,11 @@ function renderServiceOverview(key, lang) {
 function buildHomePage(lang) {
   const isFr = lang === 'fr';
   const title = isFr
-    ? 'Sites Web Bilingues, ERP Sur Mesure & Agents IA | Solutions Quasar'
-    : 'Bilingual Websites, Custom ERP & AI Agents | Solutions Quasar';
+    ? 'Agence Web & Développement Logiciel | Solutions Quasar'
+    : 'Professional Web Design & Custom Software | Solutions Quasar';
   const description = isFr
-    ? 'Solutions Quasar conçoit des sites web professionnels bilingues, des applications web et ERP sur mesure, des réceptionnistes IA et du SEO/Google Ads au Canada et aux États-Unis.'
-    : 'Solutions Quasar builds fast bilingual websites, custom web apps & ERP systems, 24/7 AI receptionists & voice agents, and SEO/Google Ads across Canada and the US.';
+    ? 'Conception de sites web professionnels, développement logiciel sur mesure et automatisation IA pour accélérer la croissance de votre entreprise.'
+    : 'Professional website design, custom software development and AI automation. Helping businesses attract more customers and save valuable time.';
 
   const heroImg = imgTag('hero-desktop.png', {
     alt: isFr ? 'Architecture numérique premium Solutions Quasar : site web, ERP et assistant IA' : 'Solutions Quasar digital architecture: premium website, custom ERP and AI assistant',
@@ -696,18 +723,17 @@ function buildHomePage(lang) {
     </article>`).join('');
 
   const mainHtml = `
-    <section id="hero">
-      <div class="hero-split">
-        <div class="hero-content">
+    <section id="hero" class="hero-full">
+      <video class="hero-video-bg" src="/videos/hero-bg.mp4" autoplay muted loop playsinline preload="auto" poster="/img/hero-video-poster.webp" aria-hidden="true">
+        <source src="/videos/hero-bg.mp4" type="video/mp4">
+      </video>
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-full-content">
           <h1>${esc(tr(CONFIG.hero.h1, lang))}</h1>
           <p>${esc(tr(CONFIG.hero.subhead, lang))}</p>
-          <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:center;">
-            <a href="#contact" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
-            <a href="${ROUTES.pricing[lang]}" class="text-gold" style="font-weight:600;font-size:0.95rem;text-decoration:underline;">${isFr ? 'Voir les tarifs →' : 'View Pricing →'}</a>
-          </div>
-          <div class="trust-cue">${esc(tr(CONFIG.hero.trust, lang))}</div>
+          <a href="#contact" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
         </div>
-        ${heroImg}
       </div>
     </section>
 
@@ -770,7 +796,7 @@ function buildHomePage(lang) {
     title,
     description,
     ogImagePng: 'hero-desktop.png',
-    preloadImg: IMG['hero-desktop.png']?.webpSmall || webpUrl('hero-desktop.png'),
+    preloadImg: '/img/hero-video-poster.webp',
     schemas,
     mainHtml
   });
@@ -818,13 +844,15 @@ function buildServicePage({ routeKey, lang, title, description, serviceName, ser
     </section>` : '';
 
   const mainHtml = `
-    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl(heroBgPng)}');padding-top:var(--header-height);min-height:76vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl(heroBgPng)}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
       <div class="container">
-        ${renderBreadcrumbs(crumbs)}
-        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(tr(heroData.tag, lang))}</span>
-        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(tr(heroData.h1, lang))}</h1>
-        <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 auto 2.5rem;">${esc(tr(heroData.desc, lang))}</p>
-        <a href="#contact" class="btn-primary">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
+        <div style="max-width:820px;">
+          ${renderBreadcrumbs(crumbs)}
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(tr(heroData.tag, lang))}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(tr(heroData.h1, lang))}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(tr(heroData.desc, lang))}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
+        </div>
       </div>
     </section>
     ${renderServiceOverview(routeKey, lang)}
@@ -961,7 +989,7 @@ function buildIndustryPage(ind, lang) {
     </section>
     ${renderIndustryLinks(lang, ind.key)}
     ${renderRelatedServices('websites', lang)}
-    ${renderContactSection(lang)}
+    ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     <a href="#contact" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
 
   const schemas = [
@@ -996,7 +1024,7 @@ function buildIndustryPage(ind, lang) {
     ogImagePng: ind.heroBgPng,
     preloadImg: webpUrl(ind.heroBgPng),
     needsOfferJs: true,
-    extraHead: '<script src="/industry-motion.js?v=4" defer></script>',
+    extraHead: '<script src="/industry-motion.js?v=5" defer></script>',
     schemas,
     mainHtml
   });
@@ -1063,29 +1091,31 @@ function buildAboutPage(lang) {
   ];
 
   const mainHtml = `
-    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:var(--header-height);min-height:66vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:62vh;display:flex;align-items:center;text-align:left;">
       <div class="container">
-        ${renderBreadcrumbs(crumbs)}
-        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(a.hero.subtitle[lang])}</span>
-        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(a.hero.h1[lang])}</h1>
-        <p style="font-size:var(--body-lg);max-width:700px;margin:0 auto;color:var(--text-muted);">${esc(a.hero.desc[lang])}</p>
+        <div style="max-width:820px;">
+          ${renderBreadcrumbs(crumbs)}
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(a.hero.subtitle[lang])}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(a.hero.h1[lang])}</h1>
+          <p style="font-size:var(--body-lg);max-width:62ch;margin:0;color:var(--text-muted);">${esc(a.hero.desc[lang])}</p>
+        </div>
       </div>
     </section>
 
     <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
       <div class="container">
-        <div style="max-width:900px;margin:0 auto;text-align:center;">
+        <div style="max-width:780px;text-align:left;">
           <span class="uppercase text-gold">${esc(a.story.subtitle[lang])}</span>
-          <h2 style="margin-bottom:2rem;">${esc(a.story.title[lang])}</h2>
-          <p class="text-muted" style="font-size:1.15rem;line-height:1.8;margin-bottom:1.5rem;">${esc(a.story.p1[lang])}</p>
-          <p class="text-muted" style="font-size:1.15rem;line-height:1.8;">${esc(a.story.p2[lang])}</p>
+          <h2 style="margin:0.5rem 0 1.5rem;">${esc(a.story.title[lang])}</h2>
+          <p class="text-muted" style="font-size:1.1rem;line-height:1.75;margin-bottom:1.25rem;">${esc(a.story.p1[lang])}</p>
+          <p class="text-muted" style="font-size:1.1rem;line-height:1.75;">${esc(a.story.p2[lang])}</p>
         </div>
       </div>
     </section>
 
     <section style="padding:var(--section-pad) 0;">
       <div class="container">
-        <div style="text-align:center;margin-bottom:3.5rem;">
+        <div style="text-align:left;margin-bottom:3rem;">
           <span class="uppercase text-gold">${esc(a.values.subtitle[lang])}</span>
           <h2>${esc(a.values.title[lang])}</h2>
         </div>
@@ -1103,7 +1133,7 @@ function buildAboutPage(lang) {
 
     <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
       <div class="container">
-        <div style="text-align:center;margin-bottom:3.5rem;">
+        <div style="text-align:left;margin-bottom:3rem;">
           <span class="uppercase text-gold">${esc(a.team.subtitle[lang])}</span>
           <h2>${esc(a.team.title[lang])}</h2>
         </div>
@@ -1168,18 +1198,20 @@ function buildClientsPage(lang) {
     </article>`).join('');
 
   const mainHtml = `
-    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:var(--header-height);min-height:54vh;display:flex;align-items:center;justify-content:center;text-align:center;">
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero-desktop.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:54vh;display:flex;align-items:center;text-align:left;">
       <div class="container">
-        ${renderBreadcrumbs(crumbs)}
-        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(cp.hero.subtitle[lang])}</span>
-        <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(cp.hero.h1[lang])}</h1>
-        <p style="font-size:var(--body-lg);max-width:700px;margin:0 auto;color:var(--text-muted);">${esc(cp.hero.desc[lang])}</p>
+        <div style="max-width:820px;">
+          ${renderBreadcrumbs(crumbs)}
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(cp.hero.subtitle[lang])}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(cp.hero.h1[lang])}</h1>
+          <p style="font-size:var(--body-lg);max-width:62ch;margin:0;color:var(--text-muted);">${esc(cp.hero.desc[lang])}</p>
+        </div>
       </div>
     </section>
 
     <section style="padding:var(--section-pad) 0;background:var(--bg-card);">
       <div class="container">
-        <div style="text-align:center;margin-bottom:3.5rem;">
+        <div style="text-align:left;margin-bottom:3rem;">
           <span class="uppercase text-gold">${esc(cp.showcase.subtitle[lang])}</span>
           <h2>${esc(cp.showcase.title[lang])}</h2>
         </div>
@@ -1284,7 +1316,7 @@ function build404Page() {
     <meta name="robots" content="noindex, follow">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <style>${INLINE_CSS}</style>
-    <script src="/site-runtime.min.js?v=2" defer></script>
+    <script src="/site-runtime.min.js?v=6" defer></script>
 </head>
 
 <body id="top">

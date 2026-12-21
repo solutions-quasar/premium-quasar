@@ -8,7 +8,7 @@ const L = (fr, en) => (localStorage.getItem('erp_lang') === 'en' ? en : fr);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const b64 = (o) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export const HERO_LOOK_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule' };
+export const HERO_LOOK_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule', btn: 'auto' };
 const PRESETS = [
     [['Moderne verre', 'Modern glass'], HERO_LOOK_DEFAULTS],
     [['Centré élégant', 'Centred elegant'], { frame: 'framed', align: 'center', proof: 'inside', second: 'glass', shade: 'strong', height: 'full', cue: false }],
@@ -67,6 +67,7 @@ export function mountHeroLook(root, { state, demo, persist }) {
                 ${sel('second', L('2e bouton', '2nd button'), [['link', L('Lien discret', 'Quiet link')], ['glass', L('Pilule en verre', 'Glass pill')]])}
                 ${sel('shade', L('Voile sur la photo', 'Veil on the photo'), [['light', L('Léger', 'Light')], ['normal', L('Normal', 'Normal')], ['strong', L('Fort', 'Strong')]])}
                 ${sel('height', L('Hauteur', 'Height'), [['full', L('Plein écran', 'Full screen')], ['tall', L('80 % de l’écran', '80 % of the screen')]])}
+                ${sel('btn', L('Style du bouton principal', 'Main button style'), [['auto', L('Auto (vague pour spas et beauté)', 'Auto (wave for spas and beauty)')], ['classic', L('Classique (plein)', 'Classic (solid)')], ['wave', L('Vague fluide + flèche', 'Fluid wave + arrow')]])}
                 ${sel('cta', L('Animation du bouton principal', 'Main button animation'), [['none', L('Aucune', 'None')], ['glow', L('Lueur', 'Glow')], ['shine', L('Reflet', 'Shine')], ['arrow', L('Flèche', 'Arrow')], ['breathe', L('Respiration', 'Breathe')], ['ring', L('Onde', 'Ring')], ['tilt', L('Bouton 3D (pivote au défilement)', '3D button (tilts on scroll)')]])}
             </div>
             <div class="dhl-chk"><label><input type="checkbox" data-k="cue" ${h.cue ? 'checked' : ''}> ${L('Indicateur de défilement (ordinateur)', 'Scroll hint (computer)')}</label></div>
@@ -81,7 +82,7 @@ export function mountHeroLook(root, { state, demo, persist }) {
     });
     root.addEventListener('click', (e) => {
         const p = e.target.closest('[data-preset]')?.dataset.preset; if (p === undefined) return;
-        set({ ...HERO_LOOK_DEFAULTS, ...PRESETS[Number(p)][1], cta: H().cta, chips: H().chips });
+        set({ ...HERO_LOOK_DEFAULTS, ...PRESETS[Number(p)][1], cta: H().cta, chips: H().chips, btn: H().btn });
     });
     paint();
 }

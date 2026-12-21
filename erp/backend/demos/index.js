@@ -166,7 +166,7 @@ async function crawl(startUrl) {
 const S = { type: 'string' };
 const { FONT_GUIDE, INDUSTRY_GUIDE } = require('./style-guide');
 // Curated modern type pairings, rendered by demo/template-loader.js (FONTS)
-const FONT_KEYS = ['geist', 'intertight', 'manrope', 'instrument', 'newsreader', 'bricolage', 'outfit', 'spacegrotesk'];
+const FONT_KEYS = ['geist', 'intertight', 'manrope', 'fraunces', 'instrument', 'newsreader', 'bricolage', 'outfit', 'spacegrotesk'];
 const DESIGN = {
     type: 'object', additionalProperties: false,
     required: ['style', 'headingFont', 'primaryColor', 'secondaryColor', 'bgColor', 'btnRadius', 'cardRadius', 'imgRadius', 'why', 'why_fr'],
@@ -431,7 +431,16 @@ function mountDemos(app, { verifyToken }) {
     require('./batch').mountBatch(router, { verifyToken, staff });
 
     router.post('/generate', verifyToken, staff, async (req, res) => {
-        try { res.json({ success: true, ...(await generateDemo(req.body || {})) }); }
+        try {
+            const out = await generateDemo(req.body || {});
+            // Spa / med spa / esthetics / nails / massage…: online booking on by default (the ERP editor shows it, still switchable)
+            // The lead it is made for (Cold calling, Leads): its category, Google types and hunter query count too
+            const leadId = /^[\w-]{1,60}$/.test(String(req.body?.leadId || '')) ? req.body.leadId : '';
+            const lead = leadId ? await db.collection('leads').doc(leadId).get().then(s => s.data() || {}).catch(() => ({})) : {};
+            const beauty = out?.demo && require('./beauty').applyBookingDefault(out.demo, lead, { business_name: req.body?.name || '' });
+            if (beauty) out.demo.notes = [out.demo.notes, `Réservation en ligne activée par défaut (beauté / bien-être : ${beauty}).`].filter(Boolean).join('\n');
+            res.json({ success: true, ...out });
+        }
         catch (e) { console.error('[Demos]', e.message); res.status(400).json({ success: false, error: /timed? ?out|aborted|connection error|fetch failed|econnreset/i.test(e.message) ? 'L\'IA a pris trop de temps ou la connexion a été interrompue, réessayez.' : e.message }); }
     });
 

@@ -434,14 +434,14 @@ button {
 
 .hero-content h1 {
     font-size: var(--h1);
-    line-height: 1.35;
+    line-height: 1.12;
     /* Increased again to prevent cropping */
     margin-bottom: 1.5rem;
     background: linear-gradient(135deg, #fff 20%, var(--gold-light) 90%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    padding-bottom: 0.25em;
+    padding-bottom: 0.15em;
     /* Significant buffer for descenders */
     display: inline-block;
     /* Helps with bounding box calculation in some browsers */
@@ -451,7 +451,7 @@ button {
     font-size: var(--body-lg);
     color: var(--text-muted);
     max-width: 50ch;
-    margin-bottom: 2.5rem;
+    margin-bottom: 1.75rem;
 }
 
 .hero-image {
@@ -472,7 +472,7 @@ button {
 /* Hero CTA Button */
 .btn-primary {
     /* Feathered Edges: Transparent at start/end, Gold in middle */
-    background: linear-gradient(90deg, transparent 0%, var(--gold) 15%, var(--gold-dim) 85%, transparent 100%);
+    background: var(--gold);
     color: #000;
     padding: 1.1rem 2.5rem;
     width: fit-content;
@@ -488,7 +488,8 @@ button {
     justify-content: center;
     gap: 0.5rem;
     position: relative;
-    filter: drop-shadow(0 0 15px rgba(223, 165, 58, 0.4));
+    filter: none;
+    box-shadow: 0 8px 24px rgba(223, 165, 58, 0.28);
     text-decoration: none;
     margin-top: 2rem;
 }
@@ -1758,9 +1759,7 @@ select:focus-visible {
 .service-overview-card h3,
 .ind-item h3,
 .ind-steps h3,
-.ind-note h3 {
-    font-size: 1.2rem;
-    line-height: 1.35;
+.35;
     margin: 0 0 0.6rem;
     color: var(--text-main);
 }
@@ -2169,9 +2168,7 @@ select:focus-visible {
 }
 
 .im-list h3,
-.im-journey h3 {
-    font-size: 1.08rem;
-    line-height: 1.35;
+.35;
     margin: 0 0 0.25rem;
     color: var(--text-main);
 }
@@ -3003,51 +3000,73 @@ select:focus-visible {
     34%, 100% { opacity: 0; }
 }
 
-/* Industry pages: sticky CTA on phones, above the bottom bar, shown after the hero (industry-motion.js) */
+/* Industry pages: floating CTA, shown after the hero, hidden over the contact form and the example buttons
+   (industry-motion.js). Computers: a pill at the bottom right; phones: full width above the bottom bar */
 .ind-sticky {
-    display: none;
+    position: fixed;
+    right: 28px;
+    bottom: 28px;
+    z-index: 999;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.95rem 1.6rem;
+    border-radius: 999px;
+    background: var(--gold);
+    color: #111;
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-decoration: none;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+    opacity: 0;
+    transform: translateY(16px);
+    pointer-events: none;
+    transition: opacity 0.3s ease, transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.ind-sticky svg {
+    width: 18px;
+    height: 18px;
+    fill: currentColor;
+    stroke: currentColor;
+}
+
+.ind-sticky:hover {
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55), 0 0 24px rgba(223, 165, 58, 0.45);
+}
+
+.ind-sticky.is-on {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+    animation: ind-nudge 4s ease-in-out 1s infinite;
 }
 
 @media (max-width: 900px) {
     .ind-sticky {
-        position: fixed;
         left: 16px;
         right: 16px;
         bottom: calc(65px + var(--safe-bottom) + 12px);
-        z-index: 999;
         display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.5rem;
         padding: 0.95rem 1.25rem;
         border-radius: 12px;
-        background: var(--gold);
-        color: #111;
-        font-weight: 700;
-        font-size: 1.05rem;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-        opacity: 0;
-        transform: translateY(16px);
-        pointer-events: none;
-        transition: opacity 0.3s ease, transform 0.3s ease;
-    }
-
-    .ind-sticky svg {
-        width: 18px;
-        height: 18px;
-    }
-
-    .ind-sticky.is-on {
-        opacity: 1;
-        transform: none;
-        pointer-events: auto;
-        animation: ind-nudge 4s ease-in-out 1s infinite;
     }
 
     /* room so the sticky CTA never hides the end of the page */
     body:has(.ind-sticky) footer {
         padding-bottom: 90px;
     }
+}
+
+/* while it glides between the hero and its floating spot (industry-motion.js) */
+.ind-sticky.is-flying {
+    transition: none;
+    animation: none;
+    opacity: 1;
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
 }
 
 @keyframes ind-nudge {
@@ -3080,3 +3099,46 @@ select:focus-visible {
 .ind-demo-bar b{margin-left:.6rem;font-weight:400;font-size:.78rem;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ind-demo-name{position:absolute;left:1.25rem;bottom:1.1rem;font-weight:700;font-size:clamp(1.1rem,2vw,1.5rem);color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
 @media (max-width:900px){.ind-demo-grid{grid-template-columns:1fr}.ind-demo-shot{order:-1}.ind-demo-btns .btn-primary{width:100%}}
+
+/* Industry pages: "We'll call you back" form (phone, then first name) */
+.cb-fields{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.cb-form .form-input{font-size:1.05rem;padding-top:1rem;padding-bottom:1rem}
+.cb-submit{width:100%;margin-top:.5rem;padding:15px;font-size:1.05rem;font-weight:700;cursor:pointer;border:0}
+.cb-submit svg{width:1.1em;height:1.1em}
+.cb-consent{display:flex;align-items:flex-start;gap:10px;margin-top:1.25rem;cursor:pointer;font-size:.72rem;line-height:1.5;color:var(--text-muted);opacity:.85}
+.cb-consent input{margin-top:2px;accent-color:var(--gold);width:15px;height:15px;flex-shrink:0}
+@media (max-width:600px){.cb-fields{grid-template-columns:1fr;gap:0}}
+
+/* Homepage full-width background video hero */
+#hero.hero-full{position:relative;min-height:100vh;width:100%;overflow:hidden;display:flex;align-items:center;padding:calc(var(--header-height) + 2rem) 0 4rem}
+.hero-video-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;z-index:0;pointer-events:none}
+.hero-video-scrim{position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(90deg,rgba(11,13,16,0.82) 0%,rgba(11,13,16,0.56) 46%,rgba(11,13,16,0.18) 100%),linear-gradient(180deg,rgba(11,13,16,0.4) 0%,rgba(11,13,16,0.05) 30%,rgba(11,13,16,0.8) 100%)}
+.hero-full-content{position:relative;z-index:2;max-width:740px;margin-left:0}
+.hero-full-content h1{font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;filter:drop-shadow(0 4px 24px rgba(0,0,0,0.55))}
+.hero-full-content p{font-size:var(--body-lg);color:#D4D8E0;max-width:48ch;margin-bottom:1.75rem;text-shadow:0 2px 14px rgba(0,0,0,0.6)}
+.hero-full-content .btn-primary{margin-top:0.5rem}
+.hero-service .breadcrumb-nav{justify-content:flex-start}
+@media (max-width:1024px){#hero.hero-full{min-height:92vh;padding:calc(60px + 2.5rem) 0 calc(var(--safe-bottom) + 5.5rem);align-items:flex-end}.hero-video-scrim{background:linear-gradient(180deg,rgba(11,13,16,0.3) 0%,rgba(11,13,16,0.68) 55%,rgba(11,13,16,0.92) 100%)}.hero-full-content{max-width:100%}}
+@media (max-width:768px){.hero-full-content h1,.hero-service h1{font-size:clamp(1.85rem,7.2vw,2.35rem) !important;line-height:1.12}}
+
+/* Sticky CTA docked smoothly into bottom bar on scroll */
+.sticky-cta-dock{position:fixed;right:1.5rem;bottom:1.5rem;z-index:950;opacity:0;transform:translate3d(0,-30vh,0);pointer-events:none;will-change:transform,opacity}
+.sticky-cta-dock.is-visible{opacity:1;transform:translate3d(0,0,0);pointer-events:auto}
+.sticky-cta-btn{display:inline-flex;align-items:center;justify-content:center;gap:0.55rem;padding:0.9rem 1.75rem;border-radius:6px;background:var(--gold);color:#0B0D10;font-weight:700;font-size:0.98rem;letter-spacing:0.01em;text-decoration:none;box-shadow:0 12px 32px rgba(0,0,0,0.55),0 0 20px rgba(223,165,58,0.3);transition:background 0.2s ease,transform 0.2s ease,box-shadow 0.2s ease}
+.sticky-cta-btn:hover{background:var(--gold-light);transform:translateY(-2px);box-shadow:0 16px 36px rgba(0,0,0,0.6),0 0 26px rgba(223,165,58,0.45)}
+.sticky-cta-btn svg{width:1em;height:1em;fill:currentColor;stroke:currentColor;stroke-width:2}
+@media (max-width:1200px){.sticky-cta-dock{left:0;right:0;bottom:calc(65px + var(--safe-bottom));padding:0.55rem 0.9rem;background:rgba(11,13,16,0.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--border-gold)}.sticky-cta-btn{width:100%;border-radius:6px;padding:0.8rem 1.25rem;font-size:0.95rem;box-shadow:0 4px 18px rgba(223,165,58,0.25)}}
+
+/* Fluid mobile menu expansion from burger button */
+#menu-overlay{clip-path:circle(0px at var(--menu-x,12.5%) var(--menu-y,calc(100% - 32px)));transform-origin:var(--menu-x,12.5%) var(--menu-y,calc(100% - 32px));transition:clip-path 0.52s cubic-bezier(0.22,1,0.36,1),opacity 0.32s ease,visibility 0.52s ease;will-change:clip-path,opacity}
+#menu-overlay.open{clip-path:circle(150vmax at var(--menu-x,12.5%) var(--menu-y,calc(100% - 32px)))}
+#menu-overlay .menu-nav>*{opacity:0;transform:translate3d(0,16px,0);transition:transform 0.42s cubic-bezier(0.22,1,0.36,1),opacity 0.32s ease}
+#menu-overlay.open .menu-nav>*{opacity:1;transform:translate3d(0,0,0)}
+#menu-overlay.open .menu-nav>*:nth-child(1){transition-delay:0.06s}
+#menu-overlay.open .menu-nav>*:nth-child(2){transition-delay:0.1s}
+#menu-overlay.open .menu-nav>*:nth-child(3){transition-delay:0.14s}
+#menu-overlay.open .menu-nav>*:nth-child(4){transition-delay:0.18s}
+#menu-overlay.open .menu-nav>*:nth-child(5){transition-delay:0.22s}
+#menu-overlay.open .menu-nav>*:nth-child(6){transition-delay:0.26s}
+#menu-overlay.open .menu-nav>*:nth-child(7){transition-delay:0.3s}
+#menu-overlay.open .menu-nav>*:nth-child(8){transition-delay:0.34s}

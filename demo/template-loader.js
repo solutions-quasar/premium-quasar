@@ -360,8 +360,8 @@ function applyNav(raw) {
  * shape: edge (stuck to the bottom) | float (floating with a margin); radius 0-40 (40 = pill); opacity / blur;
  * border; shadow: none | soft | strong.
  */
-// Default since 2026-11-30: dark glass, floating pill
-const MBAR_DEFAULTS = { style: 'glass-dark', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };   // smart: default since 2026-12-04
+// style none = no bar at all, only the buttons (each carries its own dark glass). Default since 2026-12-18
+const MBAR_DEFAULTS = { style: 'none', color: '#0F1416', opacity: 55, blur: 24, shape: 'float', radius: 40, border: true, shadow: 'soft', layout: 'smart' };   // smart: default since 2026-12-04
 // layout: classic (Appeler · Écrire · ☰) | cta-icons (the hero's button, wide, + round call / write / menu icons) |
 // cta-menu (the hero's button + ☰, call and write in the menu) | smart (classic over the hero, cta-icons past it)
 const MBAR_LAYOUTS = ['classic', 'cta-icons', 'cta-menu', 'smart'];
@@ -373,14 +373,16 @@ function applyMbar(raw) {
     const n = (v, a, b, d) => { const x = Number(v); return Number.isFinite(x) ? Math.max(a, Math.min(b, x)) : d; };
     const primary = /^#[0-9a-f]{6}$/i.test(raw.primaryColor || '') ? raw.primaryColor : '#C9A84C';
     const custom = /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : '#0F1416';
-    const base = { light: 'var(--bg)', white: '#ffffff', 'glass-light': '#ffffff', dark: '#0F1216', 'glass-dark': '#0F1216', brand: primary, custom }[m.style] || 'var(--bg)';
+    const base = { light: 'var(--bg)', white: '#ffffff', 'glass-light': '#ffffff', dark: '#0F1216', 'glass-dark': '#0F1216', none: '#0F1216', brand: primary, custom }[m.style] || 'var(--bg)';
     // Dark background → white text and see-through light buttons
     const darkOf = (h) => { const c = hexToRgb(h); return c ? lum(c) < 0.4 : false; };
-    const onDark = ['dark', 'glass-dark'].includes(m.style) || (m.style === 'brand' && darkOf(primary)) || (m.style === 'custom' && darkOf(custom));
-    st.setProperty('--mb-bg', `color-mix(in srgb, ${base} ${n(m.opacity, 20, 100, MBAR_DEFAULTS.opacity)}%, transparent)`);
+    const onDark = ['dark', 'glass-dark', 'none'].includes(m.style) || (m.style === 'brand' && darkOf(primary)) || (m.style === 'custom' && darkOf(custom));
+    // No bar: the buttons stand alone over any content, their glass must stay dark enough for white text
+    const op = n(m.opacity, 20, 100, MBAR_DEFAULTS.opacity);
+    st.setProperty('--mb-bg', `color-mix(in srgb, ${base} ${m.style === 'none' ? Math.max(op, 72) : op}%, transparent)`);
     st.setProperty('--mb-blur', `${n(m.blur, 0, 40, MBAR_DEFAULTS.blur)}px`);
     st.setProperty('--mb-r', `${n(m.radius, 0, 40, 0) >= 40 ? 999 : n(m.radius, 0, 40, 0)}px`);
-    html.classList.add(`mb-st-${Object.keys({ light: 1, white: 1, dark: 1, brand: 1, 'glass-light': 1, 'glass-dark': 1, custom: 1 }).includes(m.style) ? m.style : 'light'}`);
+    html.classList.add(`mb-st-${Object.keys({ light: 1, white: 1, dark: 1, brand: 1, 'glass-light': 1, 'glass-dark': 1, none: 1, custom: 1 }).includes(m.style) ? m.style : 'light'}`);
     html.classList.add(`mb-${m.shape === 'float' ? 'float' : 'edge'}`, `mb-sh-${['soft', 'strong'].includes(m.shadow) ? m.shadow : 'none'}`);
     if (m.border !== false) html.classList.add('mb-border');
     MBAR_LAYOUT = MBAR_LAYOUTS.includes(m.layout) ? m.layout : 'smart';
@@ -396,7 +398,12 @@ function applyMbar(raw) {
  */
 // Default since 2026-11-30: "Moderne verre"
 // chips: look of the selling points inside the hero: glass (pills) | inline (check + text) | dots (one line, · between) | rule (thin line above, columns) | caps (small capitals)
-const HERO_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule' };   // chips 'rule' default since 2026-12-01
+const HERO_DEFAULTS = { frame: 'bleed', align: 'left', proof: 'inside', second: 'glass', shade: 'normal', height: 'full', cue: true, cta: 'ring', chips: 'rule', btn: 'auto' };   // chips 'rule' default since 2026-12-01
+// btn: look of the main button. classic (solid) | wave (fluid gradient with soft curves and a thin arrow) |
+// auto (default, 2026-12-18): wave for spas, med spas, esthetics, beauty and wellness, classic otherwise
+const BEAUTY_RX = /\bspas?\b|med ?spa|a?esth[ée]ti|beaut|belleza|\blash|\bcils\b|\bbrows?\b|sourcil|\bnails?\b|ongles|massage|massoth|wellness|bien-[êe]tre|skin ?care|facial|inject|botox|cosm[ée]ti|salon/i;
+const NOT_BEAUTY_RX = /hot ?tub|pool|piscine|\b(auto|car|pet|dog)s?\b|dental|dentaire/i;
+const isBeauty = (d) => { const t = `${d.industry || ''} ${d.clinicName || ''}`; return BEAUTY_RX.test(t) && !NOT_BEAUTY_RX.test(t); };
 let HL = { ...HERO_DEFAULTS };
 function applyHeroLook(raw) {
     const h = { ...HERO_DEFAULTS, ...(raw.heroLook || {}) };
@@ -405,10 +412,12 @@ function applyHeroLook(raw) {
         frame: ok(h.frame, ['bleed', 'framed'], HERO_DEFAULTS.frame), align: ok(h.align, ['left', 'center'], HERO_DEFAULTS.align), proof: ok(h.proof, ['below', 'inside'], HERO_DEFAULTS.proof),
         second: ok(h.second, ['link', 'glass'], HERO_DEFAULTS.second), shade: ok(h.shade, ['light', 'normal', 'strong'], HERO_DEFAULTS.shade), height: ok(h.height, ['full', 'tall'], HERO_DEFAULTS.height), cue: !!h.cue,
         cta: ok(h.cta, ['none', 'glow', 'shine', 'arrow', 'breathe', 'ring', 'tilt'], HERO_DEFAULTS.cta),
-        chips: ok(h.chips, ['glass', 'inline', 'dots', 'rule', 'caps'], HERO_DEFAULTS.chips)
+        chips: ok(h.chips, ['glass', 'inline', 'dots', 'rule', 'caps'], HERO_DEFAULTS.chips),
+        btn: ok(h.btn, ['auto', 'classic', 'wave'], HERO_DEFAULTS.btn)
     };
     const html = document.documentElement;
-    [...html.classList].filter(c => /^(hl|cta)-/.test(c)).forEach(c => html.classList.remove(c));
+    [...html.classList].filter(c => /^(hl|cta|btn)-/.test(c)).forEach(c => html.classList.remove(c));
+    html.classList.add(`btn-${HL.btn === 'auto' ? (isBeauty(raw) ? 'wave' : 'classic') : HL.btn}`);
     html.classList.add(`hl-${HL.frame}`, `hl-${HL.align}`, `hl-proof-${HL.proof}`, `hl-2nd-${HL.second}`, `hl-shade-${HL.shade}`, `hl-h-${HL.height}`, `cta-${HL.cta}`, `hl-chips-${HL.chips}`);
     // Less motion asked by the device (unless ?motion=1, used to preview the animations)
     html.classList.toggle('rm', !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && params.get('motion') !== '1');
@@ -1128,7 +1137,62 @@ function setMbarMode() {
             mode = r.bottom > top && r.top < bottom ? 'contact' : 'cta';
         }
     }
-    if (bar.dataset.mode !== mode) bar.dataset.mode = mode;
+    if (bar.dataset.mode === mode) return;
+    const from = bar.dataset.mode;
+    // On the way up the bar's button is hidden by the switch: where it was is read first
+    const was = bar.querySelector('.mb-cta')?.getBoundingClientRect();
+    bar.dataset.mode = mode;
+    if (MBAR_LAYOUT === 'smart') flyCta(bar, from === 'contact' && mode === 'cta' ? 'down' : from === 'cta' && mode === 'contact' ? 'up' : '', was);
+}
+
+// Smart bar: the hero's button does not just vanish, it travels down into the bottom bar when it leaves the
+// screen (and back up into the hero on the way back). A copy of the button flies from one place to the other.
+let CTA_FLIGHT = null;
+function flyCta(bar, dir, was) {
+    CTA_FLIGHT?.cancel();
+    const html = document.documentElement;
+    const heroBtn = document.querySelector('.hero .btn-primary'), barBtn = bar.querySelector('.mb-cta');
+    if (!heroBtn || !barBtn) return;
+    // Landed once: the bar's own entrance animation (mbCtaIn) must not replay over the landing (it made a jolt)
+    barBtn.classList.toggle('mb-flown', dir === 'down');
+    if (!dir || html.classList.contains('rm') || !html.classList.contains('mbar-in') || innerWidth > 680 || !barBtn.animate) return;
+    const hdr = document.getElementById('hdr');
+    const topEdge = Math.max(0, hdr && !hdr.classList.contains('away') ? hdr.getBoundingClientRect().bottom : 0);
+    const h = heroBtn.getBoundingClientRect(), b = dir === 'up' ? was : barBtn.getBoundingClientRect();
+    if (!h.width || !b?.width) return;
+    // The hero button is (or will be) partly off screen: the copy leaves from / lands on the screen's edge
+    const hy = Math.min(Math.max(h.top, topEdge - h.height * .4), innerHeight - h.height);
+    const cs = getComputedStyle(heroBtn), bs = getComputedStyle(barBtn);
+    // Both ends look exactly like the real button there (size, text, padding, corners, shadow): the swap is invisible
+    const look = (r, y, c) => ({ x: r.left, y: y ?? r.top, w: r.width, h: r.height, fontSize: c.fontSize, padding: c.padding, borderRadius: c.borderRadius, boxShadow: c.boxShadow === 'none' ? '0 0 0 0 transparent' : c.boxShadow });
+    const hero = look(h, hy, cs), barL = look(b, null, bs);
+    const [A, B] = dir === 'down' ? [hero, barL] : [barL, hero];
+    const ghost = heroBtn.cloneNode(true);
+    ghost.removeAttribute('id'); ghost.setAttribute('aria-hidden', 'true'); ghost.tabIndex = -1;
+    ghost.className = 'btn btn-primary mb-ghost';
+    // Placed at the landing spot; the trip is a transform (smooth, no layout per frame), only the size is animated
+    Object.assign(ghost.style, {
+        position: 'fixed', left: `${B.x}px`, top: `${B.y}px`, zIndex: 2147483000, margin: 0, pointerEvents: 'none', boxSizing: 'border-box',
+        whiteSpace: 'nowrap', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        background: cs.backgroundColor, backgroundImage: cs.backgroundImage, filter: cs.filter, textShadow: cs.textShadow, color: cs.color, fontFamily: cs.fontFamily, fontWeight: cs.fontWeight, letterSpacing: cs.letterSpacing,
+        transition: 'none', animation: 'none', willChange: 'transform, width, height'
+    });
+    const frame = (L, lift) => ({ transform: `translate(${L.x - B.x}px, ${L.y - B.y}px)`, width: `${L.w}px`, height: `${L.h}px`, fontSize: L.fontSize, padding: L.padding, borderRadius: L.borderRadius, boxShadow: lift || L.boxShadow });
+    // Halfway the button is lifted (bigger shadow), it settles flat into its place
+    const mid = { transform: `translate(${(A.x - B.x) * .35}px, ${(A.y - B.y) * .35}px)`, boxShadow: '0 18px 36px -14px rgba(0,0,0,.45)', offset: .55 };
+    const keys = [frame(A), mid, frame(B)];
+    const landing = dir === 'down' ? barBtn : heroBtn;
+    landing.style.visibility = 'hidden';
+    document.body.appendChild(ghost);
+    const anim = ghost.animate(keys, { duration: dir === 'down' ? 620 : 480, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'forwards' });
+    const done = () => {
+        // Shown again first, removed on the next frame: no blank frame between the copy and the real button
+        landing.style.visibility = '';
+        requestAnimationFrame(() => ghost.remove());
+        if (CTA_FLIGHT === anim) CTA_FLIGHT = null;
+    };
+    anim.onfinish = done; anim.oncancel = done;
+    CTA_FLIGHT = anim;
 }
 let mbarRecheck = 0;
 const onScroll = () => {

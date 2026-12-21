@@ -7,6 +7,18 @@ const { detectDirectoryPlatform } = require('./directory-detector');
 const emailAlertService = require('./email-alert-service');
 const hunterCycles = require('./hunter-cycles');
 
+// Memory of the rotation's searches (hunter_queries). Google bills every page, also when all its results are
+// already leads: the rotation looped on the same city × industry and paid ~13 requests per new lead.
+// A search done less than QUERY_COOLDOWN_DAYS ago is skipped, unless it stopped at the quota (results left).
+const QUERY_COOLDOWN_DAYS = 30;
+const queryDocId = (q) => String(q || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 300) || '_';
+const queriesCol = () => db.collection('hunter_queries');
+async function recentlySearched(query, now = Date.now()) {
+    const d = (await queriesCol().doc(queryDocId(query)).get()).data();
+    if (!d || d.resumable) return false;
+    return now - Date.parse(d.lastSearchedAt || 0) < QUERY_COOLDOWN_DAYS * 24 * 3600 * 1000;
+}
+
 const REGIONS_DATA = {
     // === CANADA (Provinces) ===
     'QC': {
@@ -415,6 +427,26 @@ class LeadHunterService {
     }
 
     /**
+     * Details of one place not yet in the leads (Place Details, Enterprise fields: website, phone, reviews).
+     * null when Google no longer knows the id.
+     */
+    async fetchPlaceDetails(placeId, apiKey, referer) {
+        const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, {
+            headers: {
+                'X-Goog-Api-Key': apiKey,
+                'X-Goog-FieldMask': 'id,displayName,formattedAddress,rating,userRatingCount,websiteUri,internationalPhoneNumber,nationalPhoneNumber,addressComponents,types',
+                Referer: referer
+            }
+        });
+        if (r.status === 404) return null;
+        if (!r.ok) {
+            const body = await r.json().catch(() => ({}));
+            throw new Error(`Erreur Google Places API (${r.status}) : ${body.error?.message || r.statusText}`);
+        }
+        return r.json();
+    }
+
+    /**
      * Audits hunted leads waiting for it (audit_pending), 3 at a time, without PageSpeed, until `deadline`.
      * A lead is enrolled in a sequence only after this (phone type, franchise).
      */
@@ -464,12 +496,39 @@ class LeadHunterService {
 
         // 1-3. City and profession of this search: rotation through the ticked regions' cities × professions
         // (hunter-cycles.js, shared with the forecast of the next cycles shown in the ERP)
-        const target = hunterCycles.rotationTarget(this.config, this.config.rotationIndex || 0, REGIONS_DATA, DEFAULT_HUNTER_CONFIG.targetIndustries, {
+        const pick = (rot) => hunterCycles.rotationTarget(this.config, rot, REGIONS_DATA, DEFAULT_HUNTER_CONFIG.targetIndustries, {
             customCountry: options.customCountry,
             customRegion: options.customRegion,
             customCity: options.customCity,
             customIndustry: options.customIndustry
         });
+        let target = pick(this.config.rotationIndex || 0);
+        // Rotation: skip the city × industry already searched recently (a typed city or industry is always searched)
+        if (!options.customCity && !options.customIndustry) {
+            const industries = target.rotatingIndustry
+                ? ((Array.isArray(this.config.targetIndustries) && this.config.targetIndustries.length) || DEFAULT_HUNTER_CONFIG.targetIndustries.length || 1)
+                : 1;
+            const combos = Math.min(1000, Math.max(1, target.rotationSize * industries));
+            let tries = 0;
+            try {
+                while (await recentlySearched(`${target.industry} in ${target.city}`)) {
+                    if (++tries >= combos) {
+                        await db.collection('settings').doc('hunter_autopilot_config').set({ rotationIndex: target.nextRotationIndex }, { merge: true });
+                        this.isHunting = false;
+                        this.config.status = 'idle';
+                        return {
+                            success: false, status: 'exhausted',
+                            message: `Rotation épuisée : les ${combos} recherches (villes × métiers) ont toutes été faites il y a moins de ${QUERY_COOLDOWN_DAYS} jours. Ajoutez des villes ou des métiers ; sinon Google facture des pages de doublons.`
+                        };
+                    }
+                    target = pick(target.nextRotationIndex);
+                }
+            } catch (e) {
+                this.isHunting = false;
+                this.config.status = 'idle';
+                throw e;
+            }
+        }
         const { city, industry } = target;
         this.config.rotationIndex = target.nextRotationIndex;
 
@@ -478,7 +537,7 @@ class LeadHunterService {
         Object.assign(stats, {
             query: `${industry} in ${city}`, city, industry,
             region: target.region, country: target.country,
-            found: 0, qualified: 0, duplicates: 0, added: 0
+            found: 0, qualified: 0, duplicates: 0, added: 0, requests: 0
         });
 
         const queryTerm = `${industry} in ${city}`;
@@ -519,10 +578,13 @@ class LeadHunterService {
                 const headers = {
                     'Content-Type': 'application/json',
                     'X-Goog-Api-Key': apiKey,
-                    'X-Goog-FieldMask': 'places.displayName,places.formattedAddress,places.rating,places.userRatingCount,places.websiteUri,places.id,places.internationalPhoneNumber,places.nationalPhoneNumber,places.addressComponents,places.types,nextPageToken',
+                    // IDs only: free and unlimited at Google (SKU "Text Search Essentials (IDs Only)"); the details
+                    // are then fetched only for the places that are not leads yet (see fetchPlaceDetails)
+                    'X-Goog-FieldMask': 'places.id,nextPageToken',
                     'Referer': options.referer || process.env.ERP_PUBLIC_URL || 'https://solutionsquasar.ca/'
                 };
 
+                stats.requests++; // each page is a billed request
                 const response = await fetch(endpoint, {
                     method: 'POST',
                     headers,
@@ -590,9 +652,22 @@ class LeadHunterService {
                     detail: `Filtrage en cours selon critères (Sans site web, note, avis et téléphone)...`
                 });
 
-                for (const place of data.places) {
+                // Places already in the leads, compared by place_id in Firestore before paying for any detail
+                const ids = data.places.map(p => p.id).filter(Boolean);
+                const known = new Set();
+                for (let i = 0; i < ids.length; i += 30) {
+                    const s = await db.collection('leads').where('place_id', 'in', ids.slice(i, i + 30)).select('place_id').get();
+                    s.docs.forEach(d => known.add(d.get('place_id')));
+                }
+                stats.found += ids.length;
+                stats.duplicates += known.size;
+                const freshIds = ids.filter(id => !known.has(id));
+
+                for (const placeId of freshIds) {
                     if (leadsAdded >= maxLeads) break;
-                    stats.found++;
+                    stats.requests++; // Place Details: the only billed request now, one per new place
+                    const place = await this.fetchPlaceDetails(placeId, apiKey, headers.Referer);
+                    if (!place) continue;
 
                     const name = place.displayName?.text || "Unknown";
                     const reviews = place.userRatingCount || 0;
@@ -768,6 +843,16 @@ class LeadHunterService {
                     break;
                 }
             }
+
+            // Remembered so the rotation does not pay this search again (resumable: stopped at the quota, results left)
+            await queriesCol().doc(queryDocId(queryTerm)).set({
+                query: queryTerm,
+                lastSearchedAt: new Date().toISOString(),
+                lastAdded: leadsAdded,
+                lastRequests: stats.requests,
+                resumable: leadsAdded >= maxLeads,
+                searchCount: admin.firestore.FieldValue.increment(1)
+            }, { merge: true }).catch(e => console.warn('[LeadHunterService] Query memory not saved:', e.message));
 
             // Trigger Autonomous Cognitive Audit & Matching Sequence in parallel batches to stay well under 60s
             // A scheduled cycle audits afterwards (auditPending), within its own time budget

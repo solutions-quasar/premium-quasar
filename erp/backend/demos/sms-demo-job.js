@@ -136,6 +136,9 @@ async function runJob(jobId) {
     const { track } = require('./cost');
     try {
         const { result: { demo: stored, notes }, cost } = await track(() => buildDraftDemo(lead, { master: job.master || 'auto' }));
+        // Spa / med spa / esthetics / nails / massage…: online booking on by default
+        const beauty = require('./beauty').applyBookingDefault(stored, lead);
+        if (beauty) notes.push(`Réservation en ligne activée par défaut (beauté / bien-être : ${beauty}).`);
         const ref = await db.collection('demos').add({
             ...stored,
             draft: true,
