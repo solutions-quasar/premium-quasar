@@ -14,6 +14,23 @@
   scenes.forEach(function (s) { io.observe(s); });
 })();
 
+// Motion illustrations of the visual sections (.mo, data-mo): a 3-second scene that starts once a third of it is on
+// screen and replays each time it comes back (reset only when fully out of view, so nothing vanishes in sight).
+(function () {
+  var els = document.querySelectorAll('[data-mo]');
+  if (!els.length || !('IntersectionObserver' in window)) return;
+  document.documentElement.classList.add('im-js');
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var c = e.target.classList;
+      if (e.intersectionRatio >= 0.35) c.add('im-play', 'im-on');
+      else if (!e.isIntersecting) c.remove('im-play', 'im-on');
+      else c.remove('im-on');
+    });
+  }, { threshold: [0, 0.35] });
+  els.forEach(function (el) { io.observe(el); });
+})();
+
 // The hero button becomes the floating CTA: when it scrolls up under the header it glides down to the bottom of the
 // screen (and back up into the hero when the visitor returns to the top). The floating CTA steps aside while the
 // contact form or the example demo buttons are on screen (one gold CTA visible at a time).
