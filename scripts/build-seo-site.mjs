@@ -2687,7 +2687,7 @@ function buildLegalPage(routeKey, lang) {
     : (isFr ? 'Conditions d’Utilisation | Solutions Quasar' : 'Terms of Service | Solutions Quasar');
   const description = isPrivacy
     ? (isFr ? 'Politique de confidentialité et normes de protection des données de Solutions Quasar Inc. (LPRPDE, Loi 25 du Québec).' : 'Privacy Policy and data protection standards for Solutions Quasar Inc. (PIPEDA and Quebec Law 25).')
-    : (isFr ? 'Conditions générales d’utilisation et modalités de service de Solutions Quasar Inc.' : 'Terms of Service and contractual conditions for Solutions Quasar Inc.');
+    : (isFr ? 'Conditions générales d’utilisation et modalités de service de Solutions Quasar Inc.' : 'Terms of Service, billing terms, intellectual property, and contractual conditions for Solutions Quasar Inc.');
 
   const crumbs = [
     { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
