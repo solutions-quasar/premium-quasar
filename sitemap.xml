@@ -235,4 +235,130 @@
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/realtors.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/courtiers-immobiliers.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/realtors.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/law-firms.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/avocats.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/avocats.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/law-firms.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/dentists.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/dentistes.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/dentistes.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/dentists.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/medspas.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/cliniques-esthetiques.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/medspas.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/accountants.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/comptables.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/comptables.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/accountants.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/contractors.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/entrepreneurs-renovation.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/contractors.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/websites/hvac.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://solutionsquasar.ca/fr/sites-web/chauffage-climatisation.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://solutionsquasar.ca/websites/hvac.html" />
+    <lastmod>2026-12-21</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
 </urlset>

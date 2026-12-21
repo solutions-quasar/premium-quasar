@@ -3,6 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { INDUSTRY_PAGES } from './industry-pages.mjs';
 import { renderIndustryMotion } from './industry-motion.mjs';
+import { renderVisualMotion, VISUAL_MOTION_CSS } from './visual-motion.mjs';
 
 const ROOT = path.resolve('d:/Antigravity projects/Premium-Quasar');
 const BASE_URL = 'https://solutionsquasar.ca';
@@ -497,6 +498,29 @@ function renderRelatedServices(currentKey, lang) {
             <em>${lang === 'fr' ? 'Voir les tarifs →' : 'View Pricing →'}</em>
           </a>
         </div>
+      </div>
+    </section>`;
+}
+
+function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, alt = '', altBg = false, reverse = false, ctaText = '', ctaHref = '#contact', extraHtml = '', motion = '' }) {
+  return `
+    <section class="ind-section${altBg ? ' ind-alt' : ''}">
+      <div class="container">
+        <div class="ind-head ind-visual-head">
+          <span class="uppercase text-gold">${esc(eyebrow)}</span>
+          <h2>${esc(h2)}</h2>
+          ${intro ? `<p>${intro}</p>` : ''}
+        </div>
+        <div class="ind-visual-split${reverse ? ' is-rev' : ''}">
+          <div class="ind-visual-copy">
+            ${items.length ? `<div class="ind-grid">${items.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${it.rawP ? it.p : esc(it.p)}</p></article>`).join('')}</div>` : ''}
+          </div>
+          <div class="ind-visual-media${motion ? ' mo-host' : ''}">
+            ${motion || imgTag(imagePng, { alt: alt || h2, sizes: '(max-width:960px) 100vw, 600px' })}
+          </div>
+        </div>
+        ${extraHtml ? `<div class="ind-visual-extra">${extraHtml}</div>` : ''}
+        ${ctaText ? `<div class="ind-visual-cta"><a href="${ctaHref}" class="btn-primary" style="margin-top:0;">${esc(ctaText)} ${ICONS.arrow}</a></div>` : ''}
       </div>
     </section>`;
 }
@@ -1072,7 +1096,1062 @@ function renderIndustryDemo(ind, lang) {
     </section>`;
 }
 
+function buildRealtorsPage(ind, lang) {
+  const isFr = lang === 'fr';
+  const routeKey = `ind_${ind.key}`;
+  const t = (o) => esc(tr(o, lang));
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Conception de site web' : 'Website Design', url: ROUTES.websites[lang] },
+    { name: tr(ind.name, lang) }
+  ];
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    ai: ROUTES.ai[lang],
+    clients: ROUTES.clients[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const c = isFr ? {
+    heroCta: 'Réserver un appel découverte',
+    whyEyebrow: 'Indépendance & visibilité',
+    whyH2: 'Pourquoi un courtier immobilier doit posséder son propre site',
+    whyIntro: `La majorité des acheteurs et des vendeurs recherchent votre nom sur Google avant de vous confier une transaction. Un <strong>site web courtier immobilier</strong> rapide et soigné vous distingue immédiatement des profils génériques. Vous avez déjà un site daté ? Consultez aussi notre service de <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`,
+    whyItems: [
+      { h3: 'Votre vitrine vous appartient à 100 %', p: "Contrairement à une page profil hébergée chez une bannière ou sur les réseaux sociaux, votre nom de domaine et votre contenu restent les vôtres." },
+      { h3: 'Une première impression à la hauteur de vos mandats', p: "Un site web immobilier professionnel met en valeur votre sérieux, votre approche et votre maîtrise du marché dès les premières secondes." },
+      { h3: 'Bilinguisme français et anglais inclus', p: "Chaque page existe en français et en anglais pour accueillir aisément les acheteurs et vendeurs dans la langue de leur choix." }
+    ],
+    brandEyebrow: 'Image de marque',
+    brandH2: 'Développer sa marque personnelle indépendamment de son agence',
+    brandIntro: "Les clients choisissent d'abord un courtier en qui ils ont confiance, bien avant une bannière. Une <strong>création site web immobilier</strong> sur mesure vous permet de bâtir une marque durable qui vous suit tout au long de votre carrière.",
+    brandItems: [
+      { h3: 'Se démarquer de tous les autres courtiers', p: "Les pages d'agence utilisent toutes le même gabarit. Votre site raconte votre histoire, votre méthode de mise en marché et vos valeurs." },
+      { h3: 'Capitaliser sur votre propre référencement', p: "Chaque article, vidéo et lien partagé renforce votre propre nom de domaine plutôt que celui d'un portail tiers." },
+      { h3: 'Continuité totale si vous changez de bannière', p: "Votre site, vos coordonnées et votre positionnement Google restent stables même si votre affiliation d'agence évolue." }
+    ],
+    leadEyebrow: 'Acquisition clients',
+    leadH2: 'Générer des contacts acheteurs et vendeurs',
+    leadIntro: `Un <strong>site internet agent immobilier</strong> performant ne sert pas seulement de carte d'affaires : il structure deux parcours clairs pour capter les vendeurs et les acheteurs au bon moment. Découvrez aussi notre approche globale de <a href="${links.websites}" class="ind-link">conception de sites web professionnels</a>.`,
+    leadItems: [
+      { h3: 'Parcours vendeurs (évaluation & mise en marché)', p: "Expliquez votre stratégie de vente, mettez en avant vos résultats et facilitez les demandes d'évaluation marchande en quelques clics." },
+      { h3: 'Parcours acheteurs (accompagnement & visites)', p: "Rassurez les acheteurs sur chaque étape du processus et permettez-leur de planifier un premier appel conseil facilement." },
+      { h3: 'Appels en un clic et formulaires anti-pourriel', p: "Sur mobile, vos visiteurs peuvent vous appeler directement, demander un rappel ou réserver un créneau sans friction." }
+    ],
+    propEyebrow: 'Mise en valeur',
+    propH2: 'Présenter ses propriétés et ses services',
+    propIntro: "Mettez en lumière vos propriétés vedettes, vos ventes marquantes et vos services d'accompagnement avec des visuels nets et rapides sur mobile — sans alourdir votre site avec des widgets lents.",
+    propItems: [
+      { h3: 'Propriétés en vedette et ventes récentes', p: "Présentez vos mandats phares avec photos optimisées WebP, points forts clés et lien direct vers la fiche officielle de votre agence ou portail d'inscription." },
+      { h3: 'Pages dédiées par service immobilier', p: "Achat résidentiel, vente de propriété, investissement ou accompagnement de premiers acheteurs : chaque service peut avoir sa propre page claire." },
+      { h3: 'Transparence sur MLS / IDX', p: "Notre forfait standard n'inclut pas de flux automatique MLS/IDX : nous privilégions une présentation rapide, élégante et orientée vers la prise de contact directe." }
+    ],
+    credEyebrow: 'Confiance & preuve sociale',
+    credH2: 'Renforcer sa crédibilité avec des témoignages et des vidéos',
+    credIntro: `En immobilier, la confiance déclenche le rendez-vous. Nous intégrons proprement vos vrais avis et vos capsules vidéo pour humaniser votre approche — dans l'esprit des plateformes présentées dans <a href="${links.clients}" class="ind-link">nos réalisations</a>.`,
+    credItems: [
+      { h3: 'Affichage de vos avis Google réels', p: "Mettez en avant les témoignages authentiques de vos clients directement sur votre page d'accueil et vos pages services." },
+      { h3: 'Intégration fluide de vos vidéos', p: "Vidéo de présentation du courtier, visites guidées ou conseils vendeurs/acheteurs intégrés proprement sans ralentir le chargement mobile." },
+      { h3: 'Crédibilité mesurable et authentique', p: "Nous n'inventons jamais de fausses statistiques ni de faux avis : votre site met en valeur votre vraie réputation." }
+    ],
+    seoEyebrow: 'Visibilité organique',
+    seoH2: 'Référencement immobilier et visibilité sur Google',
+    seoIntro: `Un beau site invisible sur Google limite votre croissance. Nous posons des fondations techniques SEO propres dès le lancement (titres, balises, vitesse mobile, données structurées, Search Console et GA4). Pour accélérer encore votre visibilité, découvrez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`,
+    seoItems: [
+      { h3: 'Structure optimisée pour les recherches immobilières', p: "Pages ciblées sur vos services (vente, achat, évaluation) en français et en anglais pour capter des recherches à forte intention." },
+      { h3: 'Vitesse mobile et expérience irréprochable', p: "Code léger sans surcharge de plugins, images WebP et chargement rapide lorsque vos prospects vous cherchent sur leur téléphone." },
+      { h3: 'Mesure claire des demandes dans GA4', p: "Suivi des formulaires envoyés, clics sur votre numéro et réservations de rendez-vous pour mesurer concrètement votre retour." }
+    ],
+    aiEyebrow: 'Option IA 24/7',
+    aiH2: 'Qualification des prospects et prise de rendez-vous par IA',
+    aiIntro: `Lorsque vous êtes en visite ou en négociation, un prospect attend rarement. Ajoutez en option nos <a href="${links.ai}" class="ind-link">réceptionnistes IA et assistants de réservation</a> pour répondre 24h/24 en français et en anglais et remplir votre calendrier.`,
+    costEyebrow: 'Tarifs transparents · CAD',
+    costH2: 'Tarifs réels et prestations incluses',
+    costIntro: `Des prix fixes en dollars canadiens connus avant le départ, incluant le bilinguisme FR/EN et le SEO de lancement. Consultez les options ci-dessous ou parcourez la <a href="${links.pricing}" class="ind-link">grille complète des tarifs</a>.`,
+    ctaBannerTitle: 'Prêt à lancer votre site web immobilier ?',
+    ctaBannerText: "Réservez un appel découverte gratuit : nous faisons le point sur votre marque, vos objectifs acheteurs/vendeurs et la structure idéale pour votre site.",
+    ctaBannerBtn: 'Réserver un appel découverte'
+  } : {
+    heroCta: 'Book a Discovery Call',
+    whyEyebrow: 'Ownership & Visibility',
+    whyH2: 'Why every realtor needs their own website',
+    whyIntro: `Most buyers and sellers search your name on Google before trusting you with a major transaction. Clean <strong>real estate agent website design</strong> sets you apart immediately from generic directory listings. Already have an older site? Explore our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`,
+    whyItems: [
+      { h3: 'A digital asset you truly own', p: 'Unlike a brokerage profile page or social media account, your domain name, content, and search authority belong to you.' },
+      { h3: 'First impressions that match your service', p: 'Professional real estate web design reflects your professionalism, market knowledge, and attention to detail in seconds.' },
+      { h3: 'Bilingual English & French included', p: 'Every page is built in both English and French so you can welcome and convert clients in whichever language they prefer.' }
+    ],
+    brandEyebrow: 'Personal Brand',
+    brandH2: 'Build your personal brand independently from your brokerage',
+    brandIntro: 'Homeowners and buyers choose an agent they trust first—long before a brokerage logo. <strong>Custom realtor websites</strong> let you build lasting brand recognition that stays with you throughout your career.',
+    brandItems: [
+      { h3: 'Stand out from look-alike brokerage templates', p: 'Brokerage profile pages make every agent look identical. Your custom site highlights your unique approach, track record, and personality.' },
+      { h3: 'Grow your own search authority', p: 'Every guide, video, and shared link strengthens your personal domain instead of sending traffic to a shared third-party portal.' },
+      { h3: 'Seamless continuity if you change brokerages', p: 'Your website, web address, and Google presence remain steady even if your brokerage affiliation changes.' }
+    ],
+    leadEyebrow: 'Realtor Lead Generation',
+    leadH2: 'Generate buyer and seller leads consistently',
+    leadIntro: `Effective <strong>realtor lead generation</strong> starts with clear paths for both sellers and buyers—turning passive visitors into booked consultations. Learn more about our core <a href="${links.websites}" class="ind-link">small business web design services</a>.`,
+    leadItems: [
+      { h3: 'Dedicated seller journeys', p: 'Present your marketing strategy clearly and make requesting a home valuation or listing consultation effortless.' },
+      { h3: 'Dedicated buyer journeys', p: 'Guide buyers through your process and let them schedule an introductory call in seconds.' },
+      { h3: 'One-tap calls & spam-protected forms', p: 'On mobile, prospects can tap to call, request a callback, or book directly without friction.' }
+    ],
+    propEyebrow: 'Listings & Services',
+    propH2: 'Showcase your properties and services',
+    propIntro: 'Highlight your featured listings, notable sales, and advisory services with crisp, fast-loading layouts—without slowing your site down with heavy third-party widgets.',
+    propItems: [
+      { h3: 'Featured listings & recent highlights', p: 'Display priority properties with optimized WebP photography, key highlights, and direct links to your official brokerage listing sheets.' },
+      { h3: 'Dedicated service pages', p: 'Residential selling, home buying, investment guidance, or first-time buyers—give each core service its own clear page.' },
+      { h3: 'Clear note on MLS / IDX feeds', p: 'Our standard package does not include an automatic MLS/IDX feed; we focus on fast, curated property showcases and direct links to your official listings so the site stays fast and conversion-focused.' }
+    ],
+    credEyebrow: 'Trust & Social Proof',
+    credH2: 'Build credibility with testimonials and videos',
+    credIntro: `In real estate, trust wins the consultation. We showcase your real reviews and video content cleanly—matching the quality of the builds in <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    credItems: [
+      { h3: 'Real Google reviews displayed cleanly', p: 'Showcase authentic past-client reviews right where prospective sellers and buyers make their decision.' },
+      { h3: 'Fast, polished video embeds', p: 'Feature agent introductions, property tours, or market insights cleanly without hurting mobile page speed.' },
+      { h3: 'Authentic positioning—zero fabricated claims', p: 'We never invent fake statistics or client counts; your site highlights your genuine reputation.' }
+    ],
+    seoEyebrow: 'Search Visibility',
+    seoH2: 'Real estate SEO and Google visibility',
+    seoIntro: `Thoughtful <strong>real estate website development</strong> builds clean technical SEO into every page—structured headings, fast mobile speed, JSON-LD markup, Search Console, and GA4. Want to accelerate visibility further? Explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`,
+    seoItems: [
+      { h3: 'Structured around buyer & seller searches', p: 'Dedicated English and French pages targeting high-intent selling, buying, and valuation searches.' },
+      { h3: 'Fast mobile performance', p: 'Lean custom code and optimized images ensure smooth browsing when prospects look you up on their phone.' },
+      { h3: 'Tracked consultations in GA4', p: 'Measure form submissions, phone clicks, and booked consultations clearly without guesswork.' }
+    ],
+    aiEyebrow: '24/7 AI Option',
+    aiH2: 'AI lead qualification and automated appointment booking',
+    aiIntro: `When you are in showings or client meetings, prospects rarely wait for a callback. Add our optional <a href="${links.ai}" class="ind-link">AI receptionist & booking assistant</a> to answer bilingual questions 24/7 and book qualified consultations directly onto your calendar.`,
+    costEyebrow: 'Transparent CAD Pricing',
+    costH2: 'Transparent pricing and included features',
+    costIntro: `Fixed prices in Canadian Dollars (CAD) known before we start, with English & French bilingual pages and launch SEO included. Review the options below or visit our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    ctaBannerTitle: 'Ready to launch your real estate website?',
+    ctaBannerText: 'Book a free discovery call to review your personal brand, buyer and seller goals, and the best structure for your custom realtor website.',
+    ctaBannerBtn: 'Book a Discovery Call'
+  };
+
+  const mainHtml = `
+    <section class="hero-service ind-hero" style="position:relative;overflow:hidden;padding-top:calc(var(--header-height) + 4.5rem);min-height:78vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <video class="hero-video-bg" src="/videos/hero-realtors.mp4" autoplay muted loop playsinline preload="auto" poster="/img/hero-realtors-poster.webp" aria-hidden="true">
+        <source src="/videos/hero-realtors.mp4" type="video/mp4">
+      </video>
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container" style="position:relative;z-index:2;flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:22ch;">${t(ind.hero.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
+        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+      </div>
+    </section>
+
+    ${renderIndustryMotion(ind, lang, { esc, tr, ICONS, heroSmall: IMG[ind.heroBgPng]?.webpSmall || webpUrl(ind.heroBgPng), without: ['build', 'journey', 'assistant'] })}
+
+    ${renderVisualSection({ eyebrow: c.whyEyebrow, h2: c.whyH2, intro: c.whyIntro, items: [c.whyItems[0], c.brandItems[0], c.whyItems[2]], imagePng: 'feat_web_arch.png', reverse: true, motion: renderVisualMotion('why', lang, 'realtors') })}
+    ${renderVisualSection({ eyebrow: c.propEyebrow, h2: c.propH2, intro: c.propIntro, items: [c.propItems[0], c.propItems[1], c.credItems[0]], imagePng: 'feat_service.png', altBg: true, motion: renderVisualMotion('practice', lang, 'realtors') })}
+    ${renderVisualSection({ eyebrow: c.leadEyebrow, h2: c.leadH2, intro: c.leadIntro, items: c.leadItems, imagePng: 'feat_conversion.png', reverse: true, motion: renderVisualMotion('booking', lang, 'realtors') })}
+    ${renderVisualSection({ eyebrow: c.seoEyebrow, h2: c.seoH2, intro: c.seoIntro, items: c.seoItems, imagePng: 'feat_web_seo.png', altBg: true, motion: renderVisualMotion('seo', lang, 'realtors') })}
+    ${renderVisualSection({ eyebrow: c.aiEyebrow, h2: c.aiH2, intro: c.aiIntro, items: [
+      { h3: isFr ? 'Qualification 24h/24 acheteurs & vendeurs' : '24/7 buyer & seller qualification', p: isFr ? "Répond instantanément en français et en anglais lorsque vous êtes en visite ou en négociation." : 'Responds immediately in English and French while you are in showings or negotiations.' },
+      { h3: isFr ? 'Prise de rendez-vous sur votre agenda' : 'Direct calendar booking', p: isFr ? "Propose uniquement les plages que vous ouvrez pour les appels d'évaluation ou de découverte." : 'Offers only the time slots you open for listing consultations or buyer calls.' },
+      { h3: isFr ? 'Transparence sur MLS / IDX' : 'Clear note on MLS / IDX', p: c.propItems[2].p }
+    ], imagePng: 'feat_ai_concierge.png', reverse: true, motion: renderVisualMotion('ai', lang, 'realtors') })}
+
+    <section class="of-section ind-alt" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(c.costEyebrow)}</span>
+          <h2>${esc(c.costH2)}</h2>
+          <p>${c.costIntro}</p>
+        </div>
+        <div data-offer="${ind.offerKeys.join(' ')}">${renderOfferCards(ind.offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${ind.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${t(f.q)}</summary>
+          <p>${t(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
+    ${renderRelatedServices('websites', lang)}
+    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: tr(ind.hero.tag, lang),
+      serviceType: isFr
+        ? 'Site web courtier immobilier, création site web immobilier, site internet agent immobilier'
+        : 'Real estate agent website design, real estate web design, custom realtor websites and realtor lead generation',
+      description: tr(ind.description, lang),
+      audience: { '@type': 'BusinessAudience', name: tr(ind.name, lang) },
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: ind.faq.map(f => ({
+        '@type': 'Question',
+        name: tr(f.q, lang),
+        acceptedAnswer: { '@type': 'Answer', text: tr(f.a, lang) }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title: tr(ind.title, lang),
+    description: tr(ind.description, lang),
+    ogImagePng: ind.heroBgPng,
+    preloadImg: '/img/hero-realtors-poster.webp',
+    needsOfferJs: true,
+    extraHead: `<style>${VISUAL_MOTION_CSS.replace(/\n/g, '')}</style><script src="/industry-motion.js?v=6" defer></script>`,
+    schemas,
+    mainHtml
+  });
+}
+
+function buildLawFirmsPage(ind, lang) {
+  const isFr = lang === 'fr';
+  const routeKey = `ind_${ind.key}`;
+  const t = (o) => esc(tr(o, lang));
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Conception de site web' : 'Website Design', url: ROUTES.websites[lang] },
+    { name: tr(ind.name, lang) }
+  ];
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    ai: ROUTES.ai[lang],
+    clients: ROUTES.clients[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const c = isFr ? {
+    heroCta: 'Réserver un appel découverte',
+    whyEyebrow: 'Crédibilité & autorité',
+    whyH2: "Pourquoi un cabinet d'avocats a besoin d'un site professionnel",
+    whyIntro: `Avant d'appeler un avocat, un client potentiel vérifie votre sérieux en ligne. Un <strong>site web cabinet d'avocats</strong> sobre, rapide et bilingue reflète immédiatement la rigueur de votre pratique. Vous avez déjà un site vieillissant ? Consultez notre page <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`,
+    whyItems: [
+      { h3: 'Une image sobre et rassurante', p: "Un design épuré, lisible et sans surcharge visuelle inspire confiance aux particuliers comme aux dirigeants d'entreprise." },
+      { h3: 'Lisibilité irréprochable sur mobile', p: "De nombreuses recherches juridiques commencent sur téléphone : vos spécialisations et vos coordonnées restent accessibles en un geste." },
+      { h3: 'Bilinguisme français et anglais inclus', p: "Chaque page dispose de sa version française et anglaise indépendante pour accueillir votre clientèle dans la langue de son choix." }
+    ],
+    archEyebrow: 'Architecture & équipe',
+    archH2: 'Mettre en valeur vos avocats et chaque domaine juridique',
+    archIntro: `Regrouper tous vos services sur une seule page dilue votre message. Votre <strong>site web avocat</strong> associe des fiches d'avocats structurées à une page dédiée par domaine de pratique — dans le respect des standards visibles sur <a href="${links.clients}" class="ind-link">nos réalisations</a> et notre offre de <a href="${links.websites}" class="ind-link">conception de sites web</a>.`,
+    archItems: [
+      { h3: 'Fiches d’avocats claires et homogènes', p: "Parcours, domaines d'intervention, langues parlées et implications professionnelles présentés avec retenue, sans références inventées." },
+      { h3: 'Une page dédiée par domaine de pratique', p: "Droit des affaires, litige civil, droit familial, immobilier ou travail : chaque spécialisation dispose de sa propre structure claire et évolutive." },
+      { h3: 'Cadre pédagogique sans conseil juridique en ligne', p: "Expliquez les types de dossiers traités et le déroulement d'une première rencontre tout en posant des limites claires." }
+    ],
+    intakeEyebrow: 'Consultations & rendez-vous',
+    intakeH2: 'Transformer les visiteurs en demandes de consultation',
+    intakeIntro: "Une <strong>création site internet avocat</strong> efficace guide le visiteur sans agressivité commerciale : elle réduit les allers-retours par courriel et encadre proprement la prise de contact.",
+    intakeItems: [
+      { h3: 'Parcours sobres vers la prise de contact', p: "Appel direct, formulaire de demande structuré ou prise de rendez-vous connectée à votre Google Agenda selon les plages autorisées." },
+      { h3: 'Pré-qualification respectueuse et anti-pourriel', p: "Le visiteur indique ses coordonnées et son domaine général sans transmettre de faits sensibles, avec filtrage anti-bot (honeypot et validation serveur)." },
+      { h3: 'Confirmation claire des prochaines étapes', p: "Le prospect reçoit une confirmation immédiate avec les délais habituels de retour du cabinet." }
+    ],
+    seoEyebrow: 'Visibilité sur Google',
+    seoH2: 'Développer le référencement naturel de votre cabinet',
+    seoIntro: `Le <strong>référencement avocat</strong> et le <strong>marketing numérique juridique</strong> reposent sur un site rapide, un HTML sémantique propre et des données structurées JSON-LD. Pour accélérer votre acquisition, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`,
+    seoItems: [
+      { h3: 'Fondations SEO techniques dès le lancement', p: "Code léger sans thèmes lourds, images WebP, sitemap XML, balises canonical et hreflang réciproques." },
+      { h3: 'Aligné sur les recherches réelles des clients', p: "Contenus structurés autour des termes employés par les particuliers et entreprises qui recherchent un avocat." },
+      { h3: 'Suivi transparent dans Search Console et GA4', p: "Nous ne promettons jamais un rang garanti sur Google : nous bâtissons des fondations durables dont les demandes et appels sont mesurés clairement." }
+    ],
+    aiEyebrow: 'Accueil téléphonique IA (option)',
+    aiH2: "Automatiser l'accueil téléphonique avec une réceptionniste IA",
+    aiIntro: `Pendant vos audiences, rédactions ou rencontres clients, notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> assure un accueil courtois 24h/24 — <strong>strictement limité à l'administratif et sans jamais fournir de conseil juridique</strong>.`,
+    aiItems: [
+      { h3: 'Accueil administratif uniquement', p: "L'assistant répond uniquement à partir des informations validées par le cabinet (horaires, domaines traités, modalités de consultation) et ne donne jamais d'avis juridique." },
+      { h3: 'Collecte structurée des coordonnées', p: "Nom, numéro, langue préférée et domaine général de la demande sont consignés proprement pour votre équipe." },
+      { h3: 'Prise de rendez-vous encadrée', p: "Avec le module de réservation en option, l'assistant propose uniquement les créneaux que vous ouvrez pour les appels initiaux." }
+    ],
+    privEyebrow: 'Sécurité & discrétion',
+    privH2: 'Protéger la confidentialité des informations clients',
+    privIntro: "La discrétion et la sécurité technique sont essentielles pour tout cabinet. Nous appliquons des pratiques web rigoureuses, chaque cabinet validant ses textes et pratiques selon les règles de son barreau.",
+    privItems: [
+      { h3: 'Chiffrement HTTPS et en-têtes de sécurité', p: "Communications chiffrées en transit (TLS/HSTS), politiques CSP et protection anti-clickjacking configurées sur le site public." },
+      { h3: 'Mentions de non-relation avocat-client', p: "Avis clair sur les formulaires indiquant au visiteur de ne pas transmettre d'informations confidentielles avant l'ouverture officielle d'un mandat." },
+      { h3: 'Consentement et contrôle des données', p: "Pages légales dédiées, bandeau de consentement Loi 25 et aucune revente de données — sans prétendre remplacer la validation déontologique du cabinet." }
+    ],
+    costEyebrow: 'Tarifs transparents · CAD',
+    costH2: 'Tarifs réels et prestations incluses',
+    costIntro: `Des prix fixes en dollars canadiens connus avant le lancement. Consultez les options ci-dessous ou visitez notre <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`
+  } : {
+    heroCta: 'Book a Discovery Call',
+    whyEyebrow: 'Credibility & Authority',
+    whyH2: 'Why a law firm needs a professional website',
+    whyIntro: `Before calling an attorney, prospective clients evaluate your firm online. Clean, authoritative <strong>website design for lawyers</strong> immediately signals the rigor of your practice. Already have an outdated site? Explore our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`,
+    whyItems: [
+      { h3: 'Sober, reassuring visual authority', p: 'A restrained, polished layout free of clutter builds confidence with both individual and corporate clients.' },
+      { h3: 'Flawless mobile readability', p: 'Many legal searches start on a phone—your specializations and contact options stay clear and accessible in one tap.' },
+      { h3: 'Bilingual English & French included', p: 'Every page includes independent English and French versions so you can serve clients cleanly in either language.' }
+    ],
+    archEyebrow: 'Team & Practice Architecture',
+    archH2: 'Showcase your attorneys and every practice area cleanly',
+    archIntro: `Listing every legal service on one generic page dilutes your expertise. Purpose-built <strong>attorney website design</strong> pairs structured lawyer bios with a dedicated page for each practice area—consistent with <a href="${links.clients}" class="ind-link">our client work</a> and core <a href="${links.websites}" class="ind-link">web design services</a>.`,
+    archItems: [
+      { h3: 'Structured attorney profiles', p: 'Present education, bar admissions, languages spoken, and areas of focus with restraint and zero fabricated claims.' },
+      { h3: 'Dedicated page per practice area', p: 'Corporate law, civil litigation, family law, real estate, or employment—each focus gets its own clear, scalable page.' },
+      { h3: 'Clear scope without online legal advice', p: 'Explain how initial consultations work and the types of matters you handle while setting proper professional boundaries.' }
+    ],
+    intakeEyebrow: 'Consultation Intake & Booking',
+    intakeH2: 'Turn visitors into structured consultation requests',
+    intakeIntro: 'Thoughtful <strong>lawyer lead generation</strong> never feels pushy—it reduces phone tag and gives prospective clients a clear, controlled way to reach your firm.',
+    intakeItems: [
+      { h3: 'Clear paths to contact or book', p: 'Direct phone calls, concise intake forms, or optional Google Calendar scheduling limited strictly to slots your firm opens.' },
+      { h3: 'Respectful, spam-protected intake', p: 'Captures contact details and general matter type without inviting sensitive case facts, backed by honeypot and server anti-spam filtering.' },
+      { h3: 'Immediate next-step clarity', p: 'Visitors immediately see confirmation that their inquiry was received along with your firm’s typical response expectations.' }
+    ],
+    seoEyebrow: 'Google Visibility',
+    seoH2: 'Grow your law firm’s visibility on Google',
+    seoIntro: `Effective <strong>law firm SEO</strong> and <strong>law firm website development</strong> start with fast code, clean semantic HTML, and valid JSON-LD markup. Want ongoing search acquisition? Explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`,
+    seoItems: [
+      { h3: 'Technical SEO built in from launch', p: 'Lean custom code without heavy templates, WebP media, XML sitemap, and reciprocal canonical/hreflang tags.' },
+      { h3: 'Aligned with real legal search intent', p: 'Pages written around the plain-language searches prospective clients actually type into Google.' },
+      { h3: 'Transparent measurement—no ranking promises', p: 'We never promise guaranteed Google rankings; we build solid foundations tracked transparently in Search Console and GA4.' }
+    ],
+    aiEyebrow: 'Optional AI Receptionist',
+    aiH2: 'Automate phone reception with an AI receptionist',
+    aiIntro: `When attorneys are in court, depositions, or client meetings, our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers incoming calls 24/7—<strong>strictly scoped to administrative intake and never providing legal advice</strong>.`,
+    aiItems: [
+      { h3: 'Administrative intake only—no legal advice', p: 'Grounded strictly in firm-approved information (hours, practice areas, office details, consultation steps). It never evaluates legal merits or offers legal advice.' },
+      { h3: 'Clean intake summaries', p: 'Captures caller name, phone number, preferred language, and general area of inquiry for prompt staff follow-up.' },
+      { h3: 'Controlled consultation booking', p: 'With the optional booking module, offers only the initial consultation slots your firm approves.' }
+    ],
+    privEyebrow: 'Privacy & Discretion',
+    privH2: 'Protect client information privacy',
+    privIntro: 'Discretion and strong web security matter for every legal practice. We implement rigorous technical safeguards while noting that each firm reviews its own content against applicable professional and bar rules.',
+    privItems: [
+      { h3: 'HTTPS encryption & security headers', p: 'Encrypted transport (TLS/HSTS), Content Security Policy, and clickjacking protection configured on your public site.' },
+      { h3: 'Clear no-attorney-client-relationship notices', p: 'Visible intake disclaimers advising visitors not to send sensitive confidential facts prior to a formal engagement.' },
+      { h3: 'Privacy controls & legal pages', p: 'Dedicated privacy/terms pages, cookie consent compliance, and zero data resale—without making false guarantees of regulatory compliance.' }
+    ],
+    costEyebrow: 'Transparent CAD Pricing',
+    costH2: 'Transparent pricing and included features',
+    costIntro: `Fixed prices in Canadian Dollars (CAD) known before we begin. Review the options below or visit our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`
+  };
+
+  const mainHtml = `
+    <section class="hero-service ind-hero" style="position:relative;overflow:hidden;padding-top:calc(var(--header-height) + 4.5rem);min-height:78vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <video class="hero-video-bg" src="/videos/hero-law-firms.mp4?v=2" autoplay muted loop playsinline preload="auto" poster="/img/hero-law-firms-poster.webp?v=2" aria-hidden="true">
+        <source src="/videos/hero-law-firms.mp4?v=2" type="video/mp4">
+      </video>
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container" style="position:relative;z-index:2;flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
+        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+      </div>
+    </section>
+
+    ${renderIndustryMotion(ind, lang, { esc, tr, ICONS, heroSmall: IMG[ind.heroBgPng]?.webpSmall || webpUrl(ind.heroBgPng), without: ['build', 'journey', 'assistant'] })}
+
+    ${renderVisualSection({ eyebrow: c.whyEyebrow, h2: c.whyH2, intro: c.whyIntro, items: c.whyItems, imagePng: 'law_credibility.png', reverse: true, motion: renderVisualMotion('why', lang) })}
+
+    ${renderVisualSection({ eyebrow: c.archEyebrow, h2: c.archH2, intro: c.archIntro, items: c.archItems, imagePng: 'law_practice_areas.png', altBg: true, motion: renderVisualMotion('practice', lang) })}
+    ${renderVisualSection({ eyebrow: c.intakeEyebrow, h2: c.intakeH2, intro: c.intakeIntro, items: c.intakeItems, imagePng: 'law_booking.png', reverse: true, motion: renderVisualMotion('booking', lang) })}
+    ${renderVisualSection({ eyebrow: c.seoEyebrow, h2: c.seoH2, intro: c.seoIntro, items: c.seoItems, imagePng: 'law_seo.png', altBg: true, motion: renderVisualMotion('seo', lang) })}
+    ${renderVisualSection({ eyebrow: c.aiEyebrow, h2: c.aiH2, intro: c.aiIntro, items: c.aiItems, imagePng: 'law_ai_receptionist.png', reverse: true, motion: renderVisualMotion('ai', lang) })}
+    ${renderVisualSection({ eyebrow: c.privEyebrow, h2: c.privH2, intro: c.privIntro, items: c.privItems, imagePng: 'law_confidentiality.png', altBg: true, motion: renderVisualMotion('privacy', lang) })}
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(c.costEyebrow)}</span>
+          <h2>${esc(c.costH2)}</h2>
+          <p>${c.costIntro}</p>
+        </div>
+        <div data-offer="${ind.offerKeys.join(' ')}">${renderOfferCards(ind.offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${ind.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${t(f.q)}</summary>
+          <p>${t(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
+    ${renderRelatedServices('websites', lang)}
+    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: tr(ind.hero.tag, lang),
+      serviceType: isFr
+        ? "Site web avocat, création site internet avocat, site web cabinet d'avocats et référencement avocat"
+        : 'Law firm web design, website design for lawyers, attorney website design, legal website design and law firm SEO',
+      description: tr(ind.description, lang),
+      audience: { '@type': 'BusinessAudience', name: tr(ind.name, lang) },
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: ind.faq.map(f => ({
+        '@type': 'Question',
+        name: tr(f.q, lang),
+        acceptedAnswer: { '@type': 'Answer', text: tr(f.a, lang) }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title: tr(ind.title, lang),
+    description: tr(ind.description, lang),
+    ogImagePng: ind.heroBgPng,
+    preloadImg: '/img/hero-law-firms-poster.webp?v=2',
+    needsOfferJs: true,
+    extraHead: `<style>${VISUAL_MOTION_CSS.replace(/\n/g, '')}</style><script src="/industry-motion.js?v=6" defer></script>`,
+    schemas,
+    mainHtml
+  });
+}
+
+function buildDentistsPage(ind, lang) {
+  const isFr = lang === 'fr';
+  const routeKey = `ind_${ind.key}`;
+  const t = (o) => esc(tr(o, lang));
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Conception de site web' : 'Website Design', url: ROUTES.websites[lang] },
+    { name: tr(ind.name, lang) }
+  ];
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    ai: ROUTES.ai[lang],
+    clients: ROUTES.clients[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const c = isFr ? {
+    heroCta: 'Réserver un appel découverte',
+    whyEyebrow: 'Croissance de votre clinique',
+    whyH2: 'Pourquoi une clinique dentaire doit investir dans son site web',
+    whyIntro: `La plupart des nouveaux patients comparent deux ou trois cliniques sur leur téléphone avant d'appeler. Une <strong>création site web clinique dentaire</strong> moderne, rapide et bilingue rassure immédiatement et transforme ces recherches en rendez-vous. Votre site actuel date ? Découvrez aussi notre <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`,
+    whyItems: [
+      { h3: 'Une première impression rassurante et humaine', p: "Un design clair, lumineux et apaisant met en confiance dès les premières secondes — y compris les patients anxieux." },
+      { h3: 'Confort de lecture sur mobile', p: "Horaires, numéro de téléphone, adresse et demande de rendez-vous restent accessibles en un toucher sur téléphone." },
+      { h3: 'Bilinguisme français et anglais inclus', p: "Chaque page dispose de sa version française et anglaise indépendante pour accueillir toute votre patientèle sans friction." }
+    ],
+    teamEyebrow: 'Approche humaine',
+    teamH2: "Présentation des dentistes, de l'équipe et de la clinique",
+    teamIntro: "Les patients choisissent une équipe avec laquelle ils se sentent à l'aise. Votre <strong>site internet cabinet dentaire</strong> met en lumière les personnes derrière les soins.",
+    teamItems: [
+      { h3: 'Portraits de vos dentistes et hygiénistes', p: "Présentez le parcours, les domaines d'intérêt, les langues parlées et la philosophie de soins de chaque membre de l'équipe." },
+      { h3: 'Visite visuelle de votre clinique', p: "Photos optimisées de vos salles et de votre accueil pour démystifier la première visite et instaurer un climat de confiance." },
+      { h3: 'Accueil clair pour les nouveaux patients', p: "Expliquez simplement comment se déroule le premier examen et ce qu'il faut prévoir avant la visite." }
+    ],
+    treatEyebrow: 'Pages de soins dédiées',
+    treatH2: 'Pages dédiées aux traitements : implants, orthodontie, blanchiment, urgences dentaires',
+    treatIntro: `Un <strong>site web dentiste</strong> structuré par traitement aide vos patients à comprendre leurs options et permet à Google d'associer votre clinique aux recherches précises. Voir aussi notre approche de <a href="${links.websites}" class="ind-link">conception de sites web professionnels</a>.`,
+    treatItems: [
+      { h3: 'Implants dentaires, couronnes et prothèses', p: "Expliquez les étapes du traitement en langage simple et orientez vers une consultation d'évaluation." },
+      { h3: 'Orthodontie, aligneurs et esthétique', p: "Blanchiment, facettes ou aligneurs transparents : chaque soin dispose de sa propre page claire et rassurante." },
+      { h3: 'Urgences dentaires et soins préventifs', p: "Rendez la prise en charge des urgences et les examens de routine faciles à trouver en quelques secondes." }
+    ],
+    seoEyebrow: 'Google & Google Maps',
+    seoH2: 'Référencement naturel et visibilité sur Google Maps',
+    seoIntro: `Un bon <strong>référencement dentiste</strong> et un <strong>marketing numérique dentaire</strong> solide reposent sur un site rapide, des pages de soins bien structurées et une fiche Google Business Profile complète. Pour aller plus loin, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`,
+    seoItems: [
+      { h3: 'Visibilité sur Google Maps et recherche locale', p: "Configuration ou optimisation de votre fiche Google Business Profile reliée au site et à votre prise de rendez-vous." },
+      { h3: 'SEO technique intégré dès le lancement', p: "Hiérarchie H1–H3 propre, données structurées JSON-LD, sitemap XML, Search Console et suivi GA4." },
+      { h3: 'Aucun classement garanti, des bases durables', p: "Nous ne faisons aucune promesse irréaliste sur l'algorithme Google : nous bâtissons une présence propre et mesurable." }
+    ],
+    revEyebrow: 'Preuve sociale authentique',
+    revH2: 'Présentation des avis patients authentiques',
+    revIntro: `Les avis réels d'autres patients jouent un rôle décisif dans le choix d'une clinique. Nous mettons en valeur vos témoignages authentiques sans jamais inventer de références — dans le respect visible sur <a href="${links.clients}" class="ind-link">nos réalisations clients</a>.`,
+    revItems: [
+      { h3: 'Affichage de vos vrais avis Google', p: "Intégration propre et lisible de vos avis patients sur l'accueil et près des boutons de rendez-vous." },
+      { h3: 'Crédibilité transparente', p: "Aucune statistique inventée ni faux témoignage : seule votre véritable réputation est mise de l'avant." },
+      { h3: 'Parcours fluide entre avis et rendez-vous', p: "Un visiteur rassuré peut immédiatement réserver sa visite ou appeler votre réception." }
+    ],
+    bookEyebrow: 'Rendez-vous simplifié',
+    bookH2: 'Prise de rendez-vous en ligne',
+    bookIntro: "Permettez aux nouveaux patients et aux patients existants de demander un rendez-vous le soir ou la fin de semaine, sans attendre l'ouverture des lignes téléphoniques.",
+    bookItems: [
+      { h3: 'Connexion à votre outil ou agenda', p: "Intégration de votre lien de réservation actuel ou synchronisation avec vos disponibilités." },
+      { h3: 'Formulaire clair et protégé contre le pourriel', p: "Indiquez le motif général (examen, nettoyage, urgence) et les préférences d'horaire sans saisie complexe." },
+      { h3: 'Moins d’appels manqués hors heures d’ouverture', p: "Chaque demande arrive proprement à votre équipe dès son ouverture." }
+    ],
+    aiEyebrow: 'Réceptionniste IA (option)',
+    aiH2: 'Réceptionniste IA pour répondre aux appels et demandes administratives',
+    aiIntro: `Aux heures de pointe, le téléphone sonne souvent pendant que votre réception accueille des patients sur place. Notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond 24h/24 aux questions administratives — <strong>sans jamais servir d'outil de diagnostic médical</strong>.`,
+    aiItems: [
+      { h3: 'Accueil administratif uniquement (aucun diagnostic)', p: "L'assistant répond uniquement selon les informations validées par la clinique (horaires, adresse, stationnement, traitements offerts) et ne donne jamais d'avis médical ou clinique." },
+      { h3: 'Bilingue français et anglais 24h/24', p: "Accueille chaque appelant ou visiteur web avec courtoisie dans sa langue." },
+      { h3: 'Prise de demande de rendez-vous encadrée', p: "Recueille les coordonnées et propose des créneaux ouverts selon vos règles." }
+    ],
+    adminEyebrow: 'Efficacité & confidentialité',
+    adminH2: 'Réduction des tâches administratives répétitives et confidentialité des données patients',
+    adminIntro: "Un site bien pensé répond d'avance aux questions récurrentes (horaires, stationnement, premier rendez-vous) tout en protégeant la confidentialité des visiteurs.",
+    adminItems: [
+      { h3: 'Moins d’appels répétitifs à la réception', p: "Vos patients trouvent immédiatement les réponses pratiques en ligne, libérant votre personnel pour l'accueil en clinique." },
+      { h3: 'Protection technique et confidentialité', p: "Chiffrement HTTPS, en-têtes de sécurité, protection anti-pourriel et mention claire invitant à ne pas transmettre de données médicales sensibles par formulaire public." },
+      { h3: 'Transparence réglementaire', p: "Nous fournissons des fondations web sécurisées et une politique de confidentialité dédiée ; votre clinique reste responsable de la validation selon sa réglementation sanitaire applicable." }
+    ],
+    costEyebrow: 'Tarifs transparents · CAD',
+    costH2: 'Tarifs réels et prestations incluses',
+    costIntro: `Des prix fixes en dollars canadiens connus avant le départ, avec bilinguisme FR/EN et SEO de lancement inclus. Consultez les options ci-dessous ou visitez notre <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`,
+    ctaBannerTitle: 'Prêt à attirer de nouveaux patients avec votre site web ?',
+    ctaBannerText: "Réservez un appel découverte sans engagement : nous faisons le point sur votre clinique, vos soins prioritaires et le plan idéal pour votre site web dentaire.",
+    ctaBannerBtn: 'Réserver un appel découverte'
+  } : {
+    heroCta: 'Book a Discovery Call',
+    whyEyebrow: 'Practice Growth',
+    whyH2: 'Why a dental clinic should invest in its website',
+    whyIntro: `Most new patients compare two or three dental practices on their phone before ever calling. Modern, reassuring <strong>dental practice website design</strong> builds instant confidence and drives <strong>dental patient acquisition</strong>. Already have an older site? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`,
+    whyItems: [
+      { h3: 'A warm, reassuring first impression', p: 'Clean, modern visual design helps prospective patients—including nervous ones—feel comfortable choosing your clinic.' },
+      { h3: 'Effortless mobile browsing', p: 'Hours, tap-to-call phone number, directions, and appointment booking stay clear and easy to reach on any phone.' },
+      { h3: 'Bilingual English & French included', p: 'Every page comes in both English and French so patients can explore treatments and book in their preferred language.' }
+    ],
+    teamEyebrow: 'Human Connection',
+    teamH2: 'Showcase your dentists, team, and clinic',
+    teamIntro: 'Patients choose a care team they feel comfortable with. Thoughtful <strong>web design for dentists</strong> puts the real people behind your practice front and center.',
+    teamItems: [
+      { h3: 'Dentist & hygienist profiles', p: 'Introduce your doctors, credentials, languages spoken, and patient-care philosophy in an approachable format.' },
+      { h3: 'Real photos of your clinic', p: 'Fast-loading WebP images of your welcoming reception and treatment rooms help take the uncertainty out of a first visit.' },
+      { h3: 'Clear new-patient welcome', p: 'Explain what happens at a first exam and how to prepare so booking feels simple and stress-free.' }
+    ],
+    treatEyebrow: 'Dedicated Treatment Pages',
+    treatH2: 'Dedicated pages for treatments: implants, orthodontics, whitening, dental emergencies & more',
+    treatIntro: `Structured <strong>dental website development</strong> gives each key treatment its own page so patients understand their options and Google matches your clinic to specific searches. Learn more about our <a href="${links.websites}" class="ind-link">custom web design services</a>.`,
+    treatItems: [
+      { h3: 'Dental implants, crowns & restorative care', p: 'Explain procedures in plain, reassuring language and guide interested patients toward a consultation.' },
+      { h3: 'Orthodontics, aligners & cosmetic dentistry', p: 'Teeth whitening, veneers, and clear aligners each get dedicated space to answer common questions.' },
+      { h3: 'Dental emergencies & preventive exams', p: 'Make urgent dental care and routine cleanings effortless to find in seconds.' }
+    ],
+    seoEyebrow: 'Google & Google Maps',
+    seoH2: 'Dental SEO and Google Maps visibility',
+    seoIntro: `Strong <strong>dental SEO</strong> combines fast custom code, focused treatment pages, and a well-configured Google Business Profile. Want to accelerate patient acquisition further? Explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`,
+    seoItems: [
+      { h3: 'Google Maps & local search alignment', p: 'Google Business Profile setup or optimization linked cleanly to your website and appointment page.' },
+      { h3: 'Technical SEO built in from launch', p: 'Clean H1–H3 hierarchy, JSON-LD structured data, XML sitemap, Search Console, and GA4 conversion tracking.' },
+      { h3: 'Solid foundations—no ranking promises', p: 'We never promise guaranteed Google rankings; we build durable search foundations measured transparently.' }
+    ],
+    revEyebrow: 'Authentic Social Proof',
+    revH2: 'Showcase authentic patient reviews',
+    revIntro: `Real feedback from existing patients is often what tips the decision toward your practice. We present your authentic reviews cleanly without fabricated claims—consistent with <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    revItems: [
+      { h3: 'Real Google reviews displayed cleanly', p: 'Highlight genuine patient reviews right alongside your treatments and booking buttons.' },
+      { h3: 'Honest, credible presentation', p: 'Zero invented statistics or fake testimonials—just your real clinic reputation presented well.' },
+      { h3: 'Smooth path from trust to booking', p: 'Reassured visitors can immediately request an exam or call your front desk.' }
+    ],
+    bookEyebrow: 'Effortless Scheduling',
+    bookH2: 'Dental online appointment booking',
+    bookIntro: 'Give new and returning patients a simple way to request an appointment on evenings and weekends without waiting for office hours.',
+    bookItems: [
+      { h3: 'Works with your booking tool or calendar', p: 'Integrate your existing patient booking link or sync with your open consultation slots.' },
+      { h3: 'Simple, spam-protected request forms', p: 'Capture visit type (checkup, cleaning, urgent care) and preferred times without friction.' },
+      { h3: 'Fewer missed after-hours inquiries', p: 'Every request arrives cleanly organized for your front desk team.' }
+    ],
+    aiEyebrow: 'Optional AI Receptionist',
+    aiH2: 'AI receptionist for phone calls and administrative inquiries',
+    aiIntro: `During peak clinic hours, phones ring while your front desk is helping patients in person. Our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers administrative calls 24/7—<strong>never acting as a medical diagnosis tool</strong>.`,
+    aiItems: [
+      { h3: 'Administrative intake only—never medical diagnosis', p: 'Grounded strictly in clinic-approved info (hours, location, parking, treatments offered, new-patient intake). It never diagnoses symptoms or gives clinical advice.' },
+      { h3: 'Bilingual English & French 24/7', p: 'Greets every caller or web visitor warmly in their preferred language.' },
+      { h3: 'Guided appointment requests', p: 'Captures contact details and offers open booking slots according to your clinic’s rules.' }
+    ],
+    adminEyebrow: 'Front-Desk Efficiency & Privacy',
+    adminH2: 'Reduce repetitive administrative tasks while respecting patient privacy',
+    adminIntro: 'A well-structured dental website answers everyday logistics upfront while protecting visitor privacy with strong technical safeguards.',
+    adminItems: [
+      { h3: 'Fewer repetitive front-desk calls', p: 'Patients find hours, directions, and first-visit details immediately online, freeing your staff to focus on patients in the clinic.' },
+      { h3: 'Technical security & patient privacy notices', p: 'HTTPS encryption, security headers, anti-spam protection, and clear notices advising visitors not to submit sensitive medical details through a public web form.' },
+      { h3: 'Clear regulatory responsibility', p: 'We deliver secure web foundations and dedicated privacy pages; your clinic remains responsible for reviewing content against its applicable healthcare and regulatory rules.' }
+    ],
+    costEyebrow: 'Transparent CAD Pricing',
+    costH2: 'Transparent pricing and included features',
+    costIntro: `Fixed prices in Canadian Dollars (CAD) known before we start, with English & French bilingual pages and launch SEO included. Review the options below or visit our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    ctaBannerTitle: 'Ready to attract more patients with your dental website?',
+    ctaBannerText: 'Book a no-obligation discovery call to review your clinic’s goals, key treatments, and the ideal structure for your new dental website.',
+    ctaBannerBtn: 'Book a Discovery Call'
+  };
+
+  const mainHtml = `
+    <section class="hero-service ind-hero" style="position:relative;overflow:hidden;padding-top:calc(var(--header-height) + 4.5rem);min-height:78vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <video class="hero-video-bg" src="/videos/hero-dentists.mp4" autoplay muted loop playsinline preload="auto" poster="/img/hero-dentists-poster.webp" aria-hidden="true">
+        <source src="/videos/hero-dentists.mp4" type="video/mp4">
+      </video>
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container" style="position:relative;z-index:2;flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
+        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+      </div>
+    </section>
+
+    ${renderIndustryMotion(ind, lang, { esc, tr, ICONS, heroSmall: IMG[ind.heroBgPng]?.webpSmall || webpUrl(ind.heroBgPng), without: ['build', 'journey', 'assistant'] })}
+
+    ${renderVisualSection({ eyebrow: c.whyEyebrow, h2: c.whyH2, intro: c.whyIntro, items: [c.whyItems[0], c.teamItems[0], c.whyItems[2]], imagePng: 'feat_web_arch.png', reverse: true, motion: renderVisualMotion('why', lang, 'dentists') })}
+    ${renderVisualSection({ eyebrow: c.treatEyebrow, h2: c.treatH2, intro: c.treatIntro, items: c.treatItems, imagePng: 'feat_web_seo.png', altBg: true, motion: renderVisualMotion('practice', lang, 'dentists') })}
+    ${renderVisualSection({ eyebrow: c.bookEyebrow, h2: c.bookH2, intro: c.bookIntro, items: [c.bookItems[0], c.bookItems[1], c.revItems[0]], imagePng: 'feat_conversion.png', reverse: true, motion: renderVisualMotion('booking', lang, 'dentists') })}
+    ${renderVisualSection({ eyebrow: c.seoEyebrow, h2: c.seoH2, intro: c.seoIntro, items: c.seoItems, imagePng: 'feat_marketing_seo.png', altBg: true, motion: renderVisualMotion('seo', lang, 'dentists') })}
+    ${renderVisualSection({ eyebrow: c.aiEyebrow, h2: c.aiH2, intro: c.aiIntro, items: c.aiItems, imagePng: 'feat_ai_concierge.png', reverse: true, motion: renderVisualMotion('ai', lang, 'dentists') })}
+    ${renderVisualSection({ eyebrow: c.adminEyebrow, h2: c.adminH2, intro: c.adminIntro, items: c.adminItems, imagePng: 'feat_app_security.png', altBg: true, motion: renderVisualMotion('privacy', lang, 'dentists') })}
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(c.costEyebrow)}</span>
+          <h2>${esc(c.costH2)}</h2>
+          <p>${c.costIntro}</p>
+        </div>
+        <div data-offer="${ind.offerKeys.join(' ')}">${renderOfferCards(ind.offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${ind.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${t(f.q)}</summary>
+          <p>${t(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
+    ${renderRelatedServices('websites', lang)}
+    <a href="#contact" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: tr(ind.hero.tag, lang),
+      serviceType: isFr
+        ? 'Site web dentiste, création site web clinique dentaire, site internet cabinet dentaire et référencement dentiste'
+        : 'Dental website design services, web design for dentists, dental practice website design, dental SEO and online appointment booking',
+      description: tr(ind.description, lang),
+      audience: { '@type': 'BusinessAudience', name: tr(ind.name, lang) },
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: ind.faq.map(f => ({
+        '@type': 'Question',
+        name: tr(f.q, lang),
+        acceptedAnswer: { '@type': 'Answer', text: tr(f.a, lang) }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title: tr(ind.title, lang),
+    description: tr(ind.description, lang),
+    ogImagePng: ind.heroBgPng,
+    preloadImg: '/img/hero-dentists-poster.webp',
+    needsOfferJs: true,
+    extraHead: `<style>${VISUAL_MOTION_CSS.replace(/\n/g, '')}</style><script src="/industry-motion.js?v=6" defer></script>`,
+    schemas,
+    mainHtml
+  });
+}
+
+function buildModernIndustryPage(ind, lang) {
+  const isFr = lang === 'fr';
+  const routeKey = `ind_${ind.key}`;
+  const t = (o) => esc(tr(o, lang));
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Conception de site web' : 'Website Design', url: ROUTES.websites[lang] },
+    { name: tr(ind.name, lang) }
+  ];
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    ai: ROUTES.ai[lang],
+    clients: ROUTES.clients[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const COPY = {
+    medspas: isFr ? {
+      why: { ey: 'Image & crédibilité', h2: 'Pourquoi votre clinique médico-esthétique mérite un site sur mesure', intro: `Vos clients comparent l'esthétique et le sérieux de votre site avant même de réserver une consultation. Un site rapide et bilingue reflète immédiatement la qualité de vos soins. Vous avez déjà un site daté ? Voyez notre <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`, items: [
+        { h3: 'Positionnement haut de gamme', p: "Design épuré, typographie soignée et visuels nets qui rassurent dès la première seconde." },
+        { h3: 'Présentation de votre équipe', p: "Mettez en valeur les qualifications, formations et l'approche humaine de vos praticiens." },
+        { h3: 'Bilinguisme français et anglais inclus', p: "Chaque page existe dans les deux langues pour accueillir toute votre clientèle." }
+      ] },
+      prac: { ey: 'Pages par traitement', h2: 'Une page dédiée pour chaque soin esthétique', intro: `Injections, laser, soins du visage ou rajeunissement : structurer chaque soin sur sa propre page clarifie vos services et renforce votre pertinence sur Google. Voir aussi notre offre <a href="${links.websites}" class="ind-link">conception de sites web</a>.`, items: [
+        { h3: 'Explications claires et rassurantes', p: "Présentez le déroulement de la consultation, la préparation et les questions fréquentes." },
+        { h3: 'Vrais avis Google intégrés', p: `Mettez en valeur votre réputation authentique sans jamais inventer de références — comme dans <a href="${links.clients}" class="ind-link">nos réalisations</a>.`, rawP: true },
+        { h3: 'Évolutif selon vos nouveaux soins', p: "Ajoutez facilement de nouvelles technologies ou prestations au fil de votre croissance." }
+      ] },
+      book: { ey: 'Réservation & conversion', h2: 'Transformer vos visiteurs en consultations réservées', intro: "Permettez à vos clients de demander un rendez-vous le soir ou la fin de semaine en quelques secondes sur mobile.", items: [
+        { h3: 'Connexion à votre outil de réservation', p: "Lien fluide vers votre portail actuel (Jane, Boulevard, Fresha) ou votre agenda." },
+        { h3: 'Formulaires rapides et anti-pourriel', p: "Protection anti-bot intégrée pour ne recevoir que de vraies demandes de consultation." },
+        { h3: 'Confirmation immédiate', p: "Le client sait immédiatement que sa demande a bien été transmise à votre clinique." }
+      ] },
+      seo: { ey: 'Visibilité sur Google', h2: 'Référencement local et visibilité Google Maps', intro: `Attirez les clients qui recherchent activement vos soins sur Google grâce à des fondations techniques propres et rapides. Pour accélérer davantage, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`, items: [
+        { h3: 'SEO technique dès le lancement', p: "Code léger, images WebP, balises canonical/hreflang, sitemap XML et données JSON-LD." },
+        { h3: 'Aligné sur Google Maps', p: "Optimisation de votre fiche Google Business Profile reliée directement à votre prise de rendez-vous." },
+        { h3: 'Suivi transparent dans Search Console et GA4', p: "Aucune promesse irréaliste de classement : des fondations durables mesurées clairement." }
+      ] },
+      ai: { ey: 'Accueil IA 24/7 (option)', h2: 'Réceptionniste IA pour l’accueil administratif et les rendez-vous', intro: `Pendant que votre équipe est en salle de traitement, notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond 24h/24 — <strong>strictement pour l'administratif et sans jamais donner de conseil médical</strong>.`, items: [
+        { h3: 'Administratif uniquement (aucun avis médical)', p: "Répond uniquement selon vos informations approuvées (horaires, adresse, soins offerts) sans diagnostic." },
+        { h3: 'Collecte propre des demandes', p: "Enregistre le soin souhaité, les coordonnées et la langue préférée pour votre réception." },
+        { h3: 'Prise de rendez-vous encadrée', p: "Propose uniquement les créneaux de consultation que vous ouvrez." }
+      ] },
+      priv: { ey: 'Confidentialité & sécurité', h2: 'Sécurité technique et respect de la vie privée', intro: "Nous configurons des protections web rigoureuses tout en rappelant que chaque clinique valide ses textes selon ses obligations réglementaires.", items: [
+        { h3: 'HTTPS, HSTS et en-têtes de sécurité', p: "Chiffrement complet en transit et protection anti-clickjacking sur tout le site." },
+        { h3: 'Formulaires sans données médicales sensibles', p: "Mentions claires invitant le visiteur à ne pas transmettre de dossier médical via un formulaire public." },
+        { h3: 'Pages légales et consentement Loi 25', p: "Politique de confidentialité dédiée et bandeau de consentement des témoins." }
+      ] }
+    } : {
+      why: { ey: 'Brand & Credibility', h2: 'Why your medspa deserves a bespoke, high-converting website', intro: `Aesthetic clients judge your clinical standards by the polish of your website before ever booking. A fast, bilingual site elevates trust instantly. Have an older site? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`, items: [
+        { h3: 'Refined, luxury presentation', p: 'Clean typography, calm spacing, and sharp visuals that match the caliber of your clinic.' },
+        { h3: 'Practitioner & clinic showcase', p: 'Introduce your injectors, clinicians, credentials, and philosophy with warmth and restraint.' },
+        { h3: 'Bilingual English & French included', p: 'Independent English and French pages included so every client books comfortably.' }
+      ] },
+      prac: { ey: 'Dedicated Treatment Pages', h2: 'Create a dedicated page for every aesthetic treatment', intro: `Injectables, laser treatments, medical facials, or skin rejuvenation: giving each service its own page builds clarity and Google visibility. Explore our core <a href="${links.websites}" class="ind-link">web design services</a>.`, items: [
+        { h3: 'Clear consultation expectations', p: 'Explain what to expect at a consultation and answer common logistics upfront.' },
+        { h3: 'Authentic Google reviews', p: `Highlight genuine client feedback without fabricated claims—matching <a href="${links.clients}" class="ind-link">our client work</a>.`, rawP: true },
+        { h3: 'Scales with new treatments', p: 'Easily add new devices, services, or practitioner profiles as your clinic expands.' }
+      ] },
+      book: { ey: 'Online Booking & Intake', h2: 'Turn mobile visitors into booked consultations', intro: 'Let prospective clients request or schedule a consultation on evenings and weekends without friction.', items: [
+        { h3: 'Connects to your booking platform', p: 'Seamless links to Jane App, Boulevard, Fresha, or your preferred scheduling calendar.' },
+        { h3: 'Spam-protected intake forms', p: 'Honeypot and server-side anti-spam keep your front desk focused on genuine clients.' },
+        { h3: 'Instant confirmation clarity', p: 'Visitors immediately know their request was received and when to expect a reply.' }
+      ] },
+      seo: { ey: 'Google & Local Visibility', h2: 'MedSpa SEO and Google Maps visibility', intro: `Reach clients actively searching for your treatments with fast code and clean technical SEO. Want ongoing growth? See our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`, items: [
+        { h3: 'Technical SEO built in from launch', p: 'Lean custom HTML, WebP media, XML sitemap, JSON-LD markup, and reciprocal hreflang tags.' },
+        { h3: 'Google Business Profile alignment', p: 'Clean connection between your Google Maps listing, treatment pages, and booking button.' },
+        { h3: 'Transparent Search Console & GA4 tracking', p: 'No ranking promises—just measurable foundations tracking bookings and calls.' }
+      ] },
+      ai: { ey: 'Optional 24/7 AI Receptionist', h2: 'AI receptionist for administrative calls and consultation booking', intro: `When your team is with clients in treatment rooms, our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers 24/7—<strong>strictly administrative and never giving medical advice</strong>.`, items: [
+        { h3: 'Administrative intake only—no medical advice', p: 'Answers strictly from clinic-approved info (hours, location, listed treatments) and never diagnoses.' },
+        { h3: 'Organized inquiry summaries', p: 'Captures name, phone, preferred language, and treatment of interest for your front desk.' },
+        { h3: 'Controlled consultation scheduling', p: 'Offers only the consultation time slots your clinic approves.' }
+      ] },
+      priv: { ey: 'Privacy & Safeguards', h2: 'Technical security and client privacy', intro: 'We implement strong technical web safeguards while noting that each clinic reviews its content against applicable health and regulatory rules.', items: [
+        { h3: 'HTTPS encryption & security headers', p: 'TLS/HSTS encryption, Content Security Policy, and clickjacking protection configured by default.' },
+        { h3: 'Clear intake privacy notices', p: 'Visible guidance reminding visitors not to send sensitive medical details via a public form.' },
+        { h3: 'Dedicated legal & cookie controls', p: 'Privacy policy pages and opt-in cookie consent without false regulatory guarantees.' }
+      ] }
+    },
+    accountants: isFr ? {
+      why: { ey: 'Crédibilité & autorité', h2: 'Pourquoi un cabinet comptable CPA a besoin d’un site professionnel', intro: `Avant de confier sa fiscalité ou sa comptabilité d'entreprise, un dirigeant vérifie votre sérieux en ligne. Un site sobre et bilingue inspire immédiatement confiance. Site actuel vieillissant ? Consultez notre <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`, items: [
+        { h3: 'Image rigoureuse et moderne', p: "Un design clair et sans surcharge qui reflète la précision de votre cabinet CPA." },
+        { h3: 'Accès direct au portail client', p: "Vos clients actuels trouvent immédiatement le lien vers leur portail de documents dès le menu." },
+        { h3: 'Bilinguisme français et anglais inclus', p: "Des pages indépendantes dans les deux langues pour servir PME et particuliers." }
+      ] },
+      prac: { ey: 'Services & équipe CPA', h2: 'Structurer vos services comptables et présenter votre équipe', intro: `Fiscalité corporative, tenue de livres, paie, démarrage d'entreprise ou conseil : chaque service mérite sa propre page claire. Voir notre offre <a href="${links.websites}" class="ind-link">conception de sites web</a> et <a href="${links.clients}" class="ind-link">nos réalisations</a>.`, items: [
+        { h3: 'Une page par pôle de service', p: "Clarifie votre offre pour les dirigeants de PME et aide Google à associer chaque recherche." },
+        { h3: 'Fiches des associés et CPA', p: "Présentez les titres, spécialisations et langues parlées avec sobriété et sans références inventées." },
+        { h3: 'Clarté sur les mandats acceptés', p: "Expliquez les types de clients accompagnés pour recevoir des demandes mieux ciblées." }
+      ] },
+      book: { ey: 'Consultations & période fiscale', h2: 'Encadrer les demandes de consultation et alléger la saison fiscale', intro: "Réduisez les appels répétitifs et les courriels incomplets grâce à un parcours de prise de rendez-vous structuré.", items: [
+        { h3: 'Formulaire de pré-qualification PME / particulier', p: "Recueille le type de besoin (société, particulier, paie) sans demander de documents sensibles en public." },
+        { h3: 'Intégration de votre agenda', p: "Connexion à votre calendrier selon les plages que vous ouvrez aux nouveaux clients." },
+        { h3: 'Protection anti-pourriel intégrée', p: "Honeypot et filtrage serveur pour protéger la boîte de réception du cabinet." }
+      ] },
+      seo: { ey: 'Visibilité sur Google', h2: 'Référencement naturel pour cabinets comptables', intro: `Un site rapide, structuré en H1–H3 et doté de données JSON-LD propres renforce votre visibilité organique. Pour aller plus loin, voyez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`, items: [
+        { h3: 'Fondations SEO techniques incluses', p: "Code léger sans thèmes lourds, WebP, sitemap XML et balises canonical/hreflang." },
+        { h3: 'Ciblage des recherches d’affaires', p: "Pages structurées autour des recherches réelles des entrepreneurs et particuliers." },
+        { h3: 'Mesure fiable dans Search Console et GA4', p: "Suivi transparent des demandes et appels, sans jamais promettre un rang garanti." }
+      ] },
+      ai: { ey: 'Accueil IA 24/7 (option)', h2: 'Réceptionniste IA pour gérer les appels en haute saison fiscale', intro: `Pendant les mois les plus chargés, notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond aux appels administratifs 24h/24 — <strong>sans jamais donner de conseil fiscal ou comptable</strong>.`, items: [
+        { h3: 'Accueil administratif uniquement', p: "Répond uniquement selon les informations validées par le cabinet (horaires, services, modalités d'envoi de documents)." },
+        { h3: 'Résumés d’appels propres', p: "Consigne nom, téléphone, langue et type de besoin pour un rappel rapide de votre équipe." },
+        { h3: 'Prise de rendez-vous encadrée', p: "Propose uniquement les créneaux autorisés pour les rencontres initiales." }
+      ] },
+      priv: { ey: 'Sécurité & discrétion', h2: 'Protéger la confidentialité des échanges', intro: "La confidentialité financière est primordiale. Nous appliquons des standards web rigoureux tout en laissant chaque cabinet valider ses textes selon les règles de son ordre professionnel.", items: [
+        { h3: 'Chiffrement HTTPS et en-têtes de sécurité', p: "TLS/HSTS, CSP et protection anti-clickjacking sur tout le site public." },
+        { h3: 'Mentions claires sur les formulaires', p: "Rappel visible de ne pas transmettre de NAS ou états financiers par formulaire public." },
+        { h3: 'Consentement Loi 25 et pages légales', p: "Politique de confidentialité dédiée et gestion transparente des cookies." }
+      ] }
+    } : {
+      why: { ey: 'Authority & Trust', h2: 'Why an accounting & CPA firm needs a modern website', intro: `Before entrusting corporate taxes or bookkeeping to a CPA, business owners evaluate your firm online. A crisp, bilingual website signals rigor immediately. Outdated site? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`, items: [
+        { h3: 'Sober, authoritative design', p: 'Clean, clutter-free layout that reflects the precision of your accounting practice.' },
+        { h3: 'Direct client-portal access', p: 'Existing clients find your secure document portal immediately from the top navigation.' },
+        { h3: 'Bilingual English & French included', p: 'Independent English and French pages built to serve both corporate and individual clients.' }
+      ] },
+      prac: { ey: 'Services & CPA Team', h2: 'Structure your accounting services and showcase your CPAs', intro: `Corporate tax, bookkeeping, payroll, or advisory—dedicated pages help business owners understand your scope right away. Explore our <a href="${links.websites}" class="ind-link">web design services</a> and <a href="${links.clients}" class="ind-link">client work</a>.`, items: [
+        { h3: 'One clear page per service', p: 'Helps Google match specific business accounting searches to the right service page.' },
+        { h3: 'Structured partner & CPA profiles', p: 'Present designations, specializations, and languages spoken cleanly without fabricated claims.' },
+        { h3: 'Clear ideal-client positioning', p: 'Clarify the types of businesses and mandates you serve to attract better-fit inquiries.' }
+      ] },
+      book: { ey: 'Intake & Tax Season', h2: 'Streamline consultation requests and reduce tax-season overload', intro: 'Cut down on incomplete emails and phone tag with structured intake and controlled scheduling.', items: [
+        { h3: 'Structured business vs. personal intake', p: 'Captures service type and contact details cleanly without inviting sensitive financial attachments.' },
+        { h3: 'Calendar scheduling integration', p: 'Connects to your calendar using only the consultation slots your firm opens.' },
+        { h3: 'Spam-protected forms', p: 'Built-in honeypot and server filtering keep your inbox clean.' }
+      ] },
+      seo: { ey: 'Google Visibility', h2: 'Accounting & CPA firm SEO foundations', intro: `Fast custom code, clean heading hierarchy, and valid JSON-LD strengthen organic visibility. Want ongoing growth? See our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`, items: [
+        { h3: 'Technical SEO from launch', p: 'Lightweight HTML, WebP media, XML sitemap, and reciprocal canonical/hreflang tags.' },
+        { h3: 'Aligned with business search intent', p: 'Pages written around what entrepreneurs and individuals actually search on Google.' },
+        { h3: 'Transparent Search Console & GA4 tracking', p: 'Clear reporting on inquiries and calls—never promising guaranteed Google rankings.' }
+      ] },
+      ai: { ey: 'Optional 24/7 AI Receptionist', h2: 'AI receptionist for peak tax-season phone calls', intro: `During busy filing months, our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> handles administrative intake 24/7—<strong>never providing tax or accounting advice</strong>.`, items: [
+        { h3: 'Administrative intake only—no tax advice', p: 'Answers strictly from firm-approved logistics (hours, services, document-drop steps).' },
+        { h3: 'Structured call summaries', p: 'Logs caller name, phone, language, and service area for prompt follow-up.' },
+        { h3: 'Controlled consultation booking', p: 'Offers only the introductory time slots your firm approves.' }
+      ] },
+      priv: { ey: 'Privacy & Discretion', h2: 'Protect client confidentiality online', intro: 'Financial discretion matters. We configure rigorous web security safeguards while each firm validates content against its professional CPA rules.', items: [
+        { h3: 'HTTPS encryption & security headers', p: 'TLS/HSTS, Content Security Policy, and clickjacking protection configured by default.' },
+        { h3: 'Clear intake privacy disclaimers', p: 'Visible reminders not to send SINs, tax returns, or sensitive files through public forms.' },
+        { h3: 'Privacy pages & cookie consent', p: 'Dedicated legal pages and opt-in consent without false compliance guarantees.' }
+      ] }
+    },
+    contractors: isFr ? {
+      why: { ey: 'Crédibilité & chantiers', h2: 'Pourquoi un entrepreneur général a besoin d’un site web solide', intro: `Pour des projets de rénovation à plusieurs dizaines de milliers de dollars, les propriétaires vérifient toujours votre site avant de demander une soumission. Vous avez déjà un ancien site ? Voir notre <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`, items: [
+        { h3: 'À la hauteur de la qualité de vos travaux', p: "Un site net, rapide et professionnel inspire immédiatement confiance sur vos soumissions." },
+        { h3: 'Parfait sur téléphone', p: "Vos réalisations, licences et numéro de téléphone s'affichent instantanément sur mobile." },
+        { h3: 'Bilinguisme français et anglais inclus', p: "Chaque page existe en français et en anglais sans frais cachés." }
+      ] },
+      prac: { ey: 'Services & réalisations', h2: 'Présenter vos spécialités et vos projets en haute qualité', intro: `Cuisines, salles de bain, agrandissements ou rénovation commerciale : chaque type de chantier dispose de sa propre page claire et rapide. Voir notre offre <a href="${links.websites}" class="ind-link">conception de sites web</a> et <a href="${links.clients}" class="ind-link">nos réalisations</a>.`, items: [
+        { h3: 'Galeries photos rapides en WebP', p: "Vos avant/après restent nets et se chargent vite sans ralentir le site sur mobile." },
+        { h3: 'Pages dédiées par type de rénovation', p: "Aide les propriétaires à voir votre expertise exacte et renforce votre pertinence sur Google." },
+        { h3: 'Licences et vrais avis Google', p: "Affichez vos accréditations et témoignages réels sans jamais inventer de statistiques." }
+      ] },
+      book: { ey: 'Soumissions qualifiées', h2: 'Capturer des demandes de soumission mieux qualifiées', intro: "Gagnez du temps en recueillant les informations essentielles dès le premier contact.", items: [
+        { h3: 'Formulaire de soumission structuré', p: "Type de travaux, secteur, échéancier souhaité et coordonnées en quelques champs clairs." },
+        { h3: 'Prise d’appel de découverte en option', p: "Connexion à votre agenda pour planifier les appels d'évaluation selon vos disponibilités." },
+        { h3: 'Zéro pourriel dans votre boîte', p: "Protection anti-bot intégrée (honeypot et filtrage serveur)." }
+      ] },
+      seo: { ey: 'Visibilité locale Google', h2: 'SEO local pour entrepreneurs généraux et rénovateurs', intro: `Attirez les propriétaires qui recherchent un entrepreneur fiable sur Google et Google Maps. Pour accélérer vos demandes, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`, items: [
+        { h3: 'Fondations SEO techniques dès le lancement', p: "Code léger, sitemap XML, données JSON-LD et balises canonical/hreflang." },
+        { h3: 'Optimisé pour les recherches de rénovation', p: "Pages ciblées sur vos services clés en français et en anglais." },
+        { h3: 'Suivi clair dans Search Console et GA4', p: "Mesure des appels et demandes de soumission, sans promesse irréaliste de classement." }
+      ] },
+      ai: { ey: 'Option IA sur chantier', h2: 'Ne manquez plus d’appels quand vous êtes sur chantier', intro: `Impossible de répondre au téléphone avec une scie en main ou en rencontre fournisseur. Notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond 24h/24 et consigne chaque projet.`, items: [
+        { h3: 'Réponse immédiate 24h/24', p: "Accueille chaque prospect avec courtoisie en français ou en anglais au lieu de la boîte vocale." },
+        { h3: 'Résumé structuré du chantier', p: "Note le type de travaux, les coordonnées et le délai souhaité pour votre rappel." },
+        { h3: 'Planification d’appel d’évaluation', p: "Peut proposer vos plages libres pour un premier appel de soumission." }
+      ] }
+    } : {
+      why: { ey: 'Craft & Credibility', h2: 'Why a general contractor needs a high-trust website', intro: `Before requesting a major renovation quote, homeowners check your website and past work online. A crisp, bilingual site sets you apart from generic listings. Outdated site? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`, items: [
+        { h3: 'Matches the quality of your workmanship', p: 'Clean, modern visual authority helps you win higher-value residential and commercial projects.' },
+        { h3: 'Fast on every phone', p: 'Project photos, licensing info, and tap-to-call contact load cleanly on mobile.' },
+        { h3: 'Bilingual English & French included', p: 'Independent English and French pages included from launch.' }
+      ] },
+      prac: { ey: 'Services & Project Galleries', h2: 'Showcase your remodeling services and finished work', intro: `Kitchens, bathrooms, additions, or commercial build-outs—give every core service its own fast-loading page. Explore our <a href="${links.websites}" class="ind-link">web design services</a> and <a href="${links.clients}" class="ind-link">client work</a>.`, items: [
+        { h3: 'Sharp WebP project galleries', p: 'Optimized before-and-after photography that looks crisp without slowing down mobile browsing.' },
+        { h3: 'Dedicated pages per project type', p: 'Helps homeowners confirm your specialty and helps Google match specific renovation searches.' },
+        { h3: 'Licensing & authentic Google reviews', p: 'Present your real credentials and customer reviews with zero fabricated stats.' }
+      ] },
+      book: { ey: 'Qualified Quote Requests', h2: 'Capture better-qualified renovation inquiries', intro: 'Spend less time chasing vague messages by collecting key project details upfront.', items: [
+        { h3: 'Structured estimate forms', p: 'Captures project type, target timeline, and contact details cleanly in under a minute.' },
+        { h3: 'Optional estimate-call scheduling', p: 'Connects to your calendar using only the time slots you choose to open.' },
+        { h3: 'Spam-protected inbox', p: 'Built-in honeypot and server filtering keep bot spam out of your leads.' }
+      ] },
+      seo: { ey: 'Local Google Visibility', h2: 'Contractor SEO and Google Maps foundations', intro: `Reach homeowners actively searching for a trusted remodeler on Google. Want faster lead volume? Explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`, items: [
+        { h3: 'Technical SEO built in from launch', p: 'Lean custom code, XML sitemap, JSON-LD markup, and reciprocal canonical/hreflang tags.' },
+        { h3: 'Built around real remodeling searches', p: 'Dedicated English and French pages targeting your most profitable project types.' },
+        { h3: 'Transparent Search Console & GA4 tracking', p: 'Tracks quote forms and phone clicks clearly—without promising guaranteed rankings.' }
+      ] },
+      ai: { ey: 'Optional 24/7 AI Receptionist', h2: 'Never miss a project call while you are on a job site', intro: `You can’t answer every call while managing a crew or meeting suppliers. Our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers 24/7 and logs every inquiry.`, items: [
+        { h3: 'Instant 24/7 call answering', p: 'Greets every caller professionally in English or French instead of sending them to voicemail.' },
+        { h3: 'Clean project intake summary', p: 'Logs project type, location, and callback details so you follow up prepared.' },
+        { h3: 'Guided estimate scheduling', p: 'Books discovery calls directly into the time slots you approve.' }
+      ] }
+    },
+    hvac: isFr ? {
+      why: { ey: 'Appels & urgences', h2: 'Pourquoi un site rapide fait la différence en chauffage et climatisation', intro: `En pleine canicule ou par grand froid, un client choisit l'entreprise claire, crédible et joignable immédiatement sur son téléphone. Site existant trop lent ? Voyez notre <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`, items: [
+        { h3: 'Appel en un geste sur mobile', p: "Votre numéro, vos services et votre demande de soumission sont visibles immédiatement." },
+        { h3: 'Image fiable et certifiée', p: "Certifications, garanties et vrais avis Google rassurent pour une réparation comme pour une installation." },
+        { h3: 'Bilinguisme français et anglais inclus', p: "Pages indépendantes en français et en anglais pour capter toute la demande." }
+      ] },
+      prac: { ey: 'Pages par équipement', h2: 'Des pages dédiées pour thermopompes, climatisation et chauffage', intro: `Séparer vos installations rentables de vos appels de service clarifie votre offre et maximise votre visibilité Google. Découvrez notre <a href="${links.websites}" class="ind-link">conception de sites web</a> et <a href="${links.clients}" class="ind-link">nos réalisations</a>.`, items: [
+        { h3: 'Thermopompes et installations résidentielles', p: "Mettez de l'avant vos systèmes performants et facilitez les demandes de soumission." },
+        { h3: 'Réparation climatisation, fournaises et entretien', p: "Permettez aux clients en panne de trouver rapidement le bon service et de vous appeler." },
+        { h3: 'Vrais avis Google mis en valeur', p: "Votre réputation authentique présentée clairement, sans chiffres inventés." }
+      ] },
+      book: { ey: 'Soumissions & interventions', h2: 'Simplifier les demandes de soumission et d’évaluation', intro: "Offrez un parcours rapide pour les appels urgents comme pour les projets d'installation.", items: [
+        { h3: 'Formulaire clair par type d’équipement', p: "Thermopompe, climatiseur central, fournaise ou entretien : la demande arrive structurée." },
+        { h3: 'Prise de rendez-vous d’évaluation en option', p: "Synchronisation avec votre agenda selon les plages que vous ouvrez." },
+        { h3: 'Protection anti-pourriel intégrée', p: "Filtrage honeypot et serveur pour ne recevoir que de vrais clients." }
+      ] },
+      seo: { ey: 'SEO local & Google Maps', h2: 'Visibilité sur Google pour chauffage et climatisation', intro: `Soyez visible lorsque les propriétaires cherchent une thermopompe ou un technicien CVAC. Pour capter les pics saisonniers, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`, items: [
+        { h3: 'SEO technique et vitesse mobile', p: "Code léger, images WebP, sitemap XML, JSON-LD et Google Business Profile aligné." },
+        { h3: 'Prêt pour Google Ads saisonniers', p: "Pages rapides et ciblées qui améliorent la conversion de vos campagnes payantes." },
+        { h3: 'Suivi transparent dans Search Console et GA4', p: "Mesure précise des clics d'appel et soumissions, sans garantie artificielle de classement." }
+      ] },
+      ai: { ey: 'Option IA haute saison', h2: 'Réceptionniste IA 24/7 pour les pics de chaleur et de froid', intro: `Quand le téléphone sonne sans arrêt en pleine vague de chaleur ou de froid, notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond à chaque appel pour éviter de perdre des clients.`, items: [
+        { h3: 'Aucun appel laissé sur boîte vocale', p: "Répond instantanément en français ou en anglais, même le soir et la fin de semaine." },
+        { h3: 'Tri entre urgence et soumission', p: "Consigne le type d'appareil, le niveau d'urgence et les coordonnées pour votre équipe." },
+        { h3: 'Rappel ou rendez-vous planifié', p: "Propose automatiquement vos créneaux d'évaluation disponibles." }
+      ] }
+    } : {
+      why: { ey: 'Urgent Calls & Installations', h2: 'Why a fast HVAC website wins more calls and installations', intro: `During a heat wave or cold snap, homeowners call the first credible HVAC company that loads fast on their phone. Outdated site? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`, items: [
+        { h3: 'One-tap calling on mobile', p: 'Phone number, core services, and quote request stay front and center without clutter.' },
+        { h3: 'Licensed, trustworthy presentation', p: 'Certifications, warranties, and authentic Google reviews build immediate confidence.' },
+        { h3: 'Bilingual English & French included', p: 'Independent English and French pages included from launch.' }
+      ] },
+      prac: { ey: 'Dedicated System Pages', h2: 'Separate pages for heat pumps, AC repair, furnaces, and maintenance', intro: `Giving high-margin installations and urgent repairs their own pages clarifies your offer and strengthens Google visibility. Explore our <a href="${links.websites}" class="ind-link">web design services</a> and <a href="${links.clients}" class="ind-link">client work</a>.`, items: [
+        { h3: 'Heat pumps & new installations', p: 'Highlight your flagship systems and make requesting a quote effortless.' },
+        { h3: 'AC repair, furnaces & seasonal tune-ups', p: 'Help homeowners with urgent issues reach your dispatch team in seconds.' },
+        { h3: 'Real Google reviews displayed cleanly', p: 'Showcase genuine customer feedback with zero fabricated statistics.' }
+      ] },
+      book: { ey: 'Quotes & Service Calls', h2: 'Streamline quote requests and assessment scheduling', intro: 'Give homeowners a frictionless path whether they need an urgent repair or a new system estimate.', items: [
+        { h3: 'Structured equipment intake forms', p: 'Captures system type (heat pump, central AC, furnace, tune-up) and contact info cleanly.' },
+        { h3: 'Optional assessment scheduling', p: 'Syncs with your calendar using only the time slots your team approves.' },
+        { h3: 'Spam-protected forms', p: 'Built-in honeypot and server filtering keep bot spam out of your dispatch inbox.' }
+      ] },
+      seo: { ey: 'Local SEO & Google Maps', h2: 'HVAC local SEO and Google Maps visibility', intro: `Get found when homeowners search for heat pump installation or HVAC repair. Want to capture seasonal spikes faster? Explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`, items: [
+        { h3: 'Technical SEO & fast mobile speed', p: 'Lean code, WebP media, XML sitemap, JSON-LD, and Google Business Profile alignment.' },
+        { h3: 'Ready for seasonal Google Ads', p: 'Fast, dedicated service pages that help every paid click convert better.' },
+        { h3: 'Transparent Search Console & GA4 tracking', p: 'Measures phone clicks and quote submissions clearly—without promising guaranteed rankings.' }
+      ] },
+      ai: { ey: 'Optional Peak-Season AI', h2: '24/7 AI receptionist for heat waves and cold snaps', intro: `When phones ring nonstop during extreme weather, our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers every call immediately so prospects don’t dial your competitor.`, items: [
+        { h3: 'Zero calls lost to voicemail', p: 'Answers immediately in English or French on evenings, weekends, and peak days.' },
+        { h3: 'Separates urgent repairs from quotes', p: 'Logs system type, urgency, and contact details cleanly for your dispatch team.' },
+        { h3: 'Books assessment slots automatically', p: 'Offers open estimate slots directly from your approved schedule.' }
+      ] }
+    }
+  };
+
+  const c = COPY[ind.key];
+  const heroCta = isFr ? 'Réserver un appel découverte' : 'Book a Discovery Call';
+  const costEyebrow = isFr ? 'Tarifs transparents · CAD' : 'Transparent CAD Pricing';
+  const costH2 = isFr ? 'Tarifs réels et prestations incluses' : 'Transparent pricing and included features';
+  const costIntro = isFr
+    ? `Des prix fixes en dollars canadiens connus avant le départ. Consultez les options ci-dessous ou visitez notre <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`
+    : `Fixed prices in Canadian Dollars (CAD) known before we start. Review the options below or visit our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`;
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg ind-hero" style="background-image:url('${webpUrl(ind.heroBgPng)}');padding-top:calc(var(--header-height) + 4.5rem);min-height:74vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <div class="container" style="flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${t(ind.hero.desc)}</p>
+        <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(heroCta)} ${ICONS.arrow}</a>
+      </div>
+    </section>
+
+    ${renderIndustryMotion(ind, lang, { esc, tr, ICONS, heroSmall: IMG[ind.heroBgPng]?.webpSmall || webpUrl(ind.heroBgPng), without: ['build', 'journey', 'assistant'] })}
+
+    ${renderVisualSection({ eyebrow: c.why.ey, h2: c.why.h2, intro: c.why.intro, items: c.why.items, imagePng: 'feat_web_arch.png', reverse: true, motion: renderVisualMotion('why', lang, ind.key) })}
+    ${renderVisualSection({ eyebrow: c.prac.ey, h2: c.prac.h2, intro: c.prac.intro, items: c.prac.items, imagePng: 'feat_web_seo.png', altBg: true, motion: renderVisualMotion('practice', lang, ind.key) })}
+    ${renderVisualSection({ eyebrow: c.book.ey, h2: c.book.h2, intro: c.book.intro, items: c.book.items, imagePng: 'feat_conversion.png', reverse: true, motion: renderVisualMotion('booking', lang, ind.key) })}
+    ${renderVisualSection({ eyebrow: c.seo.ey, h2: c.seo.h2, intro: c.seo.intro, items: c.seo.items, imagePng: 'feat_marketing_seo.png', altBg: true, motion: renderVisualMotion('seo', lang, ind.key) })}
+    ${renderVisualSection({ eyebrow: c.ai.ey, h2: c.ai.h2, intro: c.ai.intro, items: c.ai.items, imagePng: 'feat_ai_concierge.png', reverse: true, motion: renderVisualMotion('ai', lang, ind.key) })}
+    ${c.priv ? renderVisualSection({ eyebrow: c.priv.ey, h2: c.priv.h2, intro: c.priv.intro, items: c.priv.items, imagePng: 'feat_app_security.png', altBg: true, motion: renderVisualMotion('privacy', lang, ind.key) }) : ''}
+
+    <section class="of-section${c.priv ? '' : ' ind-alt'}" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(costEyebrow)}</span>
+          <h2>${esc(costH2)}</h2>
+          <p>${costIntro}</p>
+        </div>
+        <div data-offer="${ind.offerKeys.join(' ')}">${renderOfferCards(ind.offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section${c.priv ? ' ind-alt' : ''}" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${ind.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${t(f.q)}</summary>
+          <p>${t(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
+    ${renderRelatedServices('websites', lang)}
+    <a href="#contact" class="ind-sticky" data-sticky>${esc(heroCta)} ${ICONS.arrow}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: tr(ind.hero.tag, lang),
+      serviceType: isFr ? `Création de site web pour ${tr(ind.name, 'fr').toLowerCase()}` : `Website design for ${tr(ind.name, 'en').toLowerCase()}`,
+      description: tr(ind.description, lang),
+      audience: { '@type': 'BusinessAudience', name: tr(ind.name, lang) },
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES[routeKey][lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: ind.faq.map(f => ({
+        '@type': 'Question',
+        name: tr(f.q, lang),
+        acceptedAnswer: { '@type': 'Answer', text: tr(f.a, lang) }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey,
+    lang,
+    title: tr(ind.title, lang),
+    description: tr(ind.description, lang),
+    ogImagePng: ind.heroBgPng,
+    preloadImg: webpUrl(ind.heroBgPng),
+    needsOfferJs: true,
+    extraHead: `<style>${VISUAL_MOTION_CSS.replace(/\n/g, '')}</style><script src="/industry-motion.js?v=6" defer></script>`,
+    schemas,
+    mainHtml
+  });
+}
+
 function buildIndustryPage(ind, lang) {
+  if (ind.key === 'realtors') return buildRealtorsPage(ind, lang);
+  if (ind.key === 'law_firms') return buildLawFirmsPage(ind, lang);
+  if (ind.key === 'dentists') return buildDentistsPage(ind, lang);
+  if (['medspas', 'accountants', 'contractors', 'hvac'].includes(ind.key)) return buildModernIndustryPage(ind, lang);
   const isFr = lang === 'fr';
   const routeKey = `ind_${ind.key}`;
   const t = (o) => esc(tr(o, lang));
@@ -1115,9 +2194,8 @@ function buildIndustryPage(ind, lang) {
         </details>`).join('')}
       </div>
     </section>
-    ${renderIndustryLinks(lang, ind.key)}
-    ${renderRelatedServices('websites', lang)}
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
+    ${renderRelatedServices('websites', lang)}
     <a href="#contact" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
 
   const schemas = [
@@ -1305,18 +2383,7 @@ function buildPricingPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
-          <h2>${esc(copy.costH2)}</h2>
-          <p>${copy.costIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.costItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.costEyebrow, h2: copy.costH2, intro: copy.costIntro, items: copy.costItems, imagePng: 'feat_conversion.png', altBg: true })}
 
     <section class="of-section" id="pricing">
       <div class="container">
@@ -1329,17 +2396,7 @@ function buildPricingPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.incEyebrow)}</span>
-          <h2>${esc(copy.incH2)}</h2>
-        </div>
-        <div class="ind-grid">
-          ${copy.incItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.incEyebrow, h2: copy.incH2, items: copy.incItems, imagePng: 'feat_web_arch.png', altBg: true, reverse: true })}
 
     <section class="of-section">
       <div class="container">
@@ -1385,23 +2442,15 @@ function buildPricingPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.hostEyebrow)}</span>
-          <h2>${esc(copy.hostH2)}</h2>
-          <p>${copy.hostIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.hostItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-        <p class="of-fine" style="margin-top:2rem;"><span>${isFr ? 'Budget plus serré ? On peut commencer plus petit et faire évoluer votre site.' : 'Tighter budget? We can start smaller and grow your site over time.'}</span> <a href="/rdv" style="color:var(--gold-light);text-decoration:underline;">${isFr ? 'Parlons-en' : 'Let’s talk'}</a></p>
-        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
-        <div style="margin-top:1.75rem;">
-          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.hostCta)} ${ICONS.arrow}</a>
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({
+      eyebrow: copy.hostEyebrow,
+      h2: copy.hostH2,
+      intro: copy.hostIntro,
+      items: copy.hostItems,
+      imagePng: 'feat_app_security.png',
+      ctaText: copy.hostCta,
+      extraHtml: `<p class="of-fine" style="margin-top:1.75rem;"><span>${isFr ? 'Budget plus serré ? On peut commencer plus petit et faire évoluer votre site.' : 'Tighter budget? We can start smaller and grow your site over time.'}</span> <a href="/rdv" style="color:var(--gold-light);text-decoration:underline;">${isFr ? 'Parlons-en' : 'Let’s talk'}</a></p><p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>`
+    })}
 
     <section class="ind-section ind-alt">
       <div class="container">
@@ -2012,44 +3061,9 @@ function buildSeoGrowthPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
-          <h2>${esc(copy.whyH2)}</h2>
-          <p>${copy.whyIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="ind-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.benEyebrow)}</span>
-          <h2>${esc(copy.benH2)}</h2>
-          <p>${copy.benIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.benItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
-          <h2>${esc(copy.seoH2)}</h2>
-          <p>${copy.seoIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.seoItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.whyEyebrow, h2: copy.whyH2, intro: copy.whyIntro, items: copy.whyItems, imagePng: 'feat_web_speed.png', altBg: true })}
+    ${renderVisualSection({ eyebrow: copy.benEyebrow, h2: copy.benH2, intro: copy.benIntro, items: copy.benItems, imagePng: 'feat_conversion.png', reverse: true })}
+    ${renderVisualSection({ eyebrow: copy.seoEyebrow, h2: copy.seoH2, intro: copy.seoIntro, items: copy.seoItems, imagePng: 'feat_web_seo.png', altBg: true })}
 
     <section class="ind-section">
       <div class="container">
@@ -2350,18 +3364,7 @@ function buildWebsitesPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
-          <h2>${esc(copy.whyH2)}</h2>
-          <p>${copy.whyIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.whyEyebrow, h2: copy.whyH2, intro: copy.whyIntro, items: copy.whyItems, imagePng: 'feat_web_speed.png', altBg: true })}
 
     <section class="feature-section">
       <div class="container">
@@ -2387,34 +3390,8 @@ function buildWebsitesPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
-          <h2>${esc(copy.seoH2)}</h2>
-          <p>${copy.seoIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.seoItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${it.p}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="ind-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.convEyebrow)}</span>
-          <h2>${esc(copy.convH2)}</h2>
-          <p>${esc(copy.convIntro)}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.convItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-        <div style="margin-top:2rem;">
-          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.convCta)} ${ICONS.arrow}</a>
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.seoEyebrow, h2: copy.seoH2, intro: copy.seoIntro, items: copy.seoItems.map(it => ({ h3: it.h3, p: it.p, rawP: true })), imagePng: 'feat_web_seo.png', altBg: true })}
+    ${renderVisualSection({ eyebrow: copy.convEyebrow, h2: copy.convH2, intro: esc(copy.convIntro), items: copy.convItems, imagePng: 'feat_conversion.png', reverse: true, ctaText: copy.convCta })}
 
     <section class="ind-section ind-alt">
       <div class="container">
@@ -2465,6 +3442,7 @@ function buildWebsitesPage(lang) {
       </div>
     </section>
 
+    ${renderIndustryLinks(lang)}
     ${renderRelatedServices('websites', lang)}
     ${renderContactSection(lang)}`;
 
@@ -2661,31 +3639,8 @@ function buildMarketingPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
-          <h2>${esc(copy.whyH2)}</h2>
-          <p>${copy.whyIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
-
-    <section class="ind-section">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
-          <h2>${esc(copy.seoH2)}</h2>
-          <p>${copy.seoIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.seoPillars.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.whyEyebrow, h2: copy.whyH2, intro: copy.whyIntro, items: copy.whyItems, imagePng: 'feat_marketing_seo.png', altBg: true })}
+    ${renderVisualSection({ eyebrow: copy.seoEyebrow, h2: copy.seoH2, intro: copy.seoIntro, items: copy.seoPillars, imagePng: 'feat_web_seo.png', reverse: true })}
 
     <section class="feature-section ind-alt">
       <div class="container">
@@ -2986,18 +3941,7 @@ function buildAiPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.whatEyebrow)}</span>
-          <h2>${esc(copy.whatH2)}</h2>
-          <p>${copy.whatIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.whatItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.whatEyebrow, h2: copy.whatH2, intro: copy.whatIntro, items: copy.whatItems, imagePng: 'hero_bg_ai.png', altBg: true })}
 
     <section class="feature-section">
       <div class="container">
@@ -3059,21 +4003,7 @@ function buildAiPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.useEyebrow)}</span>
-          <h2>${esc(copy.useH2)}</h2>
-          <p>${copy.useIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.useItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-        <div style="margin-top:2rem;">
-          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.useCta)} ${ICONS.arrow}</a>
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.useEyebrow, h2: copy.useH2, intro: copy.useIntro, items: copy.useItems, imagePng: 'feat_communication_new.png', altBg: true, reverse: true, ctaText: copy.useCta })}
 
     <section class="ind-section">
       <div class="container">
@@ -3344,18 +4274,7 @@ function buildAppsPage(lang) {
       </div>
     </section>
 
-    <section class="ind-section ind-alt">
-      <div class="container">
-        <div class="ind-head">
-          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
-          <h2>${esc(copy.whyH2)}</h2>
-          <p>${copy.whyIntro}</p>
-        </div>
-        <div class="ind-grid">
-          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
-        </div>
-      </div>
-    </section>
+    ${renderVisualSection({ eyebrow: copy.whyEyebrow, h2: copy.whyH2, intro: copy.whyIntro, items: copy.whyItems, imagePng: 'hero_bg_apps.png', altBg: true })}
 
     <section class="feature-section">
       <div class="container">
@@ -3508,7 +4427,35 @@ function main() {
   const aiOnly = process.argv.includes('--ai-only');
   const appsOnly = process.argv.includes('--apps-only');
   const pricingOnly = process.argv.includes('--pricing-only');
+  const realtorsOnly = process.argv.includes('--realtors-only');
+  const lawFirmsOnly = process.argv.includes('--law-firms-only');
   let count = 0;
+
+  if (lawFirmsOnly) {
+    const lawInd = INDUSTRY_PAGES.find(i => i.key === 'law_firms');
+    const realInd = INDUSTRY_PAGES.find(i => i.key === 'realtors');
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.ind_law_firms[fileProp], buildIndustryPage(lawInd, lang)); count++;
+      writeOut(ROUTES.ind_realtors[fileProp], buildIndustryPage(realInd, lang)); count++;
+      writeOut(ROUTES.websites[fileProp], buildWebsitesPage(lang)); count++;
+    }
+    generateSitemap();
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} pages (law-firms + realtors + websites EN/FR internal links) + sitemap.xml`);
+    return;
+  }
+
+  if (realtorsOnly) {
+    const ind = INDUSTRY_PAGES.find(i => i.key === 'realtors');
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.ind_realtors[fileProp], buildIndustryPage(ind, lang)); count++;
+      writeOut(ROUTES.websites[fileProp], buildWebsitesPage(lang)); count++;
+    }
+    generateSitemap();
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} pages (realtors EN/FR + websites EN/FR internal links) + sitemap.xml`);
+    return;
+  }
 
   if (pricingOnly) {
     for (const lang of ['en', 'fr']) {

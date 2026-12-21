@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Conversation alignment board</title>
+<meta name="claude:search" content="A colourful seven-piece jigsaw board that two people fill in together before a difficult conversation: who, what, when, where, why, how and how much. Each person proposes and approves every piece until both agree, and the eighth piece completes the puzzle as a locked communication action plan. Works like a friendly pre-meeting alignment checklist or a root cause analysis worksheet for conversations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff9f2,#17141f);--ink:light-dark(#221d33,#f3eefc);--mut:light-dark(#6b6480,#aaa2c2);--card:light-dark(#fff,#221e2e);--line:light-dark(#ece3d8,#332d45);--soft:light-dark(#f6eee4,#1e1a29)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Nunito,"Nunito Sans",sans-serif;font-weight:900;line-height:1.05;margin:0;letter-spacing:-.01em}
+a{color:inherit}
+.band{padding-block:clamp(20px,3vw,44px);padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{padding:14px max(4vw,16px);border-bottom:1.5px solid var(--line)}
+header .wrap{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between}
+.brand{display:flex;gap:10px;align-items:center;font:900 19px Nunito,sans-serif;text-decoration:none}
+.brand svg{flex:none}
+button{font:700 16px "Nunito Sans",sans-serif;min-height:46px;padding:0 22px;border-radius:999px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;transition:transform .15s}
+button:hover:not(:disabled){transform:translateY(-1px)}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+button.ghost:hover{box-shadow:inset 0 0 0 2px var(--ink)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:3px solid #3d8bfd;outline-offset:3px}
+input,textarea,select{font:16px "Nunito Sans",sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:14px;padding:11px 14px;width:100%}
+input:focus,textarea:focus,select:focus{border-color:var(--ink);outline:0}
+textarea{min-height:92px;resize:vertical}
+label{display:block;font-weight:700;font-size:15px;margin:16px 0 6px}
+.mut{color:var(--mut)}
+.sm{font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.seg{display:inline-flex;background:var(--soft);border-radius:999px;padding:4px;gap:2px}
+.seg button{min-height:38px;padding:0 14px;font-size:15px;background:transparent;color:var(--ink)}
+.seg button.on{background:var(--ink);color:var(--bg)}
+/* puzzle */
+.puz{position:relative;width:100%}
+.puz svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.puz path{transition:transform .18s}
+.puz .pb{position:absolute;background:none;color:var(--ink);border-radius:18px;text-align:left;padding:0;display:flex;flex-direction:column;justify-content:center;gap:2px;font-weight:400;min-height:0}
+.puz .pb:hover{transform:none}
+.pb .n{font:800 13px Nunito,sans-serif;opacity:.8}
+.pb b{font:900 clamp(19px,2.3vw,26px)/1.05 Nunito,sans-serif}
+.pb .v{font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pb .s{font:800 12.5px Nunito,sans-serif;margin-top:4px;display:inline-flex;gap:5px;align-items:center}
+.pb .s i{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+.pb.on{color:#fff}.pb.dark{color:#221d33}
+@media(max-width:520px){.pb .v{display:none}}
+/* home */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(24px,4vw,64px);align-items:center}
+@media(max-width:880px){.hero{grid-template-columns:minmax(0,1fr)}}
+.hero h1{font-size:clamp(36px,5.2vw,54px)}
+.lede{font-size:18px;max-width:52ch;color:var(--mut);margin:14px 0 0}
+.card{background:var(--card);border-radius:24px;padding:clamp(18px,3vw,28px);box-shadow:0 1px 0 var(--line),0 12px 32px -18px rgba(60,30,80,.35)}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:22px}
+.how div{background:var(--card);border-radius:18px;padding:14px 16px;box-shadow:0 1px 0 var(--line)}
+.how b{font:900 17px Nunito,sans-serif;display:block}
+.how span{font-size:14.5px;color:var(--mut)}
+@media(max-width:640px){.how{grid-template-columns:minmax(0,1fr)}}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px);align-items:start}
+@media(max-width:880px){.two{grid-template-columns:minmax(0,1fr)}}
+.list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.list a{display:flex;gap:14px;align-items:center;padding:12px 16px;border-radius:18px;background:var(--card);text-decoration:none;box-shadow:0 1px 0 var(--line)}
+.list a:hover{box-shadow:0 0 0 2px var(--ink)}
+.dots{display:flex;gap:3px;flex:none}.dots i{width:10px;height:10px;border-radius:3px;background:var(--line)}
+.empty{border:2px dashed var(--line);border-radius:18px;padding:18px;color:var(--mut)}
+.note{font-size:14px;color:var(--mut);background:var(--soft);border-radius:14px;padding:10px 14px;margin-top:16px}
+/* board */
+.top{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;align-items:flex-end;margin-bottom:20px}
+.top h1{font-size:clamp(28px,4vw,42px)}
+.meter{display:flex;gap:10px;align-items:center;font:800 15px Nunito,sans-serif}
+.meter .bar{width:140px;height:12px;border-radius:99px;background:var(--soft);overflow:hidden}
+.meter .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#f25c54,#f7b32b)}
+.panel{border-radius:28px;padding:clamp(18px,3vw,32px);margin-top:26px;background:color-mix(in srgb,var(--pc) 12%,var(--card))}
+.pgrid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(20px,3vw,36px)}
+@media(max-width:880px){.pgrid{grid-template-columns:minmax(0,1fr)}}
+.tag{display:inline-flex;align-items:center;gap:8px;font:800 14px Nunito,sans-serif;background:var(--pc);color:var(--on);padding:5px 12px;border-radius:999px}
+.panel h2{font-size:clamp(32px,4.5vw,46px);margin-top:10px}
+.q{font-size:18px;margin:6px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:var(--card);color:var(--ink);font-weight:600;text-align:left;min-height:44px;padding:9px 16px;line-height:1.3;box-shadow:inset 0 0 0 2px var(--line)}
+.chip:hover{box-shadow:inset 0 0 0 2px var(--pc)}
+.chip.on{background:var(--pc);color:var(--on);box-shadow:none}
+.status{background:var(--card);border-radius:20px;padding:16px 18px;margin-top:18px}
+.status h3{font-size:19px}
+.ppl{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ppl span{display:inline-flex;align-items:center;gap:8px;font-size:14.5px;font-weight:700;padding:5px 12px 5px 5px;border-radius:999px;background:var(--soft)}
+.av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:900 13px Nunito,sans-serif;background:var(--line);color:var(--ink);flex:none}
+.ppl .y .av{background:var(--pc);color:var(--on)}
+.side h3{font-size:22px}
+.notes{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:10px;max-height:340px;overflow:auto}
+.notes li{display:flex;gap:10px;align-items:flex-start}
+.notes .bub{background:var(--card);border-radius:4px 16px 16px 16px;padding:8px 12px;font-size:15px}
+.notes small{display:block;color:var(--mut);font-size:13px}
+details{margin-top:16px}summary{cursor:pointer;font-weight:700;font-size:15px;min-height:32px}
+/* plan */
+.plan{max-width:900px;margin:0 auto}
+.plan h1{font-size:clamp(34px,5vw,50px)}
+.stamp{display:inline-flex;gap:8px;align-items:center;background:var(--ink);color:var(--bg);border-radius:999px;padding:6px 14px;font:800 14px Nunito,sans-serif}
+.plan ol{list-style:none;padding:0;margin:26px 0;display:flex;flex-direction:column;gap:10px}
+.plan li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;align-items:start;background:var(--card);border-radius:20px;padding:16px 18px;box-shadow:0 1px 0 var(--line)}
+.plan .bd{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font:900 22px Nunito,sans-serif}
+.plan li h3{font-size:21px}
+.plan li p{margin:2px 0 0}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(10px);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:999px;font-weight:700;font-size:15px;opacity:0;transition:.2s;pointer-events:none;max-width:90vw;z-index:9}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.dlg{position:fixed;inset:0;background:rgba(20,12,30,.5);display:none;align-items:center;justify-content:center;padding:16px;z-index:5}
+.dlg.on{display:flex}
+.dlg>div{background:var(--bg);border-radius:24px;padding:24px;max-width:520px;width:100%}
+.dlg h2{font-size:28px;margin-bottom:8px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{header,.noprint{display:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap" id="hd"><a class="brand" href="#">Conversation alignment board</a></div></header>
+<main id="app"><section class="band"><div class="wrap"><p class="mut">Loading the board…</p></div></section></main>
+<div class="dlg" id="dlg" role="dialog" aria-modal="true"><div id="dlgBody"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+{
+const P=[
+ {k:'who',n:'Who?',c:'#f25c54',q:'Who should be in the room?',o:['Manager and employee only','Manager, HR and employee','The two of us together','One of us, one-on-one']},
+ {k:'what',n:'What?',c:'#f7b32b',on:'#221d33',q:'What exactly is the goal of this conversation?',o:['Path A: Correct the issue',"Path C: Acknowledge it, don't revisit it, start fresh",'Path D: Request the written policy']},
+ {k:'when',n:'When?',c:'#17a398',q:'Which date and time give it the best chance?',o:['Morning','Midday','Afternoon','End of day'],date:1},
+ {k:'where',n:'Where?',c:'#3d8bfd',q:'Which channel fits best?',o:['In person','Video call','Phone','Email or in writing']},
+ {k:'why',n:'Why?',c:'#7c5cff',q:'Which shared standard anchors the conversation?',why:1},
+ {k:'how',n:'How?',c:'#e84a8a',q:'How should the conversation be paced?',o:['Approach 1: Everything at once','Approach 2: One step at a time','Approach 3: A combination of both']},
+ {k:'much',n:'How much?',c:'#ff8c42',on:'#221d33',q:'How much should be covered?',o:['As little as possible, only what is needed','Key points with one or two examples','Full detail, with the whole history']}
+];
+P.forEach(d=>d.on=d.on||'#fff');
+const WHY={
+ values:{n:'Company core values',o:['Transparency','Respect for every person','Accountability','Continuous improvement']},
+ policy:{n:'HR and policy standards',o:['Code of conduct','Attendance policy','Respectful workplace policy','Performance standards']},
+ faith:{n:'Faith-based principles',o:['Proverbs 3:5–6: trust, not our own understanding','Matthew 18:15: go to the person privately first','Ephesians 4:15: speak the truth in love','James 1:19: quick to listen, slow to speak']},
+ custom:{n:'Custom standard',o:[]}
+};
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const S={mode:'connecting',db:null,boards:{},id:null,board:null,pieces:{},sel:'who',me:'A',drafts:{},unsub:[]};
+const other=r=>r==='A'?'B':'A';
+const nm=r=>S.board?(r==='A'?S.board.a:S.board.b)||('Party '+r):r;
+const ini=s=>String(s||'?').trim().charAt(0).toUpperCase();
+const fmtT=t=>t?new Date(t).toLocaleString('en',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';
+const fmtD=d=>{if(!d)return'';const [y,m,dd]=d.split('-').map(Number);return new Date(y,m-1,dd).toLocaleDateString('en',{weekday:'long',month:'long',day:'numeric',year:'numeric'})};
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+async function copy(txt,msg){try{await navigator.clipboard.writeText(txt);toast(msg||'Copied')}catch(e){dialog(`<h2>Copy this text</h2><textarea id="cpy" style="min-height:160px" readonly>${esc(txt)}</textarea><div class="row" style="margin-top:14px"><button id="dlgX">Done</button></div>`);$('cpy').select()}}
+function dialog(html){$('dlgBody').innerHTML=html;$('dlg').classList.add('on');const x=$('dlgX');if(x)x.onclick=closeDlg}
+function closeDlg(){$('dlg').classList.remove('on')}
+$('dlg').addEventListener('click',e=>{if(e.target.id==='dlg')closeDlg()});
+addEventListener('keydown',e=>{if(e.key==='Escape')closeDlg()});
+const logo=`<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="13" height="13" rx="3" fill="#f25c54"/><rect x="16" y="1" width="13" height="13" rx="3" fill="#f7b32b"/><rect x="1" y="16" width="13" height="13" rx="3" fill="#3d8bfd"/><rect x="16" y="16" width="13" height="13" rx="3" fill="#7c5cff"/><circle cx="15" cy="7.5" r="3" fill="#f25c54"/><circle cx="7.5" cy="15" r="3" fill="#3d8bfd"/></svg>`;
+
+/* ---------- jigsaw drawing ---------- */
+// edge from p to q, outward normal n, s=+1 tab, -1 socket, 0 flat
+function edge(p,q,n,s,u){
+ if(!s)return`L${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+ const L=Math.hypot(q[0]-p[0],q[1]-p[1]),d=[(q[0]-p[0])/L,(q[1]-p[1])/L];
+ const pt=(a,b)=>{const x=p[0]+d[0]*(L/2+a*u)+n[0]*b*u*s,y=p[1]+d[1]*(L/2+a*u)+n[1]*b*u*s;return x.toFixed(1)+' '+y.toFixed(1)};
+ return`L${pt(-.11,0)} C${pt(-.05,0)} ${pt(-.06,.07)} ${pt(-.1,.11)} C${pt(-.17,.18)} ${pt(-.1,.23)} ${pt(0,.23)} C${pt(.1,.23)} ${pt(.17,.18)} ${pt(.1,.11)} C${pt(.06,.07)} ${pt(.05,0)} ${pt(.11,0)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+}
+function piecePath(r,c,R,C,cw,ch,u){
+ const x0=c*cw,y0=r*ch,x1=x0+cw,y1=y0+ch;
+ const v=(rr,cc)=>((rr*7+cc*3)%2?1:-1); // vertical edge right of (rr,cc)
+ const h=(rr,cc)=>((rr*5+cc)%2?-1:1);   // horizontal edge below (rr,cc)
+ const top=r>0?-h(r-1,c):0,right=c<C-1?v(r,c):0,bottom=r<R-1?h(r,c):0,left=c>0?-v(r,c-1):0;
+ return`M${x0} ${y0} `+edge([x0,y0],[x1,y0],[0,-1],top,u)+edge([x1,y0],[x1,y1],[1,0],right,u)+edge([x1,y1],[x0,y1],[0,1],bottom,u)+edge([x0,y1],[x0,y0],[-1,0],left,u)+'Z';
+}
+// items: [{c,on,st:'ok'|'prop'|'', html, key, label, sel}] (8 of them)
+function puzzle(el,items,onPick){
+ el.classList.add('puz');
+ el.innerHTML=`<svg aria-hidden="true"></svg>`+items.map((it,i)=>`<button class="pb ${it.st==='ok'?(it.on==='#fff'?'on':'dark'):''}" data-i="${i}" ${onPick?'':'tabindex="-1" aria-hidden="true"'} aria-label="${esc(it.label||'')}">${it.html}</button>`).join('');
+ const svg=el.querySelector('svg'),btns=[...el.querySelectorAll('.pb')];
+ const draw=()=>{
+  const W=el.clientWidth;if(!W)return;
+  const C=W<560?2:4,R=Math.ceil(items.length/C),cw=W/C,ch=C===2?Math.max(132,Math.min(160,cw*.9)):Math.max(150,Math.min(190,cw*.78));
+  const u=Math.min(cw,ch),pad=u*(C===2?.25:.3),pv=u*.2;
+  el.style.height=(R*ch)+'px';
+  let paths='';
+  items.forEach((it,i)=>{
+   const r=Math.floor(i/C),c=i%C,d=piecePath(r,c,R,C,cw,ch,u);
+   const fill=it.st==='ok'?it.c:`color-mix(in srgb,${it.c} ${it.st==='prop'?30:13}%,var(--card))`;
+   const stroke=it.sel?'var(--ink)':'var(--bg)';
+   paths+=`<g data-i="${i}">${it.st==='ok'?`<path d="${d}" fill="${it.c}" opacity=".35" transform="translate(0 5)"/>`:''}<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${it.sel?4:5}" stroke-linejoin="round"/>${it.st==='prop'?`<path d="${d}" fill="none" stroke="${it.c}" stroke-width="3" stroke-dasharray="8 6"/>`:''}</g>`;
+   const b=btns[i];Object.assign(b.style,{left:(c*cw+pad)+'px',top:(r*ch+pv)+'px',width:(cw-pad*2)+'px',height:(ch-pv*2)+'px'});
+  });
+  svg.innerHTML=paths;
+  if(onPick)btns.forEach(b=>{const g=svg.querySelector(`g[data-i="${b.dataset.i}"]`);b.onpointerenter=()=>{if(!reduce)g.style.transform='translateY(-4px)';g.style.transition='transform .18s'};b.onpointerleave=()=>g.style.transform=''});
+ };
+ if(el._ro)el._ro.disconnect();
+ const ro=new ResizeObserver(draw);ro.observe(el);el._ro=ro;draw();
+ if(onPick)btns.forEach(b=>b.onclick=()=>onPick(+b.dataset.i));
+}
+
+/* ---------- storage: shared db when available, this browser otherwise ---------- */
+const local={all(){return ls.get('cab.boards',{})},put(a){ls.set('cab.boards',a)},subs:new Set(),fire(){this.subs.forEach(f=>f())}};
+const store={
+ watchList(cb){
+  if(S.mode==='db'){return S.db.collection('boards').onSnapshot(s=>{const o={};s.docs.forEach(d=>{const v=d.data();o[v.id||d.id]=v});cb(o)},()=>cb({}))}
+  const f=()=>{const a=local.all(),o={};for(const id in a)o[id]={...a[id].meta,_n:Object.values(a[id].pieces||{}).filter(aligned).length};cb(o)};local.subs.add(f);f();return()=>local.subs.delete(f);
+ },
+ watchBoard(id,cbMeta,cbPieces){
+  if(S.mode==='db'){
+   const u1=S.db.doc('boards/'+id).onSnapshot(s=>cbMeta(s.exists?s.data():null),()=>cbMeta(null));
+   const u2=S.db.collection('boards/'+id+'/pieces').onSnapshot(s=>{const o={};s.docs.forEach(d=>{const v=d.data();o[v.k||d.id]=v});cbPieces(o)},()=>{});
+   return()=>{u1&&u1();u2&&u2()};
+  }
+  const f=()=>{const b=local.all()[id];cbMeta(b?b.meta:null);cbPieces(b?b.pieces||{}:{})};local.subs.add(f);f();return()=>local.subs.delete(f);
+ },
+ async saveBoard(meta){
+  if(S.mode==='db')return S.db.doc('boards/'+meta.id).set(meta);
+  const a=local.all();a[meta.id]={meta,pieces:(a[meta.id]||{}).pieces||{}};local.put(a);local.fire();
+ },
+ async savePiece(id,k,data){
+  data.k=k;
+  if(S.mode==='db')return S.db.doc('boards/'+id+'/pieces/'+k).set(data);
+  const a=local.all();if(!a[id])return;a[id].pieces=a[id].pieces||{};a[id].pieces[k]=data;local.put(a);local.fire();
+ }
+};
+
+/* ---------- piece logic ---------- */
+const filled=p=>p&&(p.choice||p.text||p.date);
+const aligned=p=>!!(filled(p)&&p.ok&&p.ok.A&&p.ok.B);
+function summary(def,p){
+ if(!filled(p))return'';
+ const bits=[];
+ if(def.date&&p.date)bits.push(fmtD(p.date)+(p.choice?', '+p.choice.toLowerCase():''));
+ else if(p.choice)bits.push(p.choice);
+ if(p.text)bits.push(p.text);
+ return bits.join(' — ');
+}
+function stateOf(p){
+ if(aligned(p))return{c:'ok',t:'Aligned'};
+ if(filled(p)){const w=!p.ok?.A?'A':'B';return{c:'prop',t:(w===S.me?'Your turn':'Waiting for '+nm(w))}}
+ return{c:'',t:'Open'};
+}
+const countOk=()=>P.filter(d=>aligned(S.pieces[d.k])).length;
+function whyDef(){const w=WHY[S.board.why]||WHY.values;return{n:S.board.why==='custom'&&S.board.whyLabel?S.board.whyLabel:w.n,o:w.o}}
+
+/* ---------- header ---------- */
+function header(){
+ const h=$('hd');
+ if(!S.board){h.innerHTML=`<a class="brand" href="#">${logo}<span>Conversation alignment board</span></a><span class="mut sm">${S.mode==='db'?'Shared boards':S.mode==='local'?'Saved in this browser':''}</span>`;return}
+ h.innerHTML=`<a class="brand" href="#">${logo}<span>All boards</span></a>
+ <div class="row"><span class="sm mut">Working as</span><div class="seg" role="group" aria-label="Which party are you">${['A','B'].map(r=>`<button data-me="${r}" class="${S.me===r?'on':''}">${esc(nm(r))}</button>`).join('')}</div></div>`;
+ h.querySelectorAll('[data-me]').forEach(b=>b.onclick=()=>{S.me=b.dataset.me;ls.set('cab.me.'+S.id,S.me);renderBoard(true)});
+}
+
+/* ---------- home ---------- */
+const demo=[['ok','Manager and HR lead'],['ok','Path A: Correct the issue'],['ok','Thursday, morning'],['prop','In person'],['ok','Transparency'],['prop','One step at a time'],['','']];
+function renderHome(){
+ S.board=null;header();
+ const list=Object.values(S.boards).sort((a,b)=>(b.created||0)-(a.created||0));
+ $('app').innerHTML=`<section class="band"><div class="wrap hero">
+  <div>
+   <h1>Get on the same page before the hard conversation</h1>
+   <p class="lede">Two people fit seven pieces together: who, what, when, where, why, how and how much. When every piece is agreed, the puzzle completes into a plan you both keep.</p>
+   <div class="row" style="margin-top:22px"><button id="goNew">Start a board</button>${list.length?'<a href="#boards" class="sm" id="goList" style="font-weight:700">Your boards</a>':''}</div>
+  </div>
+  <div id="demo"></div>
+ </div>
+ <div class="wrap how">
+  <div><b>Propose</b><span>Pick a ready-made answer or write your own for any piece, in any order.</span></div>
+  <div><b>Agree</b><span>The other person approves or suggests a change. A piece locks in when you both say yes.</span></div>
+  <div><b>Keep the plan</b><span>The eighth piece turns your answers into one shared communication action plan.</span></div>
+ </div></section>
+ <section class="band" style="background:var(--soft)"><div class="wrap two">
+  <form class="card" id="newF">
+   <h2 style="font-size:30px">Start a board</h2>
+   <label for="nTitle">What is the conversation about?</label><input id="nTitle" required maxlength="120" placeholder="Recurring late arrivals on the morning shift">
+   <div class="row" style="align-items:flex-start">
+    <div style="flex:1 1 170px"><label for="nA">Your name</label><input id="nA" required maxlength="40" placeholder="Dana, Manager"></div>
+    <div style="flex:1 1 170px"><label for="nB">Who you're aligning with</label><input id="nB" required maxlength="40" placeholder="Pat, HR Lead"></div>
+   </div>
+   <label for="nWhy">The “Why?” piece draws on</label>
+   <select id="nWhy">${Object.entries(WHY).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('')}</select>
+   <div id="nCustomW" hidden><label for="nWhyL">Name of your standard</label><input id="nWhyL" maxlength="60" placeholder="Our volunteer covenant"></div>
+   <label for="nCtx">Background <span class="mut" style="font-weight:400">(optional)</span></label><textarea id="nCtx" maxlength="1200" placeholder="Three late arrivals in two weeks; no written warning yet."></textarea>
+   <div class="row" style="margin-top:18px"><button type="submit">Create the board</button></div>
+   <p class="note">${S.mode==='db'?'Boards are visible to everyone who can open this page. The other person needs Contributor access to make changes.':'Boards are saved in this browser. Pass the board back and forth with a hand-off code.'}</p>
+  </form>
+  <div id="boards">
+   <h2 style="font-size:30px">Your boards</h2>
+   <div class="list">${list.length?list.map(b=>`<a href="#b-${esc(b.id)}"><span class="dots" aria-hidden="true">${P.map((d,i)=>`<i style="${i<(b._n??0)||b.locked?'background:'+d.c:''}"></i>`).join('')}</span><span style="flex:1"><b>${esc(b.title)}</b><br><span class="mut sm">${esc(b.a)} and ${esc(b.b)}</span></span><span class="sm" style="font-weight:700">${b.locked?'Plan ready':'In progress'}</span></a>`).join(''):`<div class="empty">No boards yet. Start one, then invite the other person.</div>`}</div>
+   ${S.mode==='db'?`<label for="code">Open a board by its code</label><div class="row"><input id="code" placeholder="b-k3x9q2ma" style="flex:1 1 200px"><button class="ghost" id="openCode">Open</button></div>`:`<label for="code">Got a hand-off code?</label><div class="row"><input id="code" placeholder="Paste the code here" style="flex:1 1 200px"><button class="ghost" id="openCode">Import</button></div>`}
+  </div>
+ </div></section>`;
+ puzzle($('demo'),[...P.map((d,i)=>({c:d.c,on:d.on,st:demo[i][0],html:`<span class="n">${i+1}</span><b>${d.n}</b><span class="v">${esc(demo[i][1])}</span>`})),{c:'#221d33',on:'#fff',st:'',html:`<span class="n">8</span><b>Plan</b><span class="v">5 of 7 agreed</span>`}],null);
+ $('goNew').onclick=()=>{$('nTitle').scrollIntoView({behavior:reduce?'auto':'smooth',block:'center'});setTimeout(()=>$('nTitle').focus({preventScroll:true}),reduce?0:400)};
+ $('nWhy').onchange=e=>$('nCustomW').hidden=e.target.value!=='custom';
+ $('newF').onsubmit=async e=>{
+  e.preventDefault();
+  const meta={id:uid(),title:$('nTitle').value.trim(),a:$('nA').value.trim(),b:$('nB').value.trim(),why:$('nWhy').value,whyLabel:$('nWhyL').value.trim(),ctx:$('nCtx').value.trim(),created:Date.now(),locked:false};
+  if(!meta.title||!meta.a||!meta.b)return;
+  try{await store.saveBoard(meta);ls.set('cab.me.'+meta.id,'A');location.hash='b-'+meta.id}catch(err){toast('Could not create the board: you may not have permission to edit this page')}
+ };
+ $('openCode').onclick=()=>{const v=$('code').value.trim();if(!v)return;if(S.mode==='db'){location.hash=v.startsWith('b-')?v:'b-'+v;return}importCode(v)};
+}
+
+function importCode(v){
+ try{
+  let b=v.replace(/\s/g,'').replace(/^.*#h-/,'').replace(/-/g,'+').replace(/_/g,'/');while(b.length%4)b+='=';
+  const o=JSON.parse(decodeURIComponent(escape(atob(b))));
+  if(!o.meta||!o.meta.id)throw 0;
+  const a=local.all(),cur=a[o.meta.id]||{meta:o.meta,pieces:{}};
+  const meta=(o.meta.u||0)>=(cur.meta.u||0)?o.meta:cur.meta;
+  const pieces={...cur.pieces};
+  for(const k in o.pieces||{}){const n=o.pieces[k],c=pieces[k];if(!c||(n.u||0)>=(c.u||0))pieces[k]=n}
+  a[o.meta.id]={meta,pieces};local.put(a);local.fire();
+  if(ls.get('cab.me.'+o.meta.id,null)==null)ls.set('cab.me.'+o.meta.id,'B');
+  location.hash='b-'+o.meta.id;toast('Board imported');
+ }catch(e){toast('That code could not be read');if(location.hash.startsWith('#h-'))location.hash=''}
+}
+
+/* ---------- board ---------- */
+function renderBoard(force){
+ if(!S.board){header();$('app').innerHTML=`<section class="band"><div class="wrap"><h1 style="font-size:36px">Board not found</h1><p class="mut">Check the code, or ask the other person to share this page with you.</p><p><a href="#">Back to boards</a></p></div></section>`;return}
+ if(S.board.locked)return renderPlan();
+ header();
+ const n=countOk();
+ if(!$('pz')||force){
+  $('app').innerHTML=`<section class="band"><div class="wrap">
+   <div class="top">
+    <div><h1>${esc(S.board.title)}</h1>${S.board.ctx?`<p class="mut" style="margin:8px 0 0;max-width:70ch">${esc(S.board.ctx)}</p>`:''}</div>
+    <div class="row noprint"><div class="meter" id="meter"></div><button class="ghost" id="invite">${S.mode==='db'?'Invite '+esc(nm(other(S.me))):'Hand off to '+esc(nm(other(S.me)))}</button></div>
+   </div>
+   <div id="pz"></div>
+   <div class="panel" id="panel" aria-live="polite"></div>
+  </div></section>`;
+  $('invite').onclick=invite;
+ }
+ $('meter').innerHTML=`<span class="bar"><i style="width:${n/7*100}%"></i></span><span>${n} of 7 agreed</span>`;
+ const items=P.map((d,i)=>{const p=S.pieces[d.k],s=stateOf(p),sum=summary(d,p);return{c:d.c,on:d.on,st:s.c,sel:S.sel===d.k,label:`Piece ${i+1}, ${d.n} ${s.t}`,html:`<span class="n">${i+1}</span><b>${d.n}</b><span class="v">${esc(sum)||'<span style="opacity:.7">'+esc(d.q)+'</span>'}</span><span class="s"><i></i>${esc(s.t)}</span>`}});
+ items.push({c:'#221d33',on:'#fff',st:n===7?'ok':'',sel:S.sel==='plan',label:'Action plan',html:`<span class="n">8</span><b>Plan</b><span class="v">${n===7?'Every piece agreed. Tap to lock it in.':'Completes when all 7 are agreed'}</span><span class="s"><i></i>${n===7?'Ready':n+' of 7'}</span>`});
+ puzzle($('pz'),items,i=>{
+  if(i===7){if(countOk()===7)lockPlan();else{const nx=P.find(d=>!aligned(S.pieces[d.k]));toast(`${7-countOk()} piece${7-countOk()>1?'s':''} still to agree`);S.sel=nx.k;renderBoard();renderPanel(true)}return}
+  S.sel=P[i].k;renderBoard();renderPanel(true);
+  if(innerWidth<880)$('panel').scrollIntoView({behavior:reduce?'auto':'smooth'});
+ });
+ renderPanel(force);
+}
+
+function draftFor(k){if(!S.drafts[k]){const p=S.pieces[k]||{};S.drafts[k]={choice:p.choice||'',text:p.text||'',date:p.date||''}}return S.drafts[k]}
+
+function renderPanel(force){
+ const pn=$('panel');if(!pn)return;
+ const def=P.find(d=>d.k===S.sel)||P[0],i=P.indexOf(def),p=S.pieces[def.k],dr=draftFor(def.k);
+ pn.style.setProperty('--pc',def.c);pn.style.setProperty('--on',def.on);
+ const typing=pn.contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+ if(!force&&typing&&$('pstat')&&pn.dataset.k===def.k){$('pstat').innerHTML=statusHtml(def,p);bindStatus(def);$('notes').innerHTML=notesHtml(p);return}
+ pn.dataset.k=def.k;
+ const opts=def.why?whyDef().o:def.o;
+ pn.innerHTML=`<div class="pgrid">
+  <div>
+   <span class="tag">Piece ${i+1} of 7${def.why?' · '+esc(whyDef().n):''}</span>
+   <h2>${def.n}</h2>
+   <p class="q">${esc(def.q)}</p>
+   ${def.date?`<label for="fDate">Date</label><input type="date" id="fDate" value="${esc(dr.date)}" style="max-width:260px"><label>Time of day</label>`:opts.length?'<label>Pick one, or write your own</label>':''}
+   ${opts.length?`<div class="chips" role="radiogroup">${opts.map(o=>`<button class="chip ${dr.choice===o?'on':''}" role="radio" aria-checked="${dr.choice===o}" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>`:''}
+   <label for="fText">${def.why?(opts.length?'Exact wording or reference':'Name the standard and how it applies'):'Details'}</label>
+   <textarea id="fText" maxlength="1000" placeholder="${def.k==='who'?'Names, roles, and anyone who should stay out of it':def.k==='when'?'Why this timing, what to avoid':'Anything the other person should know'}">${esc(dr.text)}</textarea>
+   <div class="row" style="margin-top:14px"><button id="propose">${filled(p)?'Propose this change':'Propose to '+esc(nm(other(S.me)))}</button><button class="ghost" id="reset">Undo my edits</button></div>
+   <div class="status" id="pstat">${statusHtml(def,p)}</div>
+  </div>
+  <div class="side">
+   <h3>Talk it through</h3>
+   <p class="mut sm" style="margin:4px 0 0">Suggest edits or ask a question about this piece.</p>
+   <ul class="notes" id="notes">${notesHtml(p)}</ul>
+   <form id="noteF" class="row" style="margin-top:12px"><input id="fNote" maxlength="500" placeholder="Write a note" style="flex:1 1 180px" aria-label="Note"><button class="ghost" type="submit">Send</button></form>
+   ${p&&p.hist&&p.hist.length?`<details><summary>Earlier proposals (${p.hist.length})</summary><ul class="notes">${p.hist.slice().reverse().map(h=>`<li><span class="av">${esc(ini(nm(h.by)))}</span><div class="bub">${esc(summary(def,h))}<small>${fmtT(h.at)}</small></div></li>`).join('')}</ul></details>`:''}
+  </div>
+ </div>`;
+ pn.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{dr.choice=dr.choice===c.dataset.o?'':c.dataset.o;pn.querySelectorAll('.chip').forEach(x=>{const on=x.dataset.o===dr.choice;x.classList.toggle('on',on);x.setAttribute('aria-checked',on)});snap()});
+ $('fText').oninput=e=>{dr.text=e.target.value;snap()};
+ if($('fDate'))$('fDate').oninput=e=>{dr.date=e.target.value;snap()};
+ $('propose').onclick=()=>propose(def);
+ $('reset').onclick=()=>{delete S.drafts[def.k];renderPanel(true)};
+ $('noteF').onsubmit=e=>{e.preventDefault();addNote(def)};
+ bindStatus(def);
+}
+function statusHtml(def,p){
+ if(!filled(p))return`<h3>Nothing proposed yet</h3><div class="mut sm" style="margin-top:4px">Choose or write an answer, then propose it to ${esc(nm(other(S.me)))}.</div>`;
+ const ok=p.ok||{},mine=!ok[S.me];
+ return`<h3>${aligned(p)?'You both agree':'On the table'}</h3><div style="margin-top:6px;font-size:17px">${esc(summary(def,p))}</div>
+ <div class="mut sm">Proposed by ${esc(nm(p.by))} · ${fmtT(p.at)}</div>
+ <div class="ppl">${['A','B'].map(r=>`<span class="${ok[r]?'y':''}"><span class="av">${ok[r]?'✓':esc(ini(nm(r)))}</span>${esc(nm(r))} ${ok[r]?'agrees':'hasn’t agreed yet'}</span>`).join('')}</div>
+ ${mine?`<div class="row" style="margin-top:14px"><button id="approve" style="background:var(--pc);color:var(--on)">I agree with this</button></div>`:aligned(p)?'':`<div class="mut sm" style="margin-top:10px">Waiting for ${esc(nm(other(S.me)))} to agree or suggest a change.</div>`}`;
+}
+function bindStatus(def){const a=$('approve');if(a)a.onclick=()=>approve(def)}
+function notesHtml(p){const n=(p&&p.notes)||[];return n.length?n.map(x=>`<li><span class="av">${esc(ini(nm(x.by)))}</span><div class="bub">${esc(x.text)}<small>${esc(nm(x.by))} · ${fmtT(x.at)}</small></div></li>`).join(''):'<li class="mut sm">No notes yet.</li>'}
+
+async function save(k,data){try{await store.savePiece(S.id,k,data)}catch(e){toast('Not saved: you may not have permission to edit this page')}}
+function propose(def){
+ const dr=draftFor(def.k);
+ if(!dr.choice&&!dr.text.trim()&&!dr.date){toast('Pick an option or write something first');return}
+ const old=S.pieces[def.k]||{},now=Date.now();
+ const hist=(old.hist||[]).slice();if(filled(old))hist.push({choice:old.choice||'',text:old.text||'',date:old.date||'',by:old.by,at:old.at});
+ const data={choice:dr.choice,text:dr.text.trim(),date:dr.date,by:S.me,at:now,u:now,ok:{[S.me]:true,[other(S.me)]:false},notes:old.notes||[],hist:hist.slice(-8)};
+ delete S.drafts[def.k];
+ S.pieces[def.k]=data;renderBoard();renderPanel(true);save(def.k,data);
+ toast('Proposed to '+nm(other(S.me)));
+}
+function approve(def){
+ const p=S.pieces[def.k];if(!p)return;
+ const data={...p,ok:{...p.ok,[S.me]:true},u:Date.now()};
+ S.pieces[def.k]=data;
+ if(aligned(data)){const nx=P.find(d=>d.k!==def.k&&!aligned(S.pieces[d.k]));if(nx)S.sel=nx.k}
+ renderBoard();renderPanel(true);save(def.k,data);
+ toast(aligned(data)?def.n+' fits. '+(countOk()===7?'The puzzle is complete!':(7-countOk())+' to go.'):'Agreed');
+}
+function addNote(def){
+ const v=$('fNote').value.trim();if(!v)return;
+ const p=S.pieces[def.k]||{};
+ const data={...p,notes:[...(p.notes||[]),{by:S.me,text:v,at:Date.now()}].slice(-60),u:Date.now()};
+ if(!data.ok)data.ok={A:false,B:false};
+ S.pieces[def.k]=data;$('fNote').value='';$('notes').innerHTML=notesHtml(data);save(def.k,data);
+}
+function invite(){
+ const o=nm(other(S.me));
+ if(S.mode==='db'){
+  dialog(`<h2>Invite ${esc(o)}</h2>
+  <p>Share this page with ${esc(o)} from its Share menu while this board is open: the link opens this board. Give them Contributor access so they can propose and agree.</p>
+  <p class="mut sm" style="margin-bottom:4px">Or they can open it with this code</p>
+  <p style="font:900 26px Nunito,sans-serif;margin:0 0 16px">b-${esc(S.id)}</p>
+  <div class="row"><button id="cpyI">Copy the invitation</button><button class="ghost" id="dlgX">Close</button></div>`);
+  $('cpyI').onclick=()=>copy(`I've started an alignment board for "${S.board.title}" so we can agree on the conversation before we have it. Open the Conversation alignment board and use code b-${S.id}. ${location.href.includes('#b-')?location.href:''}`.trim(),'Invitation copied');
+  return;
+ }
+ const linkOk=!window.claude&&/^https?:/.test(location.protocol);
+ const code=btoa(unescape(encodeURIComponent(JSON.stringify({meta:S.board,pieces:S.pieces}))));
+ dialog(`<h2>Hand off to ${esc(o)}</h2>
+ <p>${linkOk?`Send ${esc(o)} this link. It opens the board with everything so far; they make their changes and send you a new link back.`:`Send ${esc(o)} this code. They paste it on the boards page, make their changes, and send a new code back.`} The latest change to each piece wins.</p>
+ <textarea readonly style="min-height:110px;font-size:13px" id="hcode">${esc(code)}</textarea>
+ <div class="row" style="margin-top:14px">${linkOk?'<button id="cpyL">Copy the hand-off link</button>':''}<button ${linkOk?'class="ghost" ':''}id="cpyH">Copy the code</button><button class="ghost" id="dlgX">Close</button></div>`);
+ $('cpyH').onclick=()=>copy(code,'Hand-off code copied');
+ if(linkOk)$('cpyL').onclick=()=>copy(location.origin+location.pathname+'#h-'+code.replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),'Hand-off link copied');
+}
+async function lockPlan(){
+ if(countOk()<7)return;
+ const meta={...S.board,locked:true,lockedAt:Date.now(),lockedBy:S.me,u:Date.now()};
+ try{await store.saveBoard(meta);S.board=meta;renderBoard(true)}catch(e){toast('Could not lock the plan')}
+}
+function planText(){
+ const b=S.board,lines=['COMMUNICATION ACTION PLAN',b.title,`Agreed by ${b.a} and ${b.b} · locked ${fmtT(b.lockedAt)}`];
+ if(b.ctx)lines.push('',`Background: ${b.ctx}`);
+ lines.push('');
+ P.forEach((d,i)=>lines.push(`${i+1}. ${d.n} ${summary(d,S.pieces[d.k])}`+(d.why?` (${whyDef().n})`:'')));
+ return lines.join('\n');
+}
+function renderPlan(){
+ header();
+ const b=S.board;
+ $('app').innerHTML=`<section class="band"><div class="plan">
+  <span class="stamp">✓ Agreed by both</span>
+  <h1 style="margin-top:16px">Communication action plan</h1>
+  <p style="font-size:20px;margin:10px 0 0;font-weight:700">${esc(b.title)}</p>
+  <p class="mut" style="margin:4px 0 0">${esc(b.a)} and ${esc(b.b)} · locked ${fmtT(b.lockedAt)} by ${esc(nm(b.lockedBy))}</p>
+  ${b.ctx?`<p style="margin-top:14px">${esc(b.ctx)}</p>`:''}
+  <div id="pzDone" style="margin-top:24px"></div>
+  <ol>${P.map((d,i)=>{const p=S.pieces[d.k]||{};return`<li><span class="bd" style="background:${d.c};color:${d.on}">${i+1}</span><div><h3>${d.n}</h3><p style="font-size:17px">${esc(summary(d,p))}</p>${d.why?`<p class="mut sm">${esc(whyDef().n)}</p>`:''}<p class="mut sm">Proposed by ${esc(nm(p.by))}, agreed by both</p></div></li>`}).join('')}</ol>
+  <div class="row noprint"><button id="cpyP">Copy the plan</button><button class="ghost" id="reopen">Reopen the board</button></div>
+  <p class="note noprint">Paste the plan into an email or document, or export this page as Markdown from its menu.</p>
+ </div></section>`;
+ puzzle($('pzDone'),[...P.map((d,i)=>({c:d.c,on:d.on,st:'ok',html:`<span class="n">${i+1}</span><b>${d.n}</b>`})),{c:'#221d33',on:'#fff',st:'ok',html:`<span class="n">8</span><b>Plan</b><span class="v">Complete</span>`}],null);
+ $('cpyP').onclick=()=>copy(planText(),'Plan copied');
+ $('reopen').onclick=()=>{dialog(`<h2>Reopen the board?</h2><p>Either of you can change pieces again. Agreements stay until someone proposes a change.</p><div class="row"><button id="reY">Reopen</button><button class="ghost" id="dlgX">Cancel</button></div>`);$('reY').onclick=async()=>{closeDlg();const meta={...S.board,locked:false,u:Date.now()};try{await store.saveBoard(meta);S.board=meta;renderBoard(true)}catch(e){toast('Could not reopen')}}};
+}
+
+/* ---------- routing ---------- */
+let listUnsub=null;
+function route(){
+ S.unsub.forEach(f=>f&&f());S.unsub=[];
+ if(location.hash.startsWith('#h-')){importCode(location.hash);return}
+ const m=location.hash.match(/^#b-([a-z0-9]+)$/);
+ if(!m){S.id=null;S.board=null;if(!listUnsub)listUnsub=store.watchList(o=>{S.boards=o;if(!S.id)renderHome()});renderHome();if(location.hash==='#boards')$('boards')?.scrollIntoView();return}
+ const id=m[1];
+ if(S.id!==id)S.drafts={};
+ S.id=id;S.me=ls.get('cab.me.'+id,'A');
+ let gotMeta=false;
+ const timer=setTimeout(()=>{if(!gotMeta){S.board=null;renderBoard(true)}},10000);
+ $('app').innerHTML=`<section class="band"><div class="wrap"><p class="mut">Opening the board…</p></div></section>`;
+ S.unsub.push(store.watchBoard(id,meta=>{const first=!gotMeta;gotMeta=true;clearTimeout(timer);const wasLocked=S.board&&S.board.locked;S.board=meta;renderBoard(first||!meta||wasLocked!==(meta&&meta.locked))},pieces=>{S.pieces=pieces;if(gotMeta&&S.board)S.board.locked?renderPlan():renderBoard()}));
+ S.unsub.push(()=>clearTimeout(timer));
+}
+addEventListener('hashchange',route);
+
+/* ---------- reload-safe drafts ---------- */
+const hot=window.claude?.hot;
+function snap(){hot?.snapshot?.(()=>({sel:S.sel,drafts:S.drafts}))}
+function start(d){
+ if(d&&d.drafts){S.drafts=d.drafts;S.sel=d.sel||'who'}
+ let settled=false;
+ const go=db=>{if(settled)return;settled=true;S.db=db;S.mode=db?'db':'local';route()};
+ setTimeout(()=>go(null),12000);
+ if(window.claude?.use)window.claude.use('db').then(db=>go(db)).catch(()=>go(null));else go(null);
+}
+hot?.ready?hot.ready(start):start(hot?.data??{});
+
+addEventListener('claude:export',e=>{if(S.board)e.detail.setRows('#pz',P.map((d,i)=>({Piece:`${i+1}. ${d.n}`,Agreed:summary(d,S.pieces[d.k]),Status:stateOf(S.pieces[d.k]).t})))});
+}
+</script>
+</body>
+</html>

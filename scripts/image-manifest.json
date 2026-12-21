@@ -340,5 +340,77 @@
     "smallWidth": 760,
     "origKB": 1881.6,
     "webpKB": 45.4
+  },
+  "law_credibility.png": {
+    "webp": "/img/law_credibility.webp",
+    "webpSmall": "/img/law_credibility-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 551.5,
+    "webpKB": 137
+  },
+  "law_consultation.png": {
+    "webp": "/img/law_consultation.webp",
+    "webpSmall": "/img/law_consultation-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 459.2,
+    "webpKB": 69.2
+  },
+  "law_attorneys.png": {
+    "webp": "/img/law_attorneys.webp",
+    "webpSmall": "/img/law_attorneys-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 644.3,
+    "webpKB": 210.4
+  },
+  "law_booking.png": {
+    "webp": "/img/law_booking.webp",
+    "webpSmall": "/img/law_booking-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 572.3,
+    "webpKB": 162.5
+  },
+  "law_ai_receptionist.png": {
+    "webp": "/img/law_ai_receptionist.webp",
+    "webpSmall": "/img/law_ai_receptionist-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 523.5,
+    "webpKB": 127.3
+  },
+  "law_confidentiality.png": {
+    "webp": "/img/law_confidentiality.webp",
+    "webpSmall": "/img/law_confidentiality-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 463.6,
+    "webpKB": 89.6
+  },
+  "law_practice_areas.png": {
+    "webp": "/img/law_practice_areas.webp",
+    "webpSmall": "/img/law_practice_areas-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 499.6,
+    "webpKB": 85.6
+  },
+  "law_seo.png": {
+    "webp": "/img/law_seo.webp",
+    "webpSmall": "/img/law_seo-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 447.2,
+    "webpKB": 74.5
   }
 }
