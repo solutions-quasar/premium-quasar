@@ -183,12 +183,12 @@ function renderBreadcrumbs() {
 }
 
 const SERVICE_NAV_ITEMS = [
-  { key: 'websites',  icon: 'monitor',    title: { en: 'Professional & Bilingual Websites', fr: 'Sites Web Professionnels & Bilingues' }, desc: { en: 'Custom high-speed websites built to convert.', fr: 'Sites web sur mesure ultra-rapides conçus pour convertir.' } },
-  { key: 'apps',      icon: 'layout',     title: { en: 'Custom Web Apps & ERP', fr: 'Applications Web & ERP Sur Mesure' }, desc: { en: 'Tailored ERP, client portals and workflow automation.', fr: 'ERP sur mesure, portails clients et automatisation.' } },
-  { key: 'ai',        icon: 'database',   title: { en: 'AI Receptionists & Voice Agents', fr: 'Réceptionnistes IA & Agents Vocaux' }, desc: { en: '24/7 bilingual AI chat, voice agents and automation.', fr: 'Chat et agents vocaux IA bilingues 24/7 et automatisation.' } },
-  { key: 'marketing', icon: 'search',     title: { en: 'SEO & Google Ads Management', fr: 'SEO & Gestion Google Ads' }, desc: { en: 'Search engine optimization and targeted Google Ads.', fr: 'Référencement naturel et campagnes Google Ads ciblées.' } },
-  { key: 'seoGrowth', icon: 'zap',        title: { en: 'Website Redesign & Launch SEO', fr: 'Refonte de Site Web & SEO' }, desc: { en: 'Turn an existing website into a client acquisition tool.', fr: 'Transformez un site existant en outil d’acquisition.' } },
-  { key: 'mobile',    icon: 'smartphone', title: { en: 'Mobile App Development', fr: 'Applications Mobiles (iOS & Android)' }, desc: { en: 'Native and cross-platform mobile apps for businesses.', fr: 'Applications mobiles natives et multiplateformes.' } },
+  { key: 'websites',  icon: 'monitor',    title: { en: 'Professional Website Design', fr: 'Conception de site web' }, desc: { en: 'Fast, modern websites built to bring clients.', fr: 'Sites web professionnels rapides conçus pour convertir.' } },
+  { key: 'seoGrowth', icon: 'zap',        title: { en: 'Website Redesign & SEO', fr: 'Refonte de site web & SEO' }, desc: { en: 'Modernize an outdated site without losing momentum.', fr: 'Modernisez votre site web pour attirer plus de clients.' } },
+  { key: 'apps',      icon: 'layout',     title: { en: 'Custom Software & ERP', fr: 'Logiciels sur mesure & ERP' }, desc: { en: 'Tailored web apps, client portals and internal tools.', fr: 'Applications web, portails clients et outils internes.' } },
+  { key: 'ai',        icon: 'database',   title: { en: 'AI Automation & Assistants', fr: 'Automatisation IA & Assistants' }, desc: { en: '24/7 AI receptionists, voice agents and workflows.', fr: 'Réceptionnistes IA 24/7, agents vocaux et automatisations.' } },
+  { key: 'marketing', icon: 'search',     title: { en: 'SEO & Google Ads', fr: 'SEO & Google Ads' }, desc: { en: 'Rank on Google and capture high-intent leads.', fr: 'Référencement naturel et campagnes Google Ads ciblées.' } },
+  { key: 'mobile',    icon: 'smartphone', title: { en: 'Mobile App Development', fr: 'Applications mobiles' }, desc: { en: 'Custom iOS and Android apps for businesses.', fr: 'Applications iOS et Android sur mesure.' } },
 ];
 
 function renderHeader(routeKey, lang) {
@@ -1592,14 +1592,6 @@ function generateSitemap() {
   </url>`);
     }
   }
-  // Preserve standalone French landing page /website-redesign
-  urlBlocks.push(`  <url>
-    <loc>${BASE_URL}/website-redesign</loc>
-    <lastmod>${TODAY}</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>`);
-
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -1609,9 +1601,669 @@ ${urlBlocks.join('\n')}
   writeOut('sitemap.xml', xml);
 }
 
+function buildSeoGrowthPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Refonte de site web professionnel & SEO | Solutions Quasar'
+    : 'Website Redesign Services & SEO | Solutions Quasar';
+  const description = isFr
+    ? 'Modernisez votre site web avec une refonte rapide, professionnelle et optimisée pour Google. Demandez votre audit gratuit.'
+    : 'Transform your outdated website into a fast, modern, SEO-optimized website designed to attract more customers. Request your free website audit.';
+  const serviceName = isFr
+    ? 'Refonte de site web professionnel & SEO'
+    : 'Website Redesign Services & SEO';
+  const serviceType = isFr
+    ? 'Refonte site internet, modernisation site web et refonte SEO'
+    : 'Professional website redesign, business website redesign and SEO website redesign';
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const links = {
+    websites: ROUTES.websites[lang],
+    marketing: ROUTES.marketing[lang],
+    clients: ROUTES.clients[lang],
+    pricing: ROUTES.pricing[lang]
+  };
+
+  const copy = isFr ? {
+    heroTag: 'Refonte de site web & SEO',
+    heroH1: 'Refonte de site web pour attirer davantage de clients',
+    heroDesc: "Votre site actuel est lent, vieillissant ou ne génère pas assez de demandes ? Nous réalisons une refonte de site web professionnel rapide, moderne et structurée pour le référencement naturel.",
+    heroCta: 'Demander mon audit gratuit',
+    whyEyebrow: 'Diagnostic',
+    whyH2: 'Pourquoi refaire son site web ?',
+    whyIntro: `Une <strong>refonte site internet</strong> devient indispensable dès que votre présence en ligne freine vos ventes au lieu de les soutenir. Si vous lancez un tout nouveau projet, consultez plutôt notre page dédiée à la <a href="${links.websites}" class="ind-link">conception de site web professionnel</a>.`,
+    whyItems: [
+      { h3: 'Un design dépassé qui réduit la confiance', p: "Les visiteurs jugent votre sérieux en quelques secondes. Un site daté ou mal adapté au téléphone pousse vos prospects vers des concurrents plus crédibles." },
+      { h3: 'Des temps de chargement trop lents sur mobile', p: "Les thèmes lourds et les extensions accumulées ralentissent l'affichage, font grimper le taux de rebond et nuisent à la visibilité sur Google." },
+      { h3: 'Un parcours confus qui ne convertit pas', p: "Sans proposition de valeur claire ni appels à l'action directs, vos visiteurs quittent la page sans appeler ni demander de soumission." },
+      { h3: 'Une structure technique qui bloque le SEO', p: "Titres mal hiérarchisés, pages non indexées ou contenu trop générique empêchent les moteurs de recherche de comprendre clairement vos services." }
+    ],
+    benEyebrow: 'Impact commercial & opérationnel',
+    benH2: "Les bénéfices d'une refonte professionnelle",
+    benIntro: `Une <strong>modernisation site web</strong> bien exécutée transforme un coût fixe en véritable canal d'acquisition. Découvrez aussi des exemples concrets dans <a href="${links.clients}" class="ind-link">nos réalisations clients</a>.`,
+    benItems: [
+      { h3: 'Vitesse et performance technique mesurables', p: "Architecture légère codée sur mesure, images WebP optimisées et chargement rapide sur mobile comme sur ordinateur." },
+      { h3: 'Plus de demandes qualifiées', p: "Messages orientés client, pages de services structurées et formulaires sécurisés conçus pour convertir vos visiteurs en appels et rendez-vous." },
+      { h3: 'Fondations SEO prêtes pour la croissance', p: "Balisage sémantique H1–H3, données structurées JSON-LD, architecture bilingue propre et suivi GA4 + Search Console dès le lancement." },
+      { h3: 'Un outil évolutif et simple à faire grandir', p: "Ajoutez facilement de nouvelles pages de services, des campagnes Google Ads ou un assistant IA au fil de votre croissance." }
+    ],
+    seoEyebrow: 'Migration sécurisée',
+    seoH2: 'Comment préserver son référencement lors d’une refonte ?',
+    seoIntro: `Une <strong>refonte SEO</strong> demande une méthode rigoureuse. Aucun prestataire sérieux ne peut garantir le maintien exact de chaque position sur Google — l'algorithme évolue en continu — mais un protocole technique strict réduit fortement les risques de perte de trafic et renforce votre potentiel organique. Pour aller plus loin en acquisition, explorez nos services <a href="${links.marketing}" class="ind-link">SEO & Google Ads</a>.`,
+    seoItems: [
+      { h3: 'Inventaire complet des URLs existantes', p: "Nous recensons vos pages indexées et vos pages les plus visitées avant toute modification afin de ne laisser aucune adresse importante en erreur 404." },
+      { h3: 'Plan de redirections permanentes 301', p: "Chaque ancienne URL qui change est redirigée en 301 vers sa page équivalente la plus pertinente pour transmettre un maximum de signaux aux moteurs de recherche." },
+      { h3: 'Préservation et amélioration du contenu clé', p: "Nous conservons les sujets qui génèrent déjà des impressions tout en clarifiant les titres, les ancres internes et les données structurées." },
+      { h3: 'Suivi post-lancement dans Search Console', p: "Soumission immédiate du nouveau sitemap XML, vérification de l'indexation et bilan à 30 jours pour corriger rapidement toute anomalie." }
+    ],
+    procEyebrow: 'Méthode claire',
+    procH2: 'Notre processus de refonte',
+    procIntro: "Un déroulement structuré en quatre étapes, sans surprise ni jargon technique, de l'audit initial jusqu'au suivi après mise en ligne.",
+    procSteps: [
+      { h3: 'Audit gratuit & inventaire SEO', p: "Analyse de votre site actuel : vitesse mobile, structure des pages, URLs indexées, points de friction et priorités de conversion." },
+      { h3: 'Architecture, rédaction & design', p: "Définition de l'arborescence, des textes orientés clients et d'un design sur mesure fidèle à votre positionnement." },
+      { h3: 'Développement, 301 & tests', p: "Intégration rapide, mise en place des redirections 301, tests multi-appareils, formulaires anti-pourriel et configuration GA4 / Search Console." },
+      { h3: 'Mise en ligne & bilan à 30 jours', p: "Déploiement sans coupure inutile, soumission du sitemap et revue des performances 30 jours après le lancement." }
+    ],
+    costEyebrow: 'Tarification transparente',
+    costH2: 'Combien coûte une refonte de site web ?',
+    costIntro: `Le <strong>prix d'une refonte de site web</strong> dépend du nombre de pages de services, des besoins bilingues et des options d'acquisition (SEO avancé, Google Search Ads). Voici nos tarifs fixes réels — ou consultez la <a href="${links.pricing}" class="ind-link">grille complète de nos tarifs</a>.`,
+    faqEyebrow: 'Questions courantes',
+    faqH2: 'Questions fréquentes',
+    faqs: [
+      { q: 'Vais-je perdre mon référencement Google pendant la refonte ?', a: "Aucune agence honnête ne peut promettre des positions garanties sur Google, car les moteurs ajustent leurs classements à chaque mise à jour. En revanche, notre protocole de refonte SEO (inventaire d'URLs, redirections 301, conservation des contenus stratégiques et suivi Search Console) limite fortement les fluctuations et pose des bases plus solides sur le long terme." },
+      { q: 'Combien de temps prend une refonte de site web professionnel ?', a: "Selon le nombre de pages et la rapidité de validation des contenus, une refonte complète se réalise généralement en quelques semaines, avec un calendrier clair défini dès le départ." },
+      { q: 'Que comprend le tarif de base d’une refonte ?', a: "Le forfait de base inclut la refonte bilingue complète, la structure technique SEO de lancement, jusqu'à 20 redirections 301, la configuration de Google Search Console et GA4, ainsi qu'un bilan à 30 jours. Les pages de services additionnelles et campagnes Google Ads sont en option à prix fixe." },
+      { q: 'Puis-je conserver mon nom de domaine et mes courriels actuels ?', a: "Oui. Votre nom de domaine et vos boîtes courriel existantes restent intacts ; nous coordonnons la bascule DNS proprement pour éviter toute interruption de messagerie." },
+      { q: 'Proposez-vous un audit avant de m’engager ?', a: "Oui. Vous pouvez demander un audit gratuit via le formulaire ci-dessous : nous passons en revue votre site actuel et vous présentons les améliorations prioritaires sans engagement." }
+    ]
+  } : {
+    heroTag: 'Website Redesign & SEO',
+    heroH1: 'Website Redesign Services That Turn Visitors Into Customers',
+    heroDesc: 'Already have a website that feels outdated, loads slowly, or fails to bring consistent leads? We deliver a fast, professional website redesign engineered for search visibility and conversions.',
+    heroCta: 'Request Your Free Website Audit',
+    whyEyebrow: 'Diagnosis',
+    whyH2: 'Why redesign your website?',
+    whyIntro: `A <strong>business website redesign</strong> becomes essential when your current site holds back revenue instead of supporting it. Launching from scratch? Explore our dedicated <a href="${links.websites}" class="ind-link">professional website design services</a>.`,
+    whyItems: [
+      { h3: 'An outdated design that erodes trust', p: 'Prospects evaluate your credibility in seconds. A dated layout or clunky mobile experience quietly pushes qualified buyers toward competitors.' },
+      { h3: 'Slow mobile load times and template bloat', p: 'Heavy themes and stacked plugins slow down page rendering, increase bounce rates, and hold back organic search performance.' },
+      { h3: 'Weak messaging and unclear conversion paths', p: 'When visitors cannot immediately see what you do or how to contact you, traffic fails to turn into calls, quotes, or booked consultations.' },
+      { h3: 'Technical SEO gaps limiting visibility', p: 'Missing heading hierarchy, unindexed pages, or generic copy prevent Google from matching your site to high-intent commercial searches.' }
+    ],
+    benEyebrow: 'Commercial & Operational Impact',
+    benH2: 'The benefits of a professional website redesign',
+    benIntro: `Partnering with a custom <strong>website redesign company</strong> turns a static brochure into a measurable lead channel. See live examples of our builds in <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    benItems: [
+      { h3: 'Fast load times and lean architecture', p: 'Custom-coded pages, optimized WebP assets, and clean mobile performance built for real-world browsing speed.' },
+      { h3: 'Higher-converting user journeys', p: 'Clear value propositions, focused service pages, and frictionless contact and booking paths designed to generate qualified inquiries.' },
+      { h3: 'Clean technical SEO foundations', p: 'Proper H1–H3 structure, JSON-LD structured data, bilingual-ready architecture, and GA4 + Search Console tracking from day one.' },
+      { h3: 'Built to grow with your business', p: 'Easily add dedicated service pages, Google Search campaigns, or AI assistants without rebuilding your entire site.' }
+    ],
+    seoEyebrow: 'Safe Migration',
+    seoH2: 'How to protect your SEO during a website redesign',
+    seoIntro: `An <strong>SEO website redesign</strong> requires disciplined technical migration. No honest agency can guarantee that every Google ranking will stay identical—search algorithms fluctuate continuously—but rigorous migration practices minimize traffic risk and build stronger long-term visibility. To accelerate acquisition further, explore our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a>.`,
+    seoItems: [
+      { h3: 'Full inventory of existing URLs', p: 'We audit every indexed page and top-performing URL before changing anything so valuable links and pages never break into 404 errors.' },
+      { h3: 'Permanent 301 redirect mapping', p: 'Every changed URL is mapped with a permanent 301 redirect to its closest new equivalent to preserve equity and guide search crawlers cleanly.' },
+      { h3: 'Preserving and strengthening core content', p: 'We keep the topics already earning search impressions while sharpening titles, internal anchor text, and structured metadata.' },
+      { h3: 'Post-launch Search Console monitoring', p: 'Immediate XML sitemap submission, indexing checks, and a 30-day review to catch crawl issues early and measure conversion performance.' }
+    ],
+    procEyebrow: 'Clear Methodology',
+    procH2: 'Our website redesign process',
+    procIntro: 'A structured four-step workflow designed for clarity, speed, and zero unnecessary downtime—from your free audit to post-launch review.',
+    procSteps: [
+      { h3: 'Free audit & SEO inventory', p: 'We review your current site’s mobile speed, page structure, indexed URLs, and conversion bottlenecks to map clear priorities.' },
+      { h3: 'Structure, copy & custom design', p: 'We plan the new sitemap, sharpen commercial messaging, and design a clean, modern layout aligned with your brand.' },
+      { h3: 'Custom build, 301s & QA', p: 'We code the new pages, configure 301 redirects, test across devices, and wire up secure forms, GA4, and Search Console.' },
+      { h3: 'Launch & 30-day review', p: 'Smooth DNS cutover, sitemap submission, and a 30-day snapshot reviewing search visibility and incoming leads.' }
+    ],
+    costEyebrow: 'Transparent Fixed Pricing',
+    costH2: 'How much does a website redesign cost?',
+    costIntro: `Your <strong>website redesign cost</strong> depends on the number of dedicated service pages and whether you add paid search or extra integrations. Below are our real fixed prices—or view our complete <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    faqEyebrow: 'Common Questions',
+    faqH2: 'Frequently Asked Questions',
+    faqs: [
+      { q: 'Will a website redesign hurt my Google rankings?', a: 'No responsible agency can promise guaranteed Google rankings, as search results naturally shift after structural updates. However, following strict SEO website redesign practices—URL audits, 301 redirect mapping, clean metadata, and Search Console monitoring—minimizes disruption and sets up stronger long-term performance.' },
+      { q: 'How long does a professional website redesign take?', a: 'Depending on the number of pages and content review turnaround, most business website redesigns are completed within a few weeks on a clear milestone schedule.' },
+      { q: 'What is included in the base website redesign package?', a: 'The base package includes a custom bilingual redesign, launch technical SEO, up to 20 permanent 301 redirects, Google Search Console and GA4 setup, and a 30-day post-launch check. Extra service pages and Google Search Ads are optional at fixed prices.' },
+      { q: 'Do I keep my existing domain name and business emails?', a: 'Yes. Your domain and email accounts stay intact—we coordinate the DNS switch carefully so your inbox experiences zero downtime.' },
+      { q: 'Can I get a website audit before committing?', a: 'Yes. Request a free website audit using the form below and we will review your current site’s speed, SEO structure, and conversion opportunities with no obligation.' }
+    ]
+  };
+
+  const offerKeys = ['site_launch', 'site_service_page', 'domain', 'mailbox', 'ads_search'];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero_bg_marketing.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
+      <div class="container">
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
+          <h2>${esc(copy.whyH2)}</h2>
+          <p>${copy.whyIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.benEyebrow)}</span>
+          <h2>${esc(copy.benH2)}</h2>
+          <p>${copy.benIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.benItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
+          <h2>${esc(copy.seoH2)}</h2>
+          <p>${copy.seoIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.seoItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.procEyebrow)}</span>
+          <h2>${esc(copy.procH2)}</h2>
+          <p>${esc(copy.procIntro)}</p>
+        </div>
+        <ol class="ind-steps">
+          ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
+        </ol>
+      </div>
+    </section>
+
+    <section class="of-section ind-alt" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
+          <h2>${esc(copy.costH2)}</h2>
+          <p>${copy.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('seoGrowth', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.seoGrowth[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'seoGrowth',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_marketing.png',
+    preloadImg: webpUrl('hero_bg_marketing.png'),
+    needsOfferJs: true,
+    schemas,
+    mainHtml
+  });
+}
+
+function buildWebsitesPage(lang) {
+  const isFr = lang === 'fr';
+  const title = isFr
+    ? 'Conception de sites web professionnels | Solutions Quasar'
+    : 'Small Business Web Design Services | Solutions Quasar';
+  const description = isFr
+    ? 'Faites concevoir un site web professionnel, rapide et optimisé pour Google. Transformez vos visiteurs en clients avec Solutions Quasar.'
+    : 'Custom website design for businesses. Get a fast, professional, SEO-optimized website built to attract customers and grow your business.';
+  const serviceName = isFr
+    ? 'Conception de sites web professionnels'
+    : 'Small Business Web Design Services';
+  const serviceType = isFr
+    ? 'Création de site web, conception de site internet, site web sur mesure et site web bilingue pour PME'
+    : 'Small business website design, professional website design, custom website design and SEO-friendly bilingual web design';
+
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: 'Services', url: `${ROUTES.home[lang]}#services` },
+    { name: serviceName }
+  ];
+
+  const links = {
+    redesign: ROUTES.seoGrowth[lang],
+    pricing: ROUTES.pricing[lang],
+    seo: ROUTES.marketing[lang],
+    clients: ROUTES.clients[lang],
+    plumbers: ROUTES.ind_plumbers ? ROUTES.ind_plumbers[lang] : (isFr ? '/fr/sites-web/plombiers.html' : '/websites/plumbers.html')
+  };
+
+  const copy = isFr ? {
+    heroTag: 'Création de site web sur mesure',
+    heroH1: 'Conception de sites web professionnels qui attirent des clients',
+    heroDesc: "Nous réalisons la création de site web rapide, clair et bilingue conçu pour les entreprises qui veulent gagner en crédibilité et recevoir des demandes qualifiées chaque semaine.",
+    heroCta: 'Réserver un appel découverte',
+    whyEyebrow: 'Enjeu commercial',
+    whyH2: 'Pourquoi investir dans un site web professionnel ?',
+    whyIntro: `Avant de vous appeler ou de demander un devis, vos futurs clients consultent votre site sur leur téléphone. Une <strong>conception de site internet</strong> soignée transforme cette première impression en avantage commercial immédiat. Vous avez déjà un site qui freine vos résultats ? Consultez notre page <a href="${links.redesign}" class="ind-link">refonte de site web & SEO</a>.`,
+    whyItems: [
+      { h3: 'Crédibilité immédiate dès les premières secondes', p: "Un design propre, moderne et aligné sur la qualité réelle de votre entreprise rassure vos prospects avant même le premier appel." },
+      { h3: 'Expérience fluide sur téléphone', p: "La majorité des visiteurs naviguent sur mobile. Vos services, votre numéro et votre formulaire restent lisibles et accessibles en un geste." },
+      { h3: 'Indépendance face aux modèles génériques', p: "Pas de thème lourd identique à vos concurrents ni d'extensions fragiles : votre site web sur mesure reste rapide, fiable et durable." },
+      { h3: 'Vitrine active 24 heures sur 24', p: "Votre site répond aux questions essentielles, présente vos offres clairement et capte des demandes même en dehors de vos heures d'ouverture." }
+    ],
+    svcEyebrow: 'Notre savoir-faire',
+    svcH2: 'Notre service de conception de sites web sur mesure',
+    svcIntro: "Chaque <strong>site web pour PME</strong> que nous bâtissons est conçu autour de vos clients et de votre rentabilité — pas autour de jargon technique.",
+    svcFeatures: [
+      {
+        image: 'feat_web_arch.png',
+        tag: 'Site web sur mesure',
+        h3: 'Une architecture claire, rapide et taillée pour votre activité',
+        p: "Nous concevons une structure sur mesure qui met vos services les plus rentables au premier plan, avec un code léger qui s'affiche quasi instantanément.",
+        bullets: [
+          'Design original fidèle à votre image de marque',
+          'Pages dédiées à vos services prioritaires',
+          'Hébergement géré sécurisé avec certificat HTTPS inclus'
+        ]
+      },
+      {
+        image: 'feat_web_mobile.png',
+        tag: 'Avantage inclus',
+        h3: 'Site web bilingue français et anglais inclus dès le départ',
+        p: "Le bilinguisme n'est pas une option complexe à bricoler plus tard : chaque page dispose de sa propre version française et anglaise pour élargir votre clientèle sans friction.",
+        bullets: [
+          'Pages indépendantes en français et en anglais (URLs distinctes)',
+          'Changement de langue instantané pour vos visiteurs',
+          'Adapté autant aux entreprises locales que multi-marchés'
+        ]
+      }
+    ],
+    seoEyebrow: 'Visibilité organique',
+    seoH2: 'Des sites web optimisés pour Google',
+    seoIntro: `Une bonne <strong>création de site web</strong> commence par des fondations propres que les moteurs de recherche comprennent sans effort. Nous ne promettons jamais de positions garanties sur Google, mais nous mettons en place les meilleures pratiques techniques dès le lancement. Pour accélérer davantage votre acquisition, explorez nos services <a href="${links.seo}" class="ind-link">SEO & Google Ads</a>.`,
+    seoItems: [
+      { h3: 'Hiérarchie sémantique propre', p: "Titres H1–H3 structurés, balises méta uniques et contenu orienté vers les recherches réelles de vos clients." },
+      { h3: 'Vitesse et images optimisées', p: "Images WebP légères, CSS optimisé et temps de chargement courts pour offrir une expérience fluide sur mobile." },
+      { h3: 'Données structurées & indexation', p: "Balisage JSON-LD, sitemap XML automatique, Google Search Console et GA4 configurés dès la mise en ligne." },
+      { h3: 'Pages adaptées à votre secteur', p: `Nous créons aussi des architectures spécialisées par métier — par exemple notre offre de <a href="${links.plumbers}" class="ind-link">sites web pour plombiers</a>.` }
+    ],
+    convEyebrow: 'Orientation résultats',
+    convH2: 'Des sites web conçus pour générer des clients',
+    convIntro: "Un beau site qui ne produit pas d'appels ne remplit pas sa mission. Chaque section est pensée pour guider le visiteur vers une prise de contact simple et rapide.",
+    convItems: [
+      { h3: 'Proposition de valeur claire dès le premier écran', p: "Vos visiteurs comprennent immédiatement ce que vous faites, pour qui et comment démarrer avec vous." },
+      { h3: 'Appels à l’action directs et visibles', p: "Appel en un clic sur mobile, formulaire de demande protégé contre le pourriel et réservation d'appel découverte intégrée." },
+      { h3: 'Évolutif vers la prise de rendez-vous et l’IA', p: "Ajoutez quand vous le souhaitez un assistant IA 24/7 ou un lien direct avec votre agenda et votre gestion de prospects." }
+    ],
+    convCta: 'Réserver un appel découverte',
+    procEyebrow: 'Déroulement simple',
+    procH2: 'Notre processus de création',
+    procIntro: "Quatre étapes claires pour lancer votre site web professionnel sans perdre de temps en allers-retours inutiles.",
+    procSteps: [
+      { h3: 'Appel découverte & objectifs', p: "Nous clarifions vos services prioritaires, votre clientèle cible et les actions que vous attendez de votre site." },
+      { h3: 'Structure, textes & maquette', p: "Nous rédigeons un message clair axé sur vos bénéfices clients et préparons un design sur mesure à votre image." },
+      { h3: 'Développement bilingue & SEO', p: "Codage rapide, versions FR/EN indépendantes, formulaires sécurisés, optimisation mobile et configuration Search Console / GA4." },
+      { h3: 'Mise en ligne & bilan à 30 jours', p: "Déploiement complet, vérification de l'indexation et premier point 30 jours après le lancement." }
+    ],
+    costEyebrow: 'Prix fixes sans surprise',
+    costH2: 'Combien coûte un site web professionnel ?',
+    costIntro: `Nos tarifs sont transparents et connus avant de commencer. Consultez les options ci-dessous ou parcourez l'ensemble de <a href="${links.pricing}" class="ind-link">nos tarifs détaillés</a>.`,
+    workEyebrow: 'Projets en ligne',
+    workH2: 'Nos réalisations',
+    workIntro: `Voici des plateformes et sites web réels conçus pour nos clients. Vous pouvez aussi parcourir toute notre page <a href="${links.clients}" class="ind-link">Nos réalisations</a>.`,
+    faqEyebrow: 'Questions courantes',
+    faqH2: 'Questions fréquentes',
+    faqs: [
+      { q: 'Le bilinguisme français et anglais est-il vraiment inclus ?', a: "Oui. Votre site web sur mesure est livré avec des pages indépendantes en français et en anglais (URLs distinctes et balises hreflang), afin de servir vos clients dans les deux langues et d'être compréhensible par Google en FR comme en EN." },
+      { q: 'Quelle est la différence avec un modèle WordPress ou Wix ?', a: "Au lieu d'empiler un thème générique et des dizaines d'extensions qui ralentissent le site et demandent des mises à jour constantes, nous livrons un site léger, codé sur mesure, rapide sur mobile et bâti sur des bases SEO propres." },
+      { q: 'Puis-je ajouter d’autres pages de services ou du marketing plus tard ?', a: "Oui. Vous pouvez commencer avec le socle essentiel et ajouter des pages de services dédiées, des campagnes Google Ads ou un assistant IA au fur et à mesure de votre croissance." },
+      { q: 'Suis-je propriétaire de mon site et de mon nom de domaine ?', a: "Oui. Votre nom de domaine et les livrables personnalisés créés pour votre entreprise vous appartiennent." },
+      { q: 'Comment démarrer mon projet de création de site web ?', a: "Réservez simplement un appel découverte via le formulaire ci-dessous : nous faisons le point sur vos objectifs et vous proposons un plan clair à prix fixe." }
+    ]
+  } : {
+    heroTag: 'Custom Website Design',
+    heroH1: 'Professional Web Design That Turns Visitors Into Customers',
+    heroDesc: 'We deliver custom small business website design that loads fast, looks credible on every screen, includes built-in bilingual pages, and is structured to attract qualified inquiries.',
+    heroCta: 'Book a Discovery Call',
+    whyEyebrow: 'Business Case',
+    whyH2: 'Why invest in a professional website?',
+    whyIntro: `Before calling or requesting a quote, prospective customers inspect your website on their phone. Strong <strong>professional website design</strong> turns that first impression into a clear competitive edge. Already have an older site holding you back? See our <a href="${links.redesign}" class="ind-link">website redesign & SEO services</a>.`,
+    whyItems: [
+      { h3: 'Instant credibility in the first five seconds', p: 'A clean, modern presentation aligned with the real quality of your work builds trust before a prospect ever picks up the phone.' },
+      { h3: 'Effortless mobile experience', p: 'Most buyers browse on phones. Your core services, phone number, and quote request stay readable and reachable in one tap.' },
+      { h3: 'No bloated templates or fragile plugins', p: 'Unlike off-the-shelf themes shared by hundreds of competitors, custom website design stays fast, secure, and reliable.' },
+      { h3: 'A 24/7 digital storefront', p: 'Your website answers key buyer questions, clarifies your offer, and captures leads even after business hours.' }
+    ],
+    svcEyebrow: 'What We Build',
+    svcH2: 'Our custom website design service',
+    svcIntro: 'Our <strong>website design services</strong> focus on business outcomes—clarity, speed, and qualified leads—not technical jargon.',
+    svcFeatures: [
+      {
+        image: 'feat_web_arch.png',
+        tag: 'Custom Website Design',
+        h3: 'Tailored structure built around your highest-value services',
+        p: 'We design and code your site from the ground up so your core offers stand out immediately and every page loads smoothly on desktop and mobile.',
+        bullets: [
+          'Original brand-aligned visual design',
+          'Dedicated pages for your priority services',
+          'Managed HTTPS hosting with built-in security headers'
+        ]
+      },
+      {
+        image: 'feat_web_mobile.png',
+        tag: 'Included Advantage',
+        h3: 'Bilingual website design (English & French) included from day one',
+        p: 'Bilingual capability is built in cleanly—not bolted on as an afterthought. Each language gets its own indexable pages so you can serve more customers effortlessly.',
+        bullets: [
+          'Independent English and French URLs with clean hreflang setup',
+          'One-click language switching for visitors',
+          'Ready to support regional and broader markets alike'
+        ]
+      }
+    ],
+    seoEyebrow: 'Search Visibility',
+    seoH2: 'SEO-friendly websites built for Google',
+    seoIntro: `Effective <strong>SEO-friendly web design</strong> starts with clean code and clear page structure that search engines can crawl and understand easily. We never promise guaranteed rankings, but we put solid technical SEO in place from launch. Want ongoing acquisition? Explore our <a href="${links.seo}" class="ind-link">SEO & Google Ads services</a>.`,
+    seoItems: [
+      { h3: 'Clear heading and content hierarchy', p: 'Structured H1–H3 headings, unique titles and meta descriptions, and copy written around real customer search intent.' },
+      { h3: 'Fast loading and optimized media', p: 'Lightweight WebP imagery and lean CSS keep mobile load times fast and reduce visitor drop-off.' },
+      { h3: 'Structured data & analytics ready', p: 'Schema.org JSON-LD markup, automatic XML sitemap, Google Search Console, and GA4 tracking configured at launch.' },
+      { h3: 'Industry-focused website structures', p: `We also craft trade-specific layouts—for example, our dedicated <a href="${links.plumbers}" class="ind-link">websites for plumbers</a>.` }
+    ],
+    convEyebrow: 'Conversion Focus',
+    convH2: 'Websites built to generate customers',
+    convIntro: 'Design only pays off when it brings real inquiries. Every page guides visitors smoothly from discovery to calling, booking, or requesting a quote.',
+    convItems: [
+      { h3: 'Clear value proposition above the fold', p: 'Visitors immediately understand what you offer, who you help, and what step to take next.' },
+      { h3: 'Frictionless calls, forms & bookings', p: 'Tap-to-call on mobile, spam-protected inquiry forms, and direct discovery call booking built right in.' },
+      { h3: 'Ready to connect with AI & operations', p: 'Easily add a 24/7 AI assistant, calendar booking, or custom ERP workflows whenever your business is ready.' }
+    ],
+    convCta: 'Book a Discovery Call',
+    procEyebrow: 'Simple Workflow',
+    procH2: 'Our website creation process',
+    procIntro: 'Four straightforward steps from your discovery call to launch—clear milestones, direct communication, and zero guesswork.',
+    procSteps: [
+      { h3: 'Discovery call & goals', p: 'We align on your priority services, ideal customers, and the concrete inquiries your website should generate.' },
+      { h3: 'Messaging & custom design', p: 'We structure customer-focused copy and craft a clean, modern layout tailored to your brand.' },
+      { h3: 'Custom bilingual build & SEO', p: 'Fast custom coding, independent EN/FR pages, mobile testing, secure forms, and Search Console / GA4 setup.' },
+      { h3: 'Launch & 30-day check-in', p: 'Smooth launch, sitemap submission, and a 30-day review of indexing and incoming leads.' }
+    ],
+    costEyebrow: 'Transparent Fixed Pricing',
+    costH2: 'How much does a professional website cost?',
+    costIntro: `You know the exact fixed price before we begin. Review the website options below or explore our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    workEyebrow: 'Live Projects',
+    workH2: 'Our client work',
+    workIntro: `Explore real websites and custom platforms we have built for clients, or browse the complete <a href="${links.clients}" class="ind-link">Our Work portfolio</a>.`,
+    faqEyebrow: 'Common Questions',
+    faqH2: 'Frequently Asked Questions',
+    faqs: [
+      { q: 'Is bilingual website design really included?', a: 'Yes. Your custom website is delivered with independent English and French pages, clean URLs, and reciprocal hreflang tags so both visitors and search engines get a seamless experience.' },
+      { q: 'How is this different from a generic WordPress or Wix template?', a: 'Instead of stacking heavy themes and dozens of plugins that slow down your site and break on updates, we build a lean, custom-coded website designed for speed, security, and clean SEO foundations.' },
+      { q: 'Can I add extra service pages or Google Ads later?', a: 'Yes. You can start with the core website package and add dedicated service pages, Google Search campaigns, or an AI receptionist whenever your business grows.' },
+      { q: 'Do I own my domain name and website deliverables?', a: 'Yes. Your domain name and the custom deliverables built for your business belong to you.' },
+      { q: 'How do we get started?', a: 'Book a discovery call using the form below. We will review your goals and share a clear fixed-price plan with no obligation.' }
+    ]
+  };
+
+  const offerKeys = ['site_launch', 'site_service_page', 'domain', 'mailbox'];
+  const clientCards = CONFIG.clientsPage.showcase.items.map(c => `
+    <article class="service-card">
+      <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" class="service-image-header" tabindex="-1" aria-hidden="true">
+        ${imgTag(c.image, { alt: `${c.title} — ${tr(c.desc, lang)}`, sizes: '(max-width:768px) 100vw, 420px' })}
+      </a>
+      <div class="service-content">
+        <h3 style="margin-bottom:0.5rem;font-size:1.35rem;"><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${esc(c.title)}</a></h3>
+        <p class="text-gold" style="margin-bottom:0.75rem;font-weight:500;">${esc(tr(c.desc, lang))}</p>
+        <p class="text-muted" style="margin-bottom:1.25rem;">${esc(tr(c.detail, lang))}</p>
+        <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--gold);font-weight:600;font-size:0.85rem;text-transform:uppercase;letter-spacing:0.05em;display:inline-flex;align-items:center;gap:0.5rem;margin-top:auto;">
+          ${isFr ? 'Voir le projet en ligne' : 'View Live Project'} ${ICONS.arrow}
+        </a>
+      </div>
+    </article>`).join('');
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg" style="background-image:url('${webpUrl('hero_bg_websites.png')}');padding-top:calc(var(--header-height) + 4.5rem);padding-bottom:4.5rem;min-height:72vh;display:flex;align-items:center;text-align:left;">
+      <div class="container">
+        <div style="max-width:820px;">
+          <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
+          <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
+          <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
+          <a href="#contact" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.whyEyebrow)}</span>
+          <h2>${esc(copy.whyH2)}</h2>
+          <p>${copy.whyIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="feature-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.svcEyebrow)}</span>
+          <h2>${esc(copy.svcH2)}</h2>
+          <p>${copy.svcIntro}</p>
+        </div>
+        ${copy.svcFeatures.map(f => `
+          <div class="feature-row">
+            <div class="feature-text">
+              <span class="uppercase text-gold" style="margin-bottom:0.5rem;display:block;">${esc(f.tag)}</span>
+              <h3 style="font-size:var(--h3);margin-bottom:1.1rem;">${esc(f.h3)}</h3>
+              <p class="text-muted" style="margin-bottom:1rem;">${esc(f.p)}</p>
+              <ul style="list-style:none;margin-top:1.25rem;">
+                ${f.bullets.map(b => `<li style="margin-bottom:0.5rem;color:var(--text-main);">✓ ${esc(b)}</li>`).join('')}
+              </ul>
+            </div>
+            <div class="feature-image-wrapper">
+              ${imgTag(f.image, { alt: f.h3, sizes: '(max-width:768px) 100vw, 560px' })}
+            </div>
+          </div>`).join('')}
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.seoEyebrow)}</span>
+          <h2>${esc(copy.seoH2)}</h2>
+          <p>${copy.seoIntro}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.seoItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${it.p}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.convEyebrow)}</span>
+          <h2>${esc(copy.convH2)}</h2>
+          <p>${esc(copy.convIntro)}</p>
+        </div>
+        <div class="ind-grid">
+          ${copy.convItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+        <div style="margin-top:2rem;">
+          <a href="#contact" class="btn-primary" style="margin-top:0;">${esc(copy.convCta)} ${ICONS.arrow}</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.procEyebrow)}</span>
+          <h2>${esc(copy.procH2)}</h2>
+          <p>${esc(copy.procIntro)}</p>
+        </div>
+        <ol class="ind-steps">
+          ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
+        </ol>
+      </div>
+    </section>
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(copy.costEyebrow)}</span>
+          <h2>${esc(copy.costH2)}</h2>
+          <p>${copy.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.workEyebrow)}</span>
+          <h2>${esc(copy.workH2)}</h2>
+          <p>${copy.workIntro}</p>
+        </div>
+        <div class="services-grid">${clientCards}</div>
+      </div>
+    </section>
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head">
+          <span class="uppercase text-gold">${esc(copy.faqEyebrow)}</span>
+          <h2>${esc(copy.faqH2)}</h2>
+        </div>
+        <div class="ind-faq">
+          ${copy.faqs.map(f => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    ${renderRelatedServices('websites', lang)}
+    ${renderContactSection(lang)}`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: serviceName,
+      serviceType,
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.websites[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: copy.faqs.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'websites',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_websites.png',
+    preloadImg: webpUrl('hero_bg_websites.png'),
+    needsOfferJs: true,
+    schemas,
+    mainHtml
+  });
+}
+
 function main() {
   const homeOnly = process.argv.includes('--home-only');
+  const seoGrowthOnly = process.argv.includes('--seo-growth-only');
+  const websitesOnly = process.argv.includes('--websites-only');
   let count = 0;
+
+  if (websitesOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.websites[fileProp], buildWebsitesPage(lang)); count++;
+    }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} websites pages only (websites.html & fr/sites-web.html)`);
+    return;
+  }
+
+  if (seoGrowthOnly) {
+    for (const lang of ['en', 'fr']) {
+      const fileProp = lang === 'en' ? 'enFile' : 'frFile';
+      writeOut(ROUTES.seoGrowth[fileProp], buildSeoGrowthPage(lang)); count++;
+    }
+    generateSitemap();
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} seo-growth pages (seo-growth.html & fr/refonte-seo.html) + sitemap.xml`);
+    return;
+  }
 
   for (const lang of ['en', 'fr']) {
     const fileProp = lang === 'en' ? 'enFile' : 'frFile';
@@ -1624,6 +2276,14 @@ function main() {
     writeOut(ROUTES.terms[fileProp], buildLegalPage('terms', lang)); count++;
 
     for (const sp of SERVICE_PAGES) {
+      if (sp.routeKey === 'websites') {
+        writeOut(ROUTES.websites[fileProp], buildWebsitesPage(lang)); count++;
+        continue;
+      }
+      if (sp.routeKey === 'seoGrowth') {
+        writeOut(ROUTES.seoGrowth[fileProp], buildSeoGrowthPage(lang)); count++;
+        continue;
+      }
       writeOut(ROUTES[sp.routeKey][fileProp], buildServicePage({
         routeKey: sp.routeKey,
         lang,
