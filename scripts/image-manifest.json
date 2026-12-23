@@ -412,5 +412,68 @@
     "smallWidth": 960,
     "origKB": 447.2,
     "webpKB": 74.5
+  },
+  "hero_bg_save_time.png": {
+    "webp": "/img/hero_bg_save_time.webp",
+    "webpSmall": "/img/hero_bg_save_time-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 493.6,
+    "webpKB": 93.9
+  },
+  "hero_bg_quebec.png": {
+    "webp": "/img/hero_bg_quebec.webp",
+    "webpSmall": "/img/hero_bg_quebec-800.webp",
+    "width": 1344,
+    "height": 756,
+    "smallWidth": 960,
+    "origKB": 504.5,
+    "webpKB": 98.2
+  },
+  "client_donhelvey.png": {
+    "webp": "/img/client_donhelvey.webp",
+    "webpSmall": "/img/client_donhelvey-800.webp",
+    "width": 1000,
+    "height": 438,
+    "smallWidth": 760,
+    "origKB": 836.4,
+    "webpKB": 40.7
+  },
+  "client_sabrina.png": {
+    "webp": "/img/client_sabrina.webp",
+    "webpSmall": "/img/client_sabrina-800.webp",
+    "width": 1000,
+    "height": 453,
+    "smallWidth": 760,
+    "origKB": 773.1,
+    "webpKB": 30.6
+  },
+  "client_carine.png": {
+    "webp": "/img/client_carine.webp",
+    "webpSmall": "/img/client_carine-800.webp",
+    "width": 1000,
+    "height": 438,
+    "smallWidth": 760,
+    "origKB": 974.8,
+    "webpKB": 51.6
+  },
+  "client_echangerie.png": {
+    "webp": "/img/client_echangerie.webp",
+    "webpSmall": "/img/client_echangerie-800.webp",
+    "width": 1000,
+    "height": 594,
+    "smallWidth": 760,
+    "origKB": 571.7,
+    "webpKB": 64.8
+  },
+  "client_dgl.png": {
+    "webp": "/img/client_dgl.webp",
+    "webpSmall": "/img/client_dgl-800.webp",
+    "width": 1000,
+    "height": 625,
+    "smallWidth": 760,
+    "origKB": 966.2,
+    "webpKB": 90.3
   }
 }

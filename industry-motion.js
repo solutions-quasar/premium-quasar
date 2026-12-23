@@ -42,8 +42,8 @@
   if (!cta || !heroBtn || !('IntersectionObserver' in window)) return;
   var demoBtns = document.querySelector('.ind-demo-btns');
   var still = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var heroOn = true, contactOn = false, demoOn = false, ready = false, flight = null;
-  var want = function () { return !heroOn && !contactOn && !demoOn; };
+  var heroOn = true, contactOn = false, demoOn = false, tryOn = false, ready = false, flight = null;
+  var want = function () { return !heroOn && !contactOn && !demoOn && !tryOn; };
   var sync = function () { if (!flight) cta.classList.toggle('is-on', want()); };
 
   // down = hero button → floating spot; up = floating spot → hero button
@@ -77,5 +77,8 @@
     else { heroBtn.style.visibility = ''; sync(); }
   }, { rootMargin: '-' + header + 'px 0px 0px 0px' }).observe(heroBtn);
   if (contact) new IntersectionObserver(function (e) { contactOn = e[0].isIntersecting; sync(); }, { threshold: 0.05 }).observe(contact);
+  // The interactive demos (save-time page) have their own buttons: never cover them
+  var tries = document.querySelectorAll('.st-try iframe'), seen = [];
+  if (tries.length) { var tio = new IntersectionObserver(function (es) { es.forEach(function (e) { seen = seen.filter(function (x) { return x !== e.target; }); if (e.isIntersecting) seen.push(e.target); }); tryOn = seen.length > 0; sync(); }, { rootMargin: '0px 0px -80px 0px' }); tries.forEach(function (f) { tio.observe(f); }); }
   if (demoBtns) new IntersectionObserver(function (e) { demoOn = e[0].isIntersecting; sync(); }, { rootMargin: '0px 0px -60px 0px' }).observe(demoBtns);
 })();

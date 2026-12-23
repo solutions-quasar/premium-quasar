@@ -2616,7 +2616,7 @@ app.get('/api/public/chat/history/:sessionId', async (req, res) => {
 });
 
 // --- AI CHAT HELPER (SHARED) ---
-async function processAiChat({ agentId, messages, sessionId, clientContext = "" }) {
+async function processAiChat({ agentId, messages, sessionId, clientContext = "", maxLoops = 5, maxOutputTokens = null }) {
     if (!agentId || !messages) throw new Error("Missing required fields");
 
     const apiKey = process.env.OPENAI_API_KEY;
@@ -2743,10 +2743,11 @@ async function processAiChat({ agentId, messages, sessionId, clientContext = "" 
     let finalResponse = null;
     let loops = 0;
 
-    while (loops < 5) {
+    while (loops < maxLoops) {
         loops++;
         const completion = await openai.chat.completions.create({
             model: agentModel,
+            ...(maxOutputTokens ? { max_completion_tokens: maxOutputTokens } : {}),
             messages: currentHistory,
             tools: availableTools.length > 0 ? availableTools : undefined,
             tool_choice: "auto"
@@ -2974,17 +2975,24 @@ async function sendWhatsAppMessage({ to, text, phoneNumberId = null, tokenOverri
 const isWidgetSession = (id) => /^(sess|ssn)_[a-z0-9]{6,40}$/i.test(String(id || ''));
 
 // --- PUBLIC CHAT ENDPOINT (PHASE 4) ---
-// No verifyToken here so it can be called from external websites
+// No verifyToken here so it can be called from external websites: every message passes the cost guard first (public-chat-guard.js)
+const publicChat = require('./public-chat-guard');
 app.post('/api/public/chat/:agentId', async (req, res) => {
     try {
         const { agentId } = req.params;
-        const { messages } = req.body;
+        const messages = publicChat.cleanMessages(req.body?.messages);
         const sessionId = isWidgetSession(req.body?.sessionId) ? req.body.sessionId : `sess_${crypto.randomBytes(8).toString('hex')}`;
 
-        const result = await processAiChat({ agentId, messages, sessionId });
-        res.json({ success: true, ...result });
+        // Unknown agent: refused before it can use up the daily counters
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(agentId) || !(await db.collection('ai_agents').doc(agentId).get()).exists) return res.status(404).json({ success: false, error: 'Agent not found' });
+        const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+        await publicChat.reserve(db, { agentId, sessionId, ip }); // throws 429 before any AI call
+
+        const result = await processAiChat({ agentId, messages, sessionId, maxLoops: publicChat.MAX_LOOPS, maxOutputTokens: publicChat.MAX_OUTPUT_TOKENS });
+        res.json({ success: true, message: result.message || 'Désolé, pouvez-vous reformuler ? / Sorry, could you rephrase that?', history: publicChat.publicHistory(result.history) });
 
     } catch (e) {
+        if (e.status === 429 || e.status === 400) return res.status(e.status).json({ success: false, error: e.code ? e.message : 'Service indisponible. / Service unavailable.' });
         console.error("Public Chat API Error:", e);
         res.status(500).json({ error: e.message });
     }

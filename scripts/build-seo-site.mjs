@@ -62,6 +62,8 @@ const ROUTES = {
   websites:  { en: '/websites.html',  fr: '/fr/sites-web.html',      enFile: 'websites.html',    frFile: 'fr/sites-web.html',       priority: '0.9', changefreq: 'monthly' },
   apps:      { en: '/apps.html',      fr: '/fr/applications.html',   enFile: 'apps.html',        frFile: 'fr/applications.html',    priority: '0.9', changefreq: 'monthly' },
   ai:        { en: '/ai.html',        fr: '/fr/ia.html',             enFile: 'ai.html',          frFile: 'fr/ia.html',              priority: '0.9', changefreq: 'monthly' },
+  saveTime:     { en: '/save-time.html',        fr: '/fr/gagner-du-temps.html',    enFile: 'save-time.html',        frFile: 'fr/gagner-du-temps.html',    priority: '0.9', changefreq: 'monthly' },
+  quebecAgency: { en: '/web-agency-quebec.html', fr: '/fr/agence-web-quebec.html', enFile: 'web-agency-quebec.html', frFile: 'fr/agence-web-quebec.html', priority: '0.9', changefreq: 'monthly' },
   marketing: { en: '/marketing.html', fr: '/fr/marketing.html',      enFile: 'marketing.html',   frFile: 'fr/marketing.html',       priority: '0.9', changefreq: 'monthly' },
   seoGrowth: { en: '/seo-growth.html',fr: '/fr/refonte-seo.html',    enFile: 'seo-growth.html',  frFile: 'fr/refonte-seo.html',     priority: '0.9', changefreq: 'monthly' },
   mobile:    { en: '/mobile.html',    fr: '/fr/mobile.html',         enFile: 'mobile.html',      frFile: 'fr/mobile.html',          priority: '0.8', changefreq: 'monthly' },
@@ -319,6 +321,8 @@ function renderFooter(routeKey, lang) {
             <ul>
               <li><a href="${ROUTES.about[lang]}">${lang === 'fr' ? 'À Propos' : 'About Us'}</a></li>
               <li><a href="${ROUTES.clients[lang]}">${lang === 'fr' ? 'Nos Réalisations' : 'Our Work'}</a></li>
+              <li><a href="${ROUTES.saveTime[lang]}">${lang === 'fr' ? 'Gagner du temps' : 'Save Time'}</a></li>
+              <li><a href="${ROUTES.quebecAgency[lang]}">${lang === 'fr' ? 'Agence web Québec' : 'Quebec City Agency'}</a></li>
               <li><a href="/rdv?lang=${lang}">${lang === 'fr' ? 'Réserver un appel' : 'Book a Discovery Call'}</a></li>
               <li><a href="${ROUTES.privacy[lang]}">${esc(CONFIG.footer.privacy[lang])}</a></li>
               <li><a href="${ROUTES.terms[lang]}">${esc(CONFIG.footer.terms[lang])}</a></li>
@@ -475,7 +479,7 @@ ${opts.callback ? renderCallbackForm(lang, opts.callback, smsConsent) : `
                 </div>
               </div>
               <div style="margin-top:1.5rem;">
-                <a href="/rdv?lang=${lang}" class="btn-primary" style="width:100%;justify-content:center;">${lang === 'fr' ? 'Réserver un créneau directement' : 'Book a Discovery Call Directly'} ${ICONS.arrow}</a>
+                <a href="/rdv?lang=${lang}" class="btn-primary" style="width:100%;justify-content:center;">${ICONS.calendar} ${lang === 'fr' ? 'Réserver un créneau directement' : 'Book a Discovery Call Directly'}</a>
               </div>
             </div>
           </div>
@@ -508,7 +512,7 @@ function renderRelatedServices(currentKey, lang) {
     </section>`;
 }
 
-function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, alt = '', altBg = false, reverse = false, ctaText = '', ctaHref = '/rdv', extraHtml = '', motion = '' }) {
+function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, alt = '', altBg = false, reverse = false, ctaText = '', ctaHref = '/rdv', extraHtml = '', motion = '', video = '' }) {
   return `
     <section class="ind-section${altBg ? ' ind-alt' : ''}">
       <div class="container">
@@ -521,8 +525,8 @@ function renderVisualSection({ eyebrow, h2, intro = '', items = [], imagePng, al
           <div class="ind-visual-copy">
             ${items.length ? `<div class="ind-grid">${items.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${it.rawP ? it.p : esc(it.p)}</p></article>`).join('')}</div>` : ''}
           </div>
-          <div class="ind-visual-media${motion ? ' mo-host' : ''}">
-            ${motion || imgTag(imagePng, { alt: alt || h2, sizes: '(max-width:960px) 100vw, 600px' })}
+          <div class="ind-visual-media${video ? ' st-host' : motion ? ' mo-host' : ''}">
+            ${video || motion || imgTag(imagePng, { alt: alt || h2, sizes: '(max-width:960px) 100vw, 600px' })}
           </div>
         </div>
         ${extraHtml ? `<div class="ind-visual-extra">${extraHtml}</div>` : ''}
@@ -890,7 +894,7 @@ function buildHomePage(lang) {
         <div class="hero-full-content">
           <h1>${esc(tr(CONFIG.hero.h1, lang))}</h1>
           <p>${esc(heroSubhead)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary">${esc(tr(CONFIG.hero.cta, lang))} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary">${ICONS.calendar} ${esc(tr(CONFIG.hero.cta, lang))}</a>
         </div>
       </div>
     </section>
@@ -1009,7 +1013,7 @@ function buildServicePage({ routeKey, lang, title, description, serviceName, ser
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(tr(heroData.tag, lang))}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(tr(heroData.h1, lang))}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(tr(heroData.desc, lang))}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(tr(heroData.cta, lang))} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(tr(heroData.cta, lang))}</a>
         </div>
       </div>
     </section>
@@ -1250,7 +1254,7 @@ function buildRealtorsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:22ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(c.heroCta)}</a>
       </div>
     </section>
 
@@ -1295,7 +1299,7 @@ function buildRealtorsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(c.heroCta)}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -1470,7 +1474,7 @@ function buildLawFirmsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(c.heroCta)}</a>
       </div>
     </section>
 
@@ -1513,7 +1517,7 @@ function buildLawFirmsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(c.heroCta)}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -1726,7 +1730,7 @@ function buildDentistsPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${t(ind.hero.desc)}</p>
-        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(c.heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(c.heroCta)}</a>
       </div>
     </section>
 
@@ -1768,7 +1772,7 @@ function buildDentistsPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(c.heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(c.heroCta)}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -2074,7 +2078,7 @@ function buildModernIndustryPage(ind, lang) {
         <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${t(ind.hero.tag)}</span>
         <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${t(ind.hero.desc)}</p>
-        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(heroCta)} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(heroCta)}</a>
       </div>
     </section>
 
@@ -2116,7 +2120,7 @@ function buildModernIndustryPage(ind, lang) {
 
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${esc(heroCta)} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(heroCta)}</a>`;
 
   const schemas = [
     breadcrumbSchema(crumbs),
@@ -2167,7 +2171,7 @@ function buildIndustryPage(ind, lang) {
       <div class="container" style="flex:0 0 90%;">
         <h1 style="font-size:var(--h1);line-height:1.2;margin-bottom:1.5rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:20ch;">${t(ind.hero.h1)}</h1>
         <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2.5rem;">${t(ind.hero.desc)}</p>
-        <a href="/rdv?lang=${lang}" class="btn-primary">${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>
+        <a href="/rdv?lang=${lang}" class="btn-primary">${ICONS.calendar} ${isFr ? 'Explorer mes options' : 'Explore my options'}</a>
       </div>
     </section>
 
@@ -2202,7 +2206,7 @@ function buildIndustryPage(ind, lang) {
     </section>
     ${renderContactSection(lang, { callback: `${isFr ? 'Rappel' : 'Callback'} – ${tr(ind.name, lang)}` })}
     ${renderRelatedServices('websites', lang)}
-    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${isFr ? 'Explorer mes options' : 'Explore my options'} ${ICONS.arrow}</a>`;
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${isFr ? 'Explorer mes options' : 'Explore my options'}</a>`;
 
   const schemas = [
     {
@@ -2384,7 +2388,7 @@ function buildPricingPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:62ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -2517,6 +2521,615 @@ function buildPricingPage(lang) {
     schemas,
     mainHtml
   });
+}
+
+// Save-time page: narrated 9:16 video (in the media column) + the tool itself to try (/try/<slug>.html), in the page or full size.
+const TRY_CSS = '.ind-visual-split:has(.st-host){align-items:center}.ind-visual-split:has(.st-host) :is(.ind-visual-copy,.ind-grid){height:auto;align-self:center;grid-auto-rows:auto;align-content:center}.st-video{width:min(100%,300px);margin:0 auto;border:1px solid var(--border-gold);border-radius:20px;overflow:hidden;background:#0b0d10}.st-video video{display:block;width:100%;height:auto;aspect-ratio:9/16}.ind-visual-media.st-host{background:none;border:0;box-shadow:none;overflow:visible;border-radius:0}.st-try{margin-top:clamp(2rem,5vw,3.5rem);scroll-margin-top:100px}.st-try-head{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:1rem 2rem;margin-bottom:1.25rem}.st-try h3{font-size:var(--h3);line-height:1.25}.st-try p{color:var(--text-muted);margin-top:.35rem;max-width:62ch}.st-open{display:inline-flex;align-items:center;gap:.6rem;padding:.8rem 1.3rem;border:1px solid var(--gold);border-radius:6px;color:var(--gold-light);font-weight:600;white-space:nowrap}.st-open:hover{background:rgba(223,165,58,.12)}.st-open svg{width:1.05em;height:1.05em}.st-try iframe{display:block;width:100%;height:660px;border:1px solid var(--border-gold);border-radius:14px;background:#0b0d10}@media (max-width:768px){.st-try iframe{height:640px}.st-open{width:100%;justify-content:center}}';
+function renderTryDemo({ slug, title, text, lang }) {
+  const isFr = lang === 'fr';
+  const url = `/try/${slug}.html?lang=${lang}`;
+  return `<div class="st-try" id="try-${slug}">
+          <div class="st-try-head">
+            <div><h3>${esc(title)}</h3><p>${esc(text)}</p></div>
+            <a class="st-open" href="${url}" target="_blank" rel="noopener">${isFr ? 'Ouvrir en grand' : 'Open full size'} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"></path></svg><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);">${isFr ? '(nouvel onglet)' : '(new tab)'}</span></a>
+          </div>
+          <iframe src="${url}&amp;embed=1" title="${esc(title)}" loading="lazy"></iframe>
+        </div>`;
+}
+const renderNarratedVideo = (name, lang, label) => `<div class="st-video"><video controls playsinline preload="none" poster="/img/${name}-poster.webp" width="1080" height="1920" aria-label="${esc(label)}"><source src="/videos/${name}-${lang}.mp4" type="video/mp4"><track kind="captions" src="/videos/${name}-${lang}.vtt" srclang="${lang}" label="${lang === 'fr' ? 'Français' : 'English'}"></video></div>`;
+
+function buildSaveTimePage(lang) {
+  const isFr = lang === 'fr';
+  const links = {
+    apps: ROUTES.apps[lang],
+    ai: ROUTES.ai[lang],
+    websites: ROUTES.websites[lang],
+    pricing: ROUTES.pricing[lang],
+    clients: ROUTES.clients[lang]
+  };
+  const title = isFr
+    ? 'Gagner du temps avec un logiciel sur mesure | Quasar'
+    : 'Save Time With Custom Business Software | Solutions Quasar';
+  const description = isFr
+    ? 'Remplacez les fichiers dispersés, la saisie répétitive et les appels manqués par un logiciel sur mesure et une automatisation IA adaptés à votre équipe.'
+    : 'Replace scattered spreadsheets, repetitive admin work, and missed calls with custom software and AI automation built around how your team works.';
+
+  const c = isFr ? {
+    hookTag: 'Gain de temps & automatisation sur mesure',
+    h1: 'Arrêtez de perdre des heures chaque semaine en tâches manuelles',
+    hookSub: "Votre entreprise grandit, mais vos journées restent mangées par le copier-coller, les suivis oubliés et les outils qui ne se parlent pas. Un système sur mesure remet vos opérations sur pilote automatique.",
+    cta: 'Réserver un appel découverte',
+    painTag: 'Le problème quotidien',
+    painH2: 'Où partent réellement vos heures chaque semaine',
+    painIntro: "La plupart des dirigeants ne manquent pas de travail — ils manquent d'un système conçu pour leur vraie façon d'opérer. Voici les trois fuites de temps qui freinent la croissance :",
+    painItems: [
+      { h3: 'Outils dispersés et double saisie', p: "Un fichier Excel pour les soumissions, un autre pour la facturation, des courriels partout et un agenda séparé : vous saisissez les mêmes infos trois fois." },
+      { h3: 'Appels manqués et suivis manuels', p: "Quand vous êtes avec un client ou sur le terrain, les nouvelles demandes attendent sur la boîte vocale et les relances prennent du retard." },
+      { h3: 'Tout repose sur votre mémoire', p: "Les statuts de dossiers, relances de paiements et prochaines étapes restent dans votre tête ou votre boîte de réception, ce qui complique la délégation." }
+    ],
+    storyTag: 'Avant / Après',
+    storyH2: 'Ce qui change quand vos outils travaillent enfin ensemble',
+    storyIntro: "Au lieu d'empiler des abonnements standards qui vous forcent à adapter votre entreprise au logiciel, nous bâtissons un flux simple autour de vos étapes réelles — du premier contact client jusqu'à la facture payée.",
+    storyItems: [
+      { h3: 'Avant : 6 outils déconnectés et des soirées d’admin', p: "Une demande arrive par téléphone ou formulaire → recopiée à la main → devis préparé dans un document à part → relance manuelle → facture ressaisie ailleurs." },
+      { h3: 'Le déclic : un seul point d’entrée structuré', p: "Votre site web, votre accueil IA et votre tableau de bord alimentent la même base de données en temps réel, sans ressaisie." },
+      { h3: 'Après : une journée fluide et prévisible', p: "Chaque nouveau prospect est qualifié, le rendez-vous est planifié, le devis part en un clic et toute l'équipe voit l'état exact de chaque dossier." }
+    ],
+    solTag: 'La solution sur mesure',
+    solH2: 'Trois piliers concrets pour libérer votre temps',
+    solIntro: `Nous combinons <a href="${links.apps}" class="ind-link">logiciels sur mesure & ERP</a>, <a href="${links.ai}" class="ind-link">automatisation IA</a> et <a href="${links.websites}" class="ind-link">sites web connectés</a> pour éliminer le travail administratif répétitif — sans complexité inutile.`,
+    sol1: {
+      ey: 'Pilier 1 · Centralisation',
+      h2: 'Un seul logiciel adapté à votre façon de travailler',
+      intro: `Fini les logiciels génériques trop lourds dont vous n'utilisez que 10 %. Découvrez notre approche <a href="${links.apps}" class="ind-link">ERP & applications web sur mesure</a>.`,
+      items: [
+        { h3: 'CRM, devis et facturation réunis', p: "Suivez chaque prospect, envoyez des devis propres en ligne et suivez vos paiements depuis la même interface." },
+        { h3: 'Portail client et tableaux de bord clairs', p: "Vos clients consultent leurs documents et suivis sans vous appeler pour demander où en est leur dossier." },
+        { h3: 'Conçu pour évoluer avec votre équipe', p: "Ajoutez des rôles, des modules ou des automatisations au rythme de votre croissance." }
+      ]
+    },
+    sol2: {
+      ey: 'Pilier 2 · Automatisation IA',
+      h2: 'Confiez les appels répétitifs et la prise de rendez-vous à l’IA',
+      intro: `Répondez instantanément 24h/24 en français et en anglais tout en gardant le contrôle total. Explorez nos <a href="${links.ai}" class="ind-link">réceptionnistes IA & assistants</a>.`,
+      items: [
+        { h3: 'Accueil téléphonique et chat 24h/24', p: "Répond aux questions fréquentes validées par votre entreprise et capture chaque demande sans la perdre." },
+        { h3: 'Prise de rendez-vous synchronisée', p: "Propose uniquement les plages que vous ouvrez dans votre agenda, avec confirmations automatiques." },
+        { h3: 'Moins d’interruptions dans votre journée', p: "Votre équipe reçoit des résumés structurés prêts à traiter au lieu d'être coupée toutes les 10 minutes." }
+      ]
+    },
+    sol3: {
+      ey: 'Pilier 3 · Écosystème connecté',
+      h2: 'Votre site web branché directement sur vos opérations',
+      intro: `Chaque formulaire, clic d'appel ou réservation sur votre <a href="${links.websites}" class="ind-link">site web professionnel</a> déclenche la bonne action automatiquement. Voyez aussi <a href="${links.clients}" class="ind-link">nos réalisations</a>.`,
+      items: [
+        { h3: 'Zéro copier-coller entre site et CRM', p: "Les demandes clients arrivent directement dans votre pipeline avec toutes les informations nécessaires." },
+        { h3: 'Notifications et rappels automatisés', p: "Confirmations de rendez-vous, rappels SMS/courriel et alertes d'équipe sans intervention manuelle." },
+        { h3: 'Visibilité complète en temps réel', p: "Sachez exactement ce qui entre, ce qui est en cours et ce qui doit être relancé en un coup d'œil." }
+      ]
+    },
+    costEy: 'Tarifs transparents · CAD',
+    costH2: 'Commencez simple, puis automatisez selon votre rythme',
+    costIntro: `Des tarifs fixes en dollars canadiens, sans surprise. Consultez les options ci-dessous ou parcourez notre <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`,
+    faq: [
+      { q: 'Faut-il remplacer tous nos outils d’un seul coup ?', a: "Non. Nous commençons souvent par le plus gros point de friction (prise de rendez-vous, réceptionniste IA, devis ou tableau de bord), puis nous connectons le reste étape par étape." },
+      { q: 'Combien de temps faut-il pour lancer une première solution ?', a: "Un site connecté avec prise de rendez-vous ou réceptionniste IA se déploie rapidement ; un outil interne ou ERP sur mesure est livré par jalons clairs validés avec vous." },
+      { q: 'Pouvons-nous connecter nos outils existants (Google Agenda, courriel, comptabilité) ?', a: "Oui. Nos solutions s'intègrent avec Google Agenda, vos courriels, Stripe et vos flux existants pour éviter toute double saisie." },
+      { q: 'Les solutions sont-elles disponibles en français et en anglais ?', a: "Oui. Toutes nos interfaces publiques, automatisations et assistants IA peuvent fonctionner nativement en français et en anglais." }
+    ]
+  } : {
+    hookTag: 'Save Time With Custom Solutions',
+    h1: 'Stop Losing Hours Every Week to Manual Busywork',
+    hookSub: 'Your business is growing, yet your days still disappear into copy-pasting, chasing follow-ups, and juggling disconnected tools. Custom software and AI put your operations back under control.',
+    cta: 'Book a Discovery Call',
+    painTag: 'The Daily Bottleneck',
+    painH2: 'Where your hours actually disappear every week',
+    painIntro: 'Most business owners do not have a work-ethic problem—they have a systems problem. These three hidden time leaks quietly drain every week:',
+    painItems: [
+      { h3: 'Scattered tools & double data entry', p: 'Quotes in one spreadsheet, invoices in another app, emails everywhere, and a separate calendar—forcing your team to type the same details three times.' },
+      { h3: 'Missed calls & slow follow-ups', p: 'When you are with clients or on site, new inquiries hit voicemail and warm prospects go cold while you catch up at night.' },
+      { h3: 'Everything depends on your inbox', p: 'Project status, payment reminders, and next steps live in your head instead of a clear system, making it hard to delegate.' }
+    ],
+    storyTag: 'Before & After',
+    storyH2: 'What changes when your tools finally work together',
+    storyIntro: 'Instead of paying for five rigid subscriptions that force your business to bend around software, we build one clean workflow around how you actually operate—from first inquiry to paid invoice.',
+    storyItems: [
+      { h3: 'Before: disconnected apps & late-night admin', p: 'An inquiry arrives by phone or form → manually copied → quote drafted in a separate file → manual follow-up → re-entered again for invoicing.' },
+      { h3: 'The shift: one connected entry point', p: 'Your website, optional AI receptionist, and internal workspace feed the exact same system in real time with zero double entry.' },
+      { h3: 'After: a calm, predictable workday', p: 'New leads are captured cleanly, consultations book into approved slots, quotes go out in one click, and your whole team sees every job clearly.' }
+    ],
+    solTag: 'The Custom Solution',
+    solH2: 'Three practical ways we give you your time back',
+    solIntro: `We combine <a href="${links.apps}" class="ind-link">custom software & ERP</a>, <a href="${links.ai}" class="ind-link">AI automation</a>, and <a href="${links.websites}" class="ind-link">connected websites</a> to remove repetitive admin work without unnecessary complexity.`,
+    sol1: {
+      ey: 'Pillar 1 · Centralization',
+      h2: 'One custom hub built around your real workflow',
+      intro: `Leave bloated off-the-shelf software behind. Explore our <a href="${links.apps}" class="ind-link">custom web apps & ERP development</a>.`,
+      items: [
+        { h3: 'CRM, quotes & invoicing in one place', p: 'Track every lead, send clean online quotes, and monitor payments from a single workspace.' },
+        { h3: 'Client portals & live dashboards', p: 'Give clients direct access to documents and updates instead of answering status calls all day.' },
+        { h3: 'Built to scale with your team', p: 'Add user roles, workflows, and new modules whenever your business grows.' }
+      ]
+    },
+    sol2: {
+      ey: 'Pillar 2 · AI Automation',
+      h2: 'Offload repetitive calls and scheduling to AI',
+      intro: `Respond 24/7 in English and French while keeping full human control. Explore our <a href="${links.ai}" class="ind-link">AI receptionists & assistants</a>.`,
+      items: [
+        { h3: '24/7 phone & website reception', p: 'Answers approved FAQs immediately and logs every inquiry cleanly instead of letting calls go to voicemail.' },
+        { h3: 'Controlled calendar booking', p: 'Offers only the time slots you open and sends automatic confirmations.' },
+        { h3: 'Fewer daily interruptions', p: 'Your team gets clean, structured intake summaries instead of getting pulled off task every ten minutes.' }
+      ]
+    },
+    sol3: {
+      ey: 'Pillar 3 · Connected Ecosystem',
+      h2: 'Connect your website directly to your daily operations',
+      intro: `Every form, call, or booking on your <a href="${links.websites}" class="ind-link">professional website</a> flows straight into your pipeline. See <a href="${links.clients}" class="ind-link">our client work</a>.`,
+      items: [
+        { h3: 'Zero copy-pasting from website to CRM', p: 'New inquiries land directly in your dashboard with all contact and project details organized.' },
+        { h3: 'Automated reminders & follow-ups', p: 'Appointment confirmations, SMS/email reminders, and team alerts run automatically.' },
+        { h3: 'Clear real-time visibility', p: 'Know what is coming in, what is active, and what needs follow-up at a single glance.' }
+      ]
+    },
+    costEy: 'Transparent CAD Pricing',
+    costH2: 'Start with your biggest bottleneck and expand at your pace',
+    costIntro: `Fixed Canadian Dollar (CAD) pricing known upfront. Review the options below or visit our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    faq: [
+      { q: 'Do we have to replace all of our existing tools at once?', a: 'No. Most clients start with their biggest daily bottleneck—such as online booking, an AI receptionist, quoting, or a central dashboard—and expand step by step.' },
+      { q: 'How fast can we launch a first time-saving system?', a: 'A connected website with scheduling or an AI receptionist launches quickly; custom internal software and ERP workflows are delivered in clear milestones validated with your team.' },
+      { q: 'Can you integrate with Google Calendar, email, and our current stack?', a: 'Yes. We connect cleanly with Google Calendar, email, Stripe billing, and your existing workflows so you never enter the same data twice.' },
+      { q: 'Are all solutions available in both English and French?', a: 'Yes. Websites, client portals, booking flows, and AI receptionists can all operate natively in English and French.' }
+    ]
+  };
+
+  // One narrated video + one working demo per section. TODO: French voice versions (until then the French page keeps its photos).
+  const vid = (name, label) => (isFr ? '' : renderNarratedVideo(`save-time-${name}`, lang, label));
+  const tries = Object.fromEntries((isFr ? [
+    ['hours', 'Calculez vos heures', 'Décrivez votre semaine et voyez le temps qui part en tâches répétitives. Ce sont vos chiffres, pas les nôtres.'],
+    ['before-after', 'Vivez la différence', 'Traitez la même demande deux fois : à l’ancienne, puis avec tout relié. On compte ce que vous tapez.'],
+    ['hub', 'Essayez-le vous-même', 'Menez la demande de Sarah jusqu’au paiement, ou créez la vôtre. Rien n’est envoyé : vos essais restent dans votre navigateur.'],
+    ['assistant', 'Parlez à l’assistant', 'Posez une question, prenez rendez-vous, puis voyez la demande arriver de votre côté. Les réponses de cette démo sont préparées d’avance.'],
+    ['connected', 'Envoyez une demande', 'Remplissez le formulaire, puis activez la connexion et voyez ce que votre système fait tout seul.']
+  ] : [
+    ['hours', 'Count your own hours', 'Describe your week and see how much of it goes to repetitive work. These are your numbers, not ours.'],
+    ['before-after', 'Feel the difference', 'Handle the same request twice: the old way, then with everything connected. We count what you type.'],
+    ['hub', 'Try it yourself', 'Take Sarah’s request all the way to payment, or create your own. Nothing is sent: what you type stays in your browser.'],
+    ['assistant', 'Talk to the assistant', 'Ask a question, book a visit, then watch the request reach your side. The answers in this demo are prepared in advance.'],
+    ['connected', 'Send a request', 'Fill out the form, then turn the connection on and watch what your system does by itself.']
+  ]).map(([slug, title, text]) => [slug, renderTryDemo({ slug, title, text, lang })]));
+  const offerKeys = ['site_launch', 'chat_site', 'voice_site', 'assist_booking', 'erp_setup'];
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Gagner du temps' : 'Save Time' }
+  ];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg ind-hero" style="position:relative;overflow:hidden;background-image:url('/img/hero_bg_save_time.webp');background-size:cover;background-position:center right;padding-top:calc(var(--header-height) + 4.5rem);min-height:76vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container" style="position:relative;z-index:2;flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(c.hookTag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:22ch;">${esc(c.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:60ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${esc(c.hookSub)}</p>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(c.cta)}</a>
+      </div>
+    </section>
+
+    ${isFr ? `<section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head ind-visual-head">
+          <span class="uppercase text-gold">${esc(c.painTag)}</span>
+          <h2>${esc(c.painH2)}</h2>
+          <p>${esc(c.painIntro)}</p>
+        </div>
+        <div class="ind-grid">
+          ${c.painItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+        <div class="ind-visual-extra">${tries.hours}</div>
+      </div>
+    </section>` : renderVisualSection({ eyebrow: c.painTag, h2: c.painH2, intro: esc(c.painIntro), items: c.painItems, altBg: true, video: vid('hours', 'Where your hours disappear, 33 seconds'), extraHtml: tries.hours })}
+
+    ${renderVisualSection({ eyebrow: c.storyTag, h2: c.storyH2, intro: c.storyIntro, items: c.storyItems, imagePng: 'feat_app_dash.png', reverse: true, video: vid('before-after', 'Before and after, 38 seconds'), extraHtml: tries['before-after'] })}
+
+    <section class="ind-section ind-alt" style="padding-bottom:1.5rem;">
+      <div class="container">
+        <div class="ind-head ind-visual-head" style="margin-bottom:0;">
+          <span class="uppercase text-gold">${esc(c.solTag)}</span>
+          <h2>${esc(c.solH2)}</h2>
+          <p>${c.solIntro}</p>
+        </div>
+      </div>
+    </section>
+
+    ${renderVisualSection({ eyebrow: c.sol1.ey, h2: c.sol1.h2, intro: c.sol1.intro, items: c.sol1.items, imagePng: 'feat_app_portal.png', altBg: true,
+      video: vid('hub', 'From request to paid invoice, 37 seconds'), extraHtml: tries.hub })}
+    ${renderVisualSection({ eyebrow: c.sol2.ey, h2: c.sol2.h2, intro: c.sol2.intro, items: c.sol2.items, imagePng: 'feat_ai_concierge.png', reverse: true, video: vid('assistant', 'The assistant answers while you are off, 31 seconds'), extraHtml: tries.assistant })}
+    ${renderVisualSection({ eyebrow: c.sol3.ey, h2: c.sol3.h2, intro: c.sol3.intro, items: c.sol3.items, imagePng: 'feat_conversion.png', altBg: true, video: vid('connected', 'Your website connected to your system, 32 seconds'), extraHtml: tries.connected })}
+
+    <section class="of-section" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(c.costEy)}</span>
+          <h2>${esc(c.costH2)}</h2>
+          <p>${c.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${c.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${esc(f.q)}</summary>
+          <p>${esc(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: isFr ? 'Rappel – Gagner du temps' : 'Callback – Save Time' })}
+    ${renderRelatedServices('apps', lang)}
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(c.cta)}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: isFr ? 'Logiciels sur mesure et automatisation IA' : 'Custom Software & Business Process Automation',
+      serviceType: isFr ? 'Développement logiciel sur mesure, ERP et automatisation IA' : 'Custom software development, custom ERP, and AI business process automation',
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      url: `${BASE_URL}${ROUTES.saveTime[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: c.faq.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  return renderLayout({
+    routeKey: 'saveTime',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_save_time.png',
+    preloadImg: '/img/hero_bg_save_time.webp',
+    needsOfferJs: true,
+    extraHead: `<style>${TRY_CSS}</style><script src="/industry-motion.js?v=7" defer></script>`,
+    schemas,
+    mainHtml
+  });
+}
+
+function buildQuebecAgencyPage(lang) {
+  const isFr = lang === 'fr';
+  const links = {
+    websites: ROUTES.websites[lang],
+    redesign: ROUTES.seoGrowth[lang],
+    marketing: ROUTES.marketing[lang],
+    apps: ROUTES.apps[lang],
+    ai: ROUTES.ai[lang],
+    saveTime: ROUTES.saveTime[lang],
+    pricing: ROUTES.pricing[lang],
+    clients: ROUTES.clients[lang]
+  };
+  const title = isFr
+    ? 'Agence Web Québec — Sites Web, SEO & Logiciels | Quasar'
+    : 'Quebec City Web Agency — Websites, SEO & Software | Quasar';
+  const description = isFr
+    ? 'Agence web à Québec : conception de sites web professionnels bilingues, SEO local, logiciels sur mesure et réceptionniste IA 24/7. Tarifs fixes en CAD.'
+    : 'Quebec City web agency building fast bilingual websites, local SEO, custom ERP software, and 24/7 AI receptionists for local businesses. Fixed CAD pricing.';
+
+  const c = isFr ? {
+    tag: 'Agence web · Ville de Québec & Capitale-Nationale',
+    h1: 'Agence web à Québec : des sites qui vendent et des logiciels sur mesure',
+    sub: "Solutions Quasar accompagne les PME et professionnels de la région de Québec (Sainte-Foy, Lévis, Beauport, Charlesbourg, Portneuf) avec des sites web rapides, du référencement local, des logiciels sur mesure et l'automatisation IA.",
+    cta: 'Réserver un appel découverte',
+    whyEy: 'Une approche différente',
+    whyH2: 'Pourquoi les PME de Québec nous choisissent plutôt qu’une agence classique',
+    whyIntro: "Pas de gabarits WordPress lourds ni de facturation à l'heure imprévisible : nous livrons des systèmes rapides, transparents et conçus pour générer de vrais clients.",
+    whyItems: [
+      { h3: 'Tarifs fixes transparents en CAD', p: "Vous connaissez le prix exact avant de démarrer, sans frais cachés ni dépassements horaires." },
+      { h3: 'Site web, logiciel et IA sous un même toit', p: "Votre site est directement relié à votre prise de rendez-vous, votre CRM/ERP ou votre réceptionniste IA." },
+      { h3: 'Bilinguisme FR/EN et Loi 25 inclus', p: "Pages françaises et anglaises indépendantes, consentement cookies Loi 25 et code rapide dès le lancement." }
+    ],
+    s1: {
+      ey: 'Conception & refonte de site web à Québec',
+      h2: 'Des sites web professionnels rapides conçus pour convertir',
+      intro: `Que vous lanciez un nouveau projet ou modernisiez un site vieillissant, notre service de <a href="${links.websites}" class="ind-link">conception de sites web</a> et de <a href="${links.redesign}" class="ind-link">refonte SEO</a> transforme vos visiteurs en demandes qualifiées.`,
+      items: [
+        { h3: 'Code léger et vitesse mobile irréprochable', p: "Pages statiques pré-rendues, images WebP optimisées et expérience fluide sur téléphone." },
+        { h3: 'Architecture SEO pensée pour Québec', p: "Hiérarchie H1–H3 propre, balises canonical/hreflang, sitemap XML et données structurées JSON-LD." },
+        { h3: 'Formulaires sécurisés et réservation en ligne', p: "Protection anti-pourriel intégrée, appel en un clic et prise de rendez-vous synchronisée à votre agenda." }
+      ]
+    },
+    s2: {
+      ey: 'Référencement local · Québec & Lévis',
+      h2: 'Soyez visible sur Google quand vos clients vous cherchent',
+      intro: `Un beau site invisible sur Google ne rapporte rien. Nos services de <a href="${links.marketing}" class="ind-link">SEO local et Google Ads</a> positionnent votre entreprise sur les recherches à forte intention d'achat.`,
+      items: [
+        { h3: 'Pages ciblées par service et par intention', p: "Chaque service clé dispose de sa propre page claire pour capter les recherches locales pertinentes." },
+        { h3: 'Alignement Google Business Profile', p: "Structure technique cohérente avec votre fiche Google et mesure claire des appels et formulaires dans GA4." },
+        { h3: 'Zéro promesse irréaliste', p: "Nous ne garantissons jamais un classement artificiel : nous bâtissons des bases durables vérifiables dans Search Console." }
+      ]
+    },
+    s3: {
+      ey: 'Développement logiciel & gain de temps',
+      h2: 'Des logiciels sur mesure et ERP adaptés à vos opérations',
+      intro: `Arrêtez de jongler avec des fichiers Excel dispersés. Découvrez nos <a href="${links.apps}" class="ind-link">applications web & ERP sur mesure</a> et comment <a href="${links.saveTime}" class="ind-link">gagner du temps au quotidien</a>.`,
+      items: [
+        { h3: 'Centralisation CRM, devis et facturation', p: "Gérez vos clients, soumissions, suivis et paiements depuis une seule interface claire." },
+        { h3: 'Portails clients et tableaux de bord', p: "Offrez à vos clients un accès sécurisé à leurs documents et suivis en temps réel." },
+        { h3: 'Intégration avec vos outils existants', p: "Connexion propre avec Google Agenda, courriels, Stripe et vos flux administratifs." }
+      ]
+    },
+    s4: {
+      ey: 'Automatisation & réceptionniste IA 24/7',
+      h2: 'Ne manquez plus d’appels ni de prospects hors heures d’ouverture',
+      intro: `Notre option de <a href="${links.ai}" class="ind-link">réceptionniste IA bilingue</a> répond instantanément par téléphone ou sur votre site 24h/24, en français et en anglais.`,
+      items: [
+        { h3: 'Accueil téléphonique et chat 24h/24', p: "Répond uniquement à partir des informations validées par votre entreprise et capture chaque demande." },
+        { h3: 'Qualification et prise de rendez-vous', p: "Propose vos plages disponibles et transmet un résumé structuré à votre équipe." },
+        { h3: 'Contrôle humain total', p: "Des règles strictes adaptées à votre secteur (aucun avis juridique, médical ou fiscal automatisé)." }
+      ]
+    },
+    localEy: 'Ancrage régional · Réalisations concrètes',
+    localH2: 'Au service des entreprises de Québec, Lévis et Portneuf',
+    localIntro: `Basés dans la région de Portneuf et mobiles dans toute la grande région de Québec (Sainte-Foy, Lévis, Beauport, Charlesbourg, Cap-Rouge), nous accompagnons les entreprises locales — sur place ou en visioconférence — ainsi que nos clients au Canada et aux États-Unis. Consultez <a href="${links.clients}" class="ind-link">nos réalisations clients</a>.`,
+    localItems: [
+      { h3: 'Celtics de l’Ouest (Québec / Portneuf)', p: "Plateforme web rapide, inscriptions, camp de soccer et boutique en ligne sur mesure." },
+      { h3: 'Échangerie Portneuf', p: "Application web sur mesure avec comptes membres, gestion communautaire et tableau de bord." },
+      { h3: 'PME, cliniques et professionnels', p: "Sites bilingues haute conversion et outils internes sur mesure pour cliniques, cabinets et entrepreneurs." }
+    ],
+    costEy: 'Tarifs transparents · CAD',
+    costH2: 'Des tarifs fixes connus avant de commencer',
+    costIntro: `Aucun devis opaque : consultez nos forfaits en dollars canadiens ci-dessous ou visitez notre <a href="${links.pricing}" class="ind-link">page complète des tarifs</a>.`,
+    faq: [
+      { q: 'Êtes-vous une agence web basée au Québec ?', a: "Solutions Quasar Inc. opère au Québec et au Nouveau-Brunswick en mode 100 % en ligne pour offrir des délais rapides, des coûts maîtrisés et un accompagnement direct sans frais de bureaux inutiles." },
+      { q: 'Vos sites web sont-ils conformes à la Loi 25 du Québec ?', a: "Nous intégrons dès le lancement les fondations techniques requises : politique de confidentialité dédiée, bandeau de consentement des témoins (Google Consent Mode v2 refusé par défaut), chiffrement HTTPS et formulaires sécurisés. Chaque entreprise reste responsable de sa gouvernance interne." },
+      { q: 'Combien coûte la création d’un site web à Québec ?', a: "Nos tarifs fixes en dollars canadiens sont affichés en toute transparence sur cette page et sur notre page Tarifs, incluant le bilinguisme FR/EN et le SEO technique de lancement." },
+      { q: 'Est-ce que je reste propriétaire de mon nom de domaine et de mon site ?', a: "Oui, à 100 %. Votre nom de domaine, vos contenus et votre site web vous appartiennent entièrement." },
+      { q: 'Travaillez-vous aussi avec des entreprises hors de la ville de Québec ?', a: "Oui. Nous accompagnons des clients dans la grande région de Québec (Lévis, Sainte-Foy, Portneuf), partout au Canada et aux États-Unis, en français et en anglais." }
+    ]
+  } : {
+    tag: 'Web Agency · Quebec City & Capitale-Nationale',
+    h1: 'Quebec City Web Agency: Websites That Convert & Custom Software',
+    sub: 'Solutions Quasar helps businesses across Quebec City, Sainte-Foy, Lévis, Beauport, Charlesbourg, and Portneuf grow with fast bilingual websites, local SEO, custom software, and 24/7 AI receptionists.',
+    cta: 'Book a Discovery Call',
+    whyEy: 'A Better Agency Model',
+    whyH2: 'Why Quebec City businesses choose us over traditional agencies',
+    whyIntro: 'No bloated templates or unpredictable hourly billing—we deliver lean, fast systems engineered to generate real inquiries and save hours every week.',
+    whyItems: [
+      { h3: 'Transparent fixed CAD pricing', p: 'Know the exact investment before work begins, with zero surprise hourly overruns.' },
+      { h3: 'Websites, software & AI under one roof', p: 'Your website connects directly to online booking, custom CRM/ERP workflows, or an AI receptionist.' },
+      { h3: 'Bilingual EN/FR & Quebec Law 25 ready', p: 'Independent English and French pages, opt-in cookie consent, and clean technical SEO built in from day one.' }
+    ],
+    s1: {
+      ey: 'Quebec City Web Design & Redesign',
+      h2: 'Fast, custom-coded websites built to win clients',
+      intro: `Launching a new business or upgrading an outdated site? Our <a href="${links.websites}" class="ind-link">custom web design</a> and <a href="${links.redesign}" class="ind-link">SEO redesign services</a> turn visitors into booked calls.`,
+      items: [
+        { h3: 'Sub-second mobile performance', p: 'Pre-rendered static HTML, responsive WebP media, and effortless mobile usability.' },
+        { h3: 'Clean technical SEO foundations', p: 'Logical H1–H3 hierarchy, self-referencing canonicals, reciprocal hreflang, XML sitemap, and JSON-LD.' },
+        { h3: 'Secure forms & online scheduling', p: 'Built-in anti-spam filtering, tap-to-call, and direct calendar booking.' }
+      ]
+    },
+    s2: {
+      ey: 'Local SEO · Quebec City & Lévis',
+      h2: 'Get found on Google when local buyers search',
+      intro: `A great website only pays off when prospects find it. Our <a href="${links.marketing}" class="ind-link">SEO & Google Ads services</a> target high-intent local and bilingual searches.`,
+      items: [
+        { h3: 'Dedicated service pages', p: 'Focused English and French pages structured around what your ideal customers actually search.' },
+        { h3: 'Google Business Profile & GA4 tracking', p: 'Clean tracking of form submissions, phone clicks, and booked consultations.' },
+        { h3: 'No fake ranking promises', p: 'We never guarantee Google positions—we build durable technical foundations verified in Search Console.' }
+      ]
+    },
+    s3: {
+      ey: 'Custom Software & Time Savings',
+      h2: 'Custom web apps and ERP built around your operations',
+      intro: `Stop losing hours to scattered spreadsheets. Explore our <a href="${links.apps}" class="ind-link">custom web apps & ERP</a> and see how we help teams <a href="${links.saveTime}" class="ind-link">save hours every week</a>.`,
+      items: [
+        { h3: 'CRM, quoting & invoicing in one hub', p: 'Manage leads, send online quotes, and track payments without double data entry.' },
+        { h3: 'Client portals & live dashboards', p: 'Give customers direct access to files and updates while keeping your team aligned.' },
+        { h3: 'Integrated with your existing tools', p: 'Connects cleanly to Google Calendar, email, Stripe billing, and daily workflows.' }
+      ]
+    },
+    s4: {
+      ey: '24/7 Bilingual AI Receptionists',
+      h2: 'Capture calls and bookings around the clock',
+      intro: `Our optional <a href="${links.ai}" class="ind-link">bilingual AI receptionist</a> answers phone and website inquiries 24/7 in both French and English.`,
+      items: [
+        { h3: 'Instant 24/7 reception', p: 'Answers strictly from business-approved info and logs every inquiry cleanly.' },
+        { h3: 'Controlled calendar booking', p: 'Offers only approved slots and sends clean summaries straight to your team.' },
+        { h3: 'Strict industry guardrails', p: 'Scoped to administrative intake—never providing automated legal, medical, or tax advice.' }
+      ]
+    },
+    localEy: 'Regional Presence · Real Projects',
+    localH2: 'Serving businesses across Quebec City, Lévis & Portneuf',
+    localIntro: `Based in the Portneuf region and mobile across greater Quebec City (Sainte-Foy, Lévis, Beauport, Charlesbourg, Cap-Rouge), we work with local businesses in person or online—as well as clients across Canada and the US. View <a href="${links.clients}" class="ind-link">our client work</a>.`,
+    localItems: [
+      { h3: 'Celtics de l’Ouest (Quebec / Portneuf)', p: 'Fast custom website, program registration, soccer camp pages, and online shop.' },
+      { h3: 'Échangerie Portneuf', p: 'Custom web application with member accounts, community workflows, and admin dashboard.' },
+      { h3: 'Local clinics, firms & trades', p: 'High-converting bilingual websites and custom tools for clinics, professional firms, and contractors.' }
+    ],
+    costEy: 'Transparent CAD Pricing',
+    costH2: 'Fixed prices known before we start',
+    costIntro: `Explore our fixed Canadian Dollar packages below or view our full <a href="${links.pricing}" class="ind-link">pricing page</a>.`,
+    faq: [
+      { q: 'Are you a Quebec-based web agency?', a: 'Solutions Quasar Inc. operates in Quebec and New Brunswick 100% online, giving you direct senior execution, fast turnarounds, and fair fixed pricing without agency overhead.' },
+      { q: 'Are your websites built with Quebec Law 25 in mind?', a: 'Yes. We include dedicated privacy pages, opt-in cookie consent (Google Consent Mode v2 denied by default), HTTPS encryption, and spam-protected forms. Each business remains responsible for its internal privacy governance.' },
+      { q: 'How much does a professional website cost in Quebec City?', a: 'All fixed Canadian Dollar prices are published openly on this page and on our Pricing page, including bilingual English & French pages and launch SEO.' },
+      { q: 'Do I own my domain name and website?', a: 'Yes, 100%. Your domain, copy, and website belong entirely to your business.' },
+      { q: 'Do you also serve clients outside Quebec City?', a: 'Yes. Beyond Quebec City, Lévis, and Portneuf, we serve businesses across Canada and the United States in both English and French.' }
+    ]
+  };
+
+  const offerKeys = ['site_launch', 'site_service_page', 'chat_site', 'voice_site', 'erp_setup'];
+  const crumbs = [
+    { name: isFr ? 'Accueil' : 'Home', url: ROUTES.home[lang] },
+    { name: isFr ? 'Agence web Québec' : 'Quebec City Web Agency' }
+  ];
+
+  const mainHtml = `
+    <section class="hero-service hero-service-bg ind-hero" style="position:relative;overflow:hidden;background-image:url('/img/hero_bg_quebec.webp');background-size:cover;background-position:center right;padding-top:calc(var(--header-height) + 4.5rem);min-height:76vh;display:flex;align-items:flex-end;padding-bottom:clamp(3rem,8vh,5rem);text-align:left;">
+      <div class="hero-video-scrim" aria-hidden="true"></div>
+      <div class="container" style="position:relative;z-index:2;flex:0 0 90%;">
+        <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(c.tag)}</span>
+        <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;max-width:24ch;">${esc(c.h1)}</h1>
+        <p style="font-size:var(--body-lg);color:#D4D8E0;max-width:62ch;margin:0 0 2rem;text-shadow:0 2px 14px rgba(0,0,0,0.6);">${esc(c.sub)}</p>
+        <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(c.cta)}</a>
+      </div>
+    </section>
+
+    <section class="ind-section ind-alt">
+      <div class="container">
+        <div class="ind-head ind-visual-head">
+          <span class="uppercase text-gold">${esc(c.whyEy)}</span>
+          <h2>${esc(c.whyH2)}</h2>
+          <p>${esc(c.whyIntro)}</p>
+        </div>
+        <div class="ind-grid">
+          ${c.whyItems.map(it => `<article class="ind-item"><h3>${esc(it.h3)}</h3><p>${esc(it.p)}</p></article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section id="explainer">
+      <div class="container">
+        <div class="explainer-head">
+          <span class="uppercase text-gold">${esc(tr(CONFIG.explainer.label, lang))}</span>
+          <h2>${esc(tr(CONFIG.explainer.heading, lang))}</h2>
+          <p class="explainer-sub">${esc(tr(CONFIG.explainer.sub, lang))}</p>
+        </div>
+        <div class="explainer-frame">
+          <video controls playsinline preload="none" poster="/img/quasar-explainer-poster.webp" width="1920" height="1080">
+            <source src="/videos/quasar-explainer.mp4" type="video/mp4">
+            <track kind="captions" src="/videos/quasar-explainer.en.vtt" srclang="en" label="English">
+          </video>
+        </div>
+      </div>
+    </section>
+
+    ${renderVisualSection({ eyebrow: c.s1.ey, h2: c.s1.h2, intro: c.s1.intro, items: c.s1.items, imagePng: 'feat_web_arch.png', motion: renderVisualMotion('why', lang, 'quebec') })}
+    ${renderVisualSection({ eyebrow: c.s2.ey, h2: c.s2.h2, intro: c.s2.intro, items: c.s2.items, imagePng: 'feat_marketing_seo.png', altBg: true, reverse: true, motion: renderVisualMotion('seo', lang, 'quebec') })}
+    ${renderVisualSection({ eyebrow: c.s3.ey, h2: c.s3.h2, intro: c.s3.intro, items: c.s3.items, imagePng: 'feat_app_dash.png', motion: renderVisualMotion('booking', lang, 'quebec') })}
+    ${renderVisualSection({ eyebrow: c.s4.ey, h2: c.s4.h2, intro: c.s4.intro, items: c.s4.items, imagePng: 'feat_ai_concierge.png', altBg: true, reverse: true, motion: renderVisualMotion('ai', lang, 'quebec') })}
+
+    <section class="ind-section">
+      <div class="container">
+        <div class="ind-head ind-visual-head">
+          <span class="uppercase text-gold">${esc(c.localEy)}</span>
+          <h2>${esc(c.localH2)}</h2>
+          <p>${c.localIntro}</p>
+        </div>
+        <div class="services-grid">
+          ${CONFIG.clientsPage.showcase.items.map(item => `
+          <article class="service-card">
+            <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" class="service-image-header" tabindex="-1" aria-hidden="true">
+              ${imgTag(item.image, { alt: `${item.title} — ${tr(item.desc, lang)}`, sizes: '(max-width:768px) 100vw, 460px' })}
+            </a>
+            <div class="service-content">
+              <h3 style="margin-bottom:0.5rem;font-size:1.35rem;"><a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">${esc(item.title)}</a></h3>
+              <p class="text-gold" style="margin-bottom:0.85rem;font-weight:500;">${esc(tr(item.desc, lang))}</p>
+              <p class="text-muted" style="margin-bottom:1.25rem;">${esc(tr(item.detail, lang))}</p>
+              <a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" aria-label="${esc((isFr ? 'Voir le projet en ligne : ' : 'View live project: ') + item.title)}" style="color:var(--gold);font-weight:600;font-size:0.88rem;text-transform:uppercase;letter-spacing:0.05em;display:inline-flex;align-items:center;gap:0.5rem;margin-top:auto;">
+                ${isFr ? 'Voir le projet en ligne' : 'View Live Project'} ${ICONS.arrow}
+              </a>
+            </div>
+          </article>`).join('')}
+        </div>
+      </div>
+    </section>
+
+    <section class="of-section ind-alt" id="pricing">
+      <div class="container">
+        <div class="of-head ind-head">
+          <span class="uppercase text-gold">${esc(c.costEy)}</span>
+          <h2>${esc(c.costH2)}</h2>
+          <p>${c.costIntro}</p>
+        </div>
+        <div data-offer="${offerKeys.join(' ')}">${renderOfferCards(offerKeys, lang)}</div>
+        <p class="of-fine" data-offer-fine>${esc(OFFER_T[lang].fine)}</p>
+        <p class="of-all"><a href="${ROUTES.pricing[lang]}" data-offer-all>${esc(OFFER_T[lang].all)}</a></p>
+      </div>
+    </section>
+
+    <section class="ind-section" id="faq">
+      <div class="container ind-faq">
+        <div class="ind-head">
+          <span class="uppercase text-gold">FAQ</span>
+          <h2>${isFr ? 'Questions fréquentes' : 'Frequently Asked Questions'}</h2>
+        </div>
+        ${c.faq.map((f, n) => `
+        <details${n ? '' : ' open'}>
+          <summary>${esc(f.q)}</summary>
+          <p>${esc(f.a)}</p>
+        </details>`).join('')}
+      </div>
+    </section>
+
+    ${renderContactSection(lang, { callback: isFr ? 'Rappel – Agence web Québec' : 'Callback – Quebec City Web Agency' })}
+    ${renderRelatedServices('websites', lang)}
+    <a href="/rdv?lang=${lang}" class="ind-sticky" data-sticky>${ICONS.calendar} ${esc(c.cta)}</a>`;
+
+  const schemas = [
+    breadcrumbSchema(crumbs),
+    {
+      '@type': 'Service',
+      name: isFr ? 'Agence web à Québec — Sites web, SEO, Logiciels & IA' : 'Quebec City Web Agency — Websites, SEO, Custom Software & AI',
+      serviceType: isFr ? 'Agence web Québec, conception de site web, SEO local et développement logiciel sur mesure' : 'Quebec City web design agency, local SEO, custom software and AI automation',
+      description,
+      provider: { '@id': `${BASE_URL}/#organization` },
+      areaServed: [
+        { '@type': 'City', name: 'Québec' },
+        { '@type': 'City', name: 'Lévis' },
+        { '@type': 'AdministrativeArea', name: 'Capitale-Nationale' },
+        { '@type': 'AdministrativeArea', name: 'Portneuf' }
+      ],
+      url: `${BASE_URL}${ROUTES.quebecAgency[lang]}`
+    },
+    {
+      '@type': 'FAQPage',
+      mainEntity: c.faq.map(f => ({
+        '@type': 'Question',
+        name: f.q,
+        acceptedAnswer: { '@type': 'Answer', text: f.a }
+      }))
+    }
+  ];
+
+  const html = renderLayout({
+    routeKey: 'quebecAgency',
+    lang,
+    title,
+    description,
+    ogImagePng: 'hero_bg_quebec.png',
+    preloadImg: '/img/hero_bg_quebec.webp',
+    needsOfferJs: true,
+    extraHead: `<style>${VISUAL_MOTION_CSS.replace(/\n/g, '')}</style><script src="/industry-motion.js?v=6" defer></script>`,
+    schemas,
+    mainHtml
+  });
+
+  // Page-specific Quebec City (418) local phone number & contact (Mathieu Rieg) — strictly on this page only
+  return html
+    .replaceAll('tel:15062337006', 'tel:14183261634')
+    .replaceAll('tel:+15062337006', 'tel:+14183261634')
+    .replaceAll('+1 506 233 7006', '+1 418 326 1634')
+    .replaceAll('+1-506-233-7006', '+1-418-326-1634')
+    .replace(
+      '<li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:14183261634">+1 418 326 1634</a></li>',
+      '<li class="text-gold" style="font-size:1.1rem;font-weight:600;"><a href="tel:14183261634">+1 418 326 1634</a></li><li style="color:var(--text-muted);font-size:0.88rem;margin-top:-0.45rem;">Mathieu Rieg</li>'
+    );
 }
 
 function buildAboutPage(lang) {
@@ -3087,7 +3700,7 @@ function buildSeoGrowthPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -3390,7 +4003,7 @@ function buildWebsitesPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -3665,7 +4278,7 @@ function buildMarketingPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -3967,7 +4580,7 @@ function buildAiPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -4300,7 +4913,7 @@ function buildAppsPage(lang) {
           <span class="uppercase text-gold" style="display:block;margin-bottom:0.5rem;">${esc(copy.heroTag)}</span>
           <h1 style="font-size:var(--h1);line-height:1.12;margin-bottom:1.25rem;background:linear-gradient(135deg,#fff 20%,var(--gold-light) 90%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;padding-bottom:0.15em;display:inline-block;">${esc(copy.heroH1)}</h1>
           <p style="font-size:var(--body-lg);color:var(--text-muted);max-width:60ch;margin:0 0 2rem;">${esc(copy.heroDesc)}</p>
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${esc(copy.heroCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0.25rem;">${ICONS.calendar} ${esc(copy.heroCta)}</a>
         </div>
       </div>
     </section>
@@ -4384,7 +4997,7 @@ function buildAppsPage(lang) {
           ${copy.procSteps.map(st => `<li><h3>${esc(st.h3)}</h3><p>${esc(st.p)}</p></li>`).join('')}
         </ol>
         <div style="margin-top:2rem;">
-          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0;">${esc(copy.procCta)} ${ICONS.arrow}</a>
+          <a href="/rdv?lang=${lang}" class="btn-primary" style="margin-top:0;">${ICONS.calendar} ${esc(copy.procCta)}</a>
         </div>
       </div>
     </section>
@@ -4460,7 +5073,14 @@ function main() {
   const pricingOnly = process.argv.includes('--pricing-only');
   const realtorsOnly = process.argv.includes('--realtors-only');
   const lawFirmsOnly = process.argv.includes('--law-firms-only');
+  const saveTimeOnly = process.argv.includes('--save-time-only');
   let count = 0;
+
+  if (saveTimeOnly) {
+    for (const lang of ['en', 'fr']) { writeOut(ROUTES.saveTime[lang === 'en' ? 'enFile' : 'frFile'], buildSaveTimePage(lang)); count++; }
+    console.log(`BUILD_SEO_SITE_DONE: generated ${count} save-time pages only`);
+    return;
+  }
 
   if (lawFirmsOnly) {
     const lawInd = INDUSTRY_PAGES.find(i => i.key === 'law_firms');
@@ -4548,6 +5168,8 @@ function main() {
     writeOut(ROUTES.home[fileProp], buildHomePage(lang)); count++;
     if (homeOnly) continue;
     writeOut(ROUTES.pricing[fileProp], buildPricingPage(lang)); count++;
+    writeOut(ROUTES.saveTime[fileProp], buildSaveTimePage(lang)); count++;
+    writeOut(ROUTES.quebecAgency[fileProp], buildQuebecAgencyPage(lang)); count++;
     writeOut(ROUTES.about[fileProp], buildAboutPage(lang)); count++;
     writeOut(ROUTES.clients[fileProp], buildClientsPage(lang)); count++;
     writeOut(ROUTES.privacy[fileProp], buildLegalPage('privacy', lang)); count++;

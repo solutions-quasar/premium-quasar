@@ -294,6 +294,22 @@ const OVERRIDES = {
       cal: 'Interventions', received: 'Demande reçue', slot: 'Jeu · 14 h 00', emailed: 'Confirmation envoyée par courriel',
       intake: 'Fiche d’appel', adminOnly: 'Accueil 24h/24 haute saison', fields: [['Nom', ''], ['Téléphone', ''], ['Langue', 'Français'], ['Appareil', 'Soumission thermopompe']]
     }
+  },
+  quebec: {
+    en: {
+      firm: 'Your Quebec business', url: 'yourbusiness.ca', book: 'Book a call',
+      heroA: 'Websites & software built to grow',
+      home: 'Home', areas: ['Websites', 'Local SEO', 'Custom ERP', 'AI Reception'], slugs: ['/websites', '/local-seo', '/erp', '/ai'], query: 'web agency quebec city',
+      cal: 'Consultations', received: 'Request confirmed', slot: 'Thu · 2:00 PM', emailed: 'Confirmation sent by email',
+      intake: 'Call summary', adminOnly: '24/7 bilingual AI reception', fields: [['Name', ''], ['Phone', ''], ['Language', 'English'], ['Project', 'Website & SEO']]
+    },
+    fr: {
+      firm: 'Votre entreprise · Québec', url: 'votreentreprise.ca', book: 'Réserver un appel',
+      heroA: 'Un site rapide qui attire des clients',
+      home: 'Accueil', areas: ['Sites web', 'SEO local', 'Logiciel ERP', 'Accueil IA'], slugs: ['/sites-web', '/seo-quebec', '/erp', '/ia'], query: 'agence web ville de québec',
+      cal: 'Rendez-vous', received: 'Demande confirmée', slot: 'Jeu · 14 h 00', emailed: 'Confirmation envoyée par courriel',
+      intake: 'Résumé d’appel', adminOnly: 'Accueil IA bilingue 24h/24', fields: [['Nom', ''], ['Téléphone', ''], ['Langue', 'Français'], ['Projet', 'Site web & SEO']]
+    }
   }
 };
 
