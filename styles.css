@@ -496,11 +496,12 @@ button {
 
 /* Icon scaling to match font height exactly */
 .btn-primary svg {
-    width: 1em;
-    height: 1em;
-    fill: currentColor;
+    width: 1.12em;
+    height: 1.12em;
+    fill: none;
     stroke: currentColor;
     stroke-width: 2;
+    flex-shrink: 0;
 }
 
 .btn-primary:hover {
@@ -641,6 +642,12 @@ button {
     flex-grow: 1;
     display: flex;
     flex-direction: column;
+}
+
+.service-content a svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
 }
 
 .service-card:hover {
@@ -3460,7 +3467,7 @@ select:focus-visible {
 .sticky-cta-dock.is-visible{opacity:1;transform:translate3d(0,0,0);pointer-events:auto}
 .sticky-cta-btn{display:inline-flex;align-items:center;justify-content:center;gap:0.55rem;padding:0.9rem 1.75rem;border-radius:6px;background:var(--gold);color:#0B0D10;font-weight:700;font-size:0.98rem;letter-spacing:0.01em;text-decoration:none;box-shadow:0 12px 32px rgba(0,0,0,0.55),0 0 20px rgba(223,165,58,0.3);transition:background 0.2s ease,transform 0.2s ease,box-shadow 0.2s ease}
 .sticky-cta-btn:hover{background:var(--gold-light);transform:translateY(-2px);box-shadow:0 16px 36px rgba(0,0,0,0.6),0 0 26px rgba(223,165,58,0.45)}
-.sticky-cta-btn svg{width:1em;height:1em;fill:currentColor;stroke:currentColor;stroke-width:2}
+.sticky-cta-btn svg{width:1.12em;height:1.12em;fill:none;stroke:currentColor;stroke-width:2;flex-shrink:0}
 @media (max-width:1200px){.sticky-cta-dock{left:0;right:0;bottom:calc(65px + var(--safe-bottom));padding:0.55rem 0.9rem;background:rgba(11,13,16,0.92);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--border-gold)}.sticky-cta-btn{width:100%;border-radius:6px;padding:0.8rem 1.25rem;font-size:0.95rem;box-shadow:0 4px 18px rgba(223,165,58,0.25)}}
 
 /* Fluid mobile menu expansion from burger button */
