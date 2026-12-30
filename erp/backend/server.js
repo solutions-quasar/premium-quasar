@@ -685,19 +685,25 @@ app.post('/api/sales/create-checkout-session', verifyToken, async (req, res) => 
     if (!stripe) {
         return res.status(500).json({ success: false, error: "Stripe is not configured on the server." });
     }
-    const { invoiceId, amount, clientName, clientEmail, number } = req.body;
+    const { invoiceId, clientName, clientEmail, number } = req.body;
 
-    if (!invoiceId || !amount) {
-        return res.status(400).json({ success: false, error: "Missing invoiceId or amount" });
+    if (!invoiceId) {
+        return res.status(400).json({ success: false, error: "Missing invoiceId" });
     }
 
     try {
+        // Amount and currency come from the saved invoice, never from the browser
+        const invSnap = await db.collection('invoices').doc(String(invoiceId)).get();
+        if (!invSnap.exists) return res.status(404).json({ success: false, error: "Invoice not found" });
+        const { computeInvoice, curOf } = require('./invoices/core');
+        const amount = computeInvoice(invSnap.data()).total;
+        const currency = curOf(invSnap.data()).toLowerCase();
         const session = await stripe.checkout.sessions.create({
             payment_method_types: ['card'],
             customer_email: clientEmail,
             line_items: [{
                 price_data: {
-                    currency: (req.body.currency || 'cad').toLowerCase(),
+                    currency,
                     product_data: {
                         name: `Invoice #${number || invoiceId}`,
                         description: `Payment for ${clientName || 'Invoice'}`,
@@ -1003,14 +1009,12 @@ app.post('/api/stripe-webhook', express.raw({ type: 'application/json' }), async
         if (invoiceId) {
             console.log(`Payment successful for Invoice: ${invoiceId}`);
             try {
-                // Update Invoice Status in Firestore
-                await db.collection('invoices').doc(invoiceId).update({
-                    status: 'Paid',
-                    paidAt: new Date().toISOString(),
-                    stripeSessionId: session.id
-                });
+                // Marks it paid only when the amount and currency match the invoice; alerts the team otherwise
+                await require('./invoices').invoicePaid(session);
             } catch (error) {
                 console.error("Failed to update invoice status:", error);
+                // Not recorded: Stripe must send the event again
+                return res.status(500).send('Invoice not updated');
             }
         }
 
@@ -5720,6 +5724,7 @@ require('./messaging-platform').mountMessagingPlatform(app, { verifyToken, proce
 require('./billing').mountBilling(app, { verifyToken });
 voiceModule.mountVoice(app, { verifyToken });
 require('./quotes').mountQuotes(app, { verifyToken });
+require('./invoices').mountInvoices(app, { verifyToken });
 require('./demos').mountDemos(app, { verifyToken });
 require('./coldcall').mountColdCall(app, { verifyToken });
 // Calls to the Telnyx SMS numbers: forwarded to Ben, voicemail when he does not answer (Telnyx TeXML webhooks)

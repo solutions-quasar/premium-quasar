@@ -75,7 +75,7 @@ function renderAlertHtml({ title, badgeText = 'Alerte Quasar', badgeColor = '#DF
 /**
  * Sends a notification email (team alerts and client notifications share this layout).
  */
-async function sendAdminAlertEmail({ to, cc = [], subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://solutionsquasar.ca/erp/#sms', ctaText = "Ouvrir l'ERP", image = null }) {
+async function sendAdminAlertEmail({ to, cc = [], subject, title, badgeText = 'Alerte Quasar', badgeColor = '#DFAB3A', details = [], snippet = '', ctaUrl = 'https://solutionsquasar.ca/erp/#sms', ctaText = "Ouvrir l'ERP", image = null, attachments = [] }) {
     if (!resend) {
         console.warn("[EmailAlertService] RESEND_API_KEY is missing. Cannot send alert email.");
         return { success: false, error: 'Email service not configured.' };
@@ -90,7 +90,8 @@ async function sendAdminAlertEmail({ to, cc = [], subject, title, badgeText = 'A
             to: [recipient],
             ...(cc.length ? { cc } : {}),
             subject: subject || `[Quasar Alerte] ${title}`,
-            html: htmlBody
+            html: htmlBody,
+            ...(attachments.length ? { attachments } : {})
         });
         // Resend returns its refusals (bad address, quota, domain…) instead of throwing them
         if (result?.error || !result?.data?.id) throw new Error(result?.error?.message || 'Réponse invalide du service d\'envoi.');

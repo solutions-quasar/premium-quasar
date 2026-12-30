@@ -200,12 +200,12 @@ window.bookCallFor = (ctx) => import('./modules/booking_admin.js?v=2').then(m =>
 
 // Page code, loaded on first visit (same URLs as before, so modules that import each other share one copy)
 const PAGE_MODULES = {
-    dashboard: () => import('./modules/dashboard.js?v=4'),
+    dashboard: () => import('./modules/dashboard.js?v=5'),
     prospectionStats: () => import('./modules/prospection_stats.js?v=3'),
     seller: () => import('./modules/seller_portal.js?v=23'),
-    crm: () => import('./modules/crm.js?v=5'),
+    crm: () => import('./modules/crm.js?v=6'),
     calendar: () => import('./modules/calendar.js?v=39'),
-    sales: () => import('./modules/sales.js?v=23'),
+    sales: () => import('./modules/sales.js?v=24'),
     leads: () => import('./modules/leads.js?v=109'),
     sms: () => import('./modules/sms.js?v=110'),
     leadhunter: () => import('./modules/leadhunter.js?v=46'),
@@ -217,7 +217,7 @@ const PAGE_MODULES = {
     emails: () => import('./modules/emails.js?v=2'),
     cashflow: () => import('./modules/cashflow.js?v=2'),
     automations: () => import('./modules/automations.js?v=5'),
-    demos: () => import('./modules/demos.js?v=113'),
+    demos: () => import('./modules/demos.js?v=114'),
     campaigns: () => import('./modules/campaigns.js?v=6'),
     marketing: () => import('./modules/marketing.js?v=15'),
     investments: () => import('./modules/investments.js?v=9'),

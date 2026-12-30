@@ -3,6 +3,7 @@
 import { db, auth } from '../firebase-config.js';
 import { collection, query, where, limit, getDocs, addDoc } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { t, getCurrentLanguage } from '../services/translationService.js';
+import { usdCadRate } from '../services/fxService.js?v=1';
 import { renderDashboardProspectionWidget } from './prospection_stats.js?v=3';
 
 const API_BASE = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : '';
@@ -153,10 +154,15 @@ async function loadMoney() {
         const now = new Date();
         const m0 = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), p0 = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
         const [inv, manual, exp, rec] = await Promise.all(['invoices', 'manual_revenue', 'expenses', 'recurring_transactions'].map(c => getDocs(collection(db, c)).catch(() => ({ docs: [] }))));
+        // USD invoices are added up in CAD, at the day's rate (left out, and said so, when the rate is unavailable)
+        const hasUsd = inv.docs.some(d => d.data().currency === 'USD');
+        const fx = hasUsd ? await usdCadRate() : 1;
+        const inCad = (x) => num(x.total) * (x.currency === 'USD' ? fx || 0 : 1);
+        const usdNote = !hasUsd ? '' : fx ? L(` · USD à ${fx.toFixed(2)}`, ` · USD at ${fx.toFixed(2)}`) : L(' · USD non comptés', ' · USD not counted');
         let total = 0, month = 0, prev = 0, expenses = 0;
         const due = [];
         inv.docs.forEach(d => {
-            const x = d.data(), a = num(x.total), t0 = ms(x.paidAt || x.createdAt);
+            const x = d.data(), a = inCad(x), t0 = ms(x.paidAt || x.createdAt);
             if (x.status === 'Paid') { total += a; if (t0 >= m0) month += a; else if (t0 >= p0) prev += a; }
             else if (x.status === 'Sent' || x.status === 'Draft' || x.status === 'Overdue') due.push({ id: d.id, ...x });
         });
@@ -177,15 +183,15 @@ async function loadMoney() {
         }
         set('k-net', money(net));
         const kn = document.getElementById('k-net'); if (kn) kn.style.color = net < 0 ? '#F87171' : '';
-        set('k-net-d', L(`revenus ${money(total)} · dépenses ${money(expenses)}`, `revenue ${money(total)} · expenses ${money(expenses)}`));
+        set('k-net-d', L(`revenus ${money(total)} · dépenses ${money(expenses)}`, `revenue ${money(total)} · expenses ${money(expenses)}`) + usdNote);
 
         const box = document.getElementById('qd-inv');
         if (box) {
             due.sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
-            const sumDue = due.reduce((s, x) => s + num(x.total), 0);
+            const sumDue = due.reduce((s, x) => s + inCad(x), 0);
             box.innerHTML = due.length ? due.slice(0, 5).map(x => {
                 const st = x.status === 'Draft' ? L('Brouillon', 'Draft') : x.status === 'Overdue' ? L('En retard', 'Overdue') : L('Envoyée', 'Sent');
-                return `<div class="qd-row"><span class="qd-dot" style="background:${x.status === 'Draft' ? '#64748B' : x.status === 'Overdue' ? '#F87171' : '#F59E0B'}"></span><div class="qd-x"><b>#${esc(x.number || 'INV')} · ${esc(x.clientCompany || x.clientName || '')}</b><span>${esc(st)} · ${esc(ago(ms(x.createdAt)))}</span></div><b>${money(x.total)}</b></div>`;
+                return `<div class="qd-row"><span class="qd-dot" style="background:${x.status === 'Draft' ? '#64748B' : x.status === 'Overdue' ? '#F87171' : '#F59E0B'}"></span><div class="qd-x"><b>#${esc(x.number || 'INV')} · ${esc(x.clientCompany || x.clientName || '')}</b><span>${esc(st)} · ${esc(ago(ms(x.createdAt)))}</span></div><b>${money(x.total)}${x.currency === 'USD' ? ' US' : ''}</b></div>`;
             }).join('') + (due.length > 5 ? `<div class="qd-empty">${L(`+ ${due.length - 5} autres · total ${money(sumDue)}`, `+ ${due.length - 5} more · total ${money(sumDue)}`)}</div>` : '')
                 : `<div class="qd-empty">${L('Aucune facture à encaisser.', 'No invoice to collect.')}</div>`;
         }

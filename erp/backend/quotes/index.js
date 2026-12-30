@@ -580,6 +580,8 @@ async function depositCheckout(quote, token, t, lang) {
 async function depositAgain(token) {
     const { quote } = await byToken(token);
     if (!quote.acceptance || quote.depositPaidAt) throw new Error('Rien à payer.');
+    // Already invoiced in full: the client pays the invoice, not a deposit on top of it
+    if (quote.convertedTo && (await db.collection('invoices').doc(String(quote.convertedTo)).get()).exists) throw new Error(T(langOf(quote), 'Une facture a déjà été préparée pour ce projet. Écrivez-nous pour la recevoir.', 'An invoice was already prepared for this project. Write to us to receive it.'));
     const t = totalsOf(quote, quote.acceptance.selected || []);
     if (!(t.deposit > 0) || !stripe) throw new Error('Rien à payer.');
     return { depositUrl: await depositCheckout(quote, token, t, langOf(quote)) };
@@ -595,7 +597,8 @@ async function depositPaid(session) {
     const amount = (session.amount_total || 0) / 100;
     await ref.set({ depositPaidAt: nowIso(), depositAmount: amount, depositSessionId: session.id, updatedAt: nowIso() }, { merge: true });
     const q = { id, ...snap.data() };
-    teamAlert(q, { subject: `💳 Acompte payé : ${q.clientCompany || q.clientName || q.number} (${money(amount, 'fr', curOf(q))})`, title: `Acompte de ${money(amount, 'fr', curOf(q))} reçu`, color: '#3ecf8e' });
+    teamAlert(q, { subject: `💳 Acompte payé : ${q.clientCompany || q.clientName || q.number} (${money(amount, 'fr', curOf(q))})`, title: `Acompte de ${money(amount, 'fr', curOf(q))} reçu`, color: '#3ecf8e',
+        ...(q.convertedTo ? { details: [{ label: 'À vérifier', value: 'Une facture avait déjà été créée pour cette soumission : l\'acompte n\'y est pas déduit.' }] } : {}) });
 }
 
 async function declinePublic(token, { reason }) {
