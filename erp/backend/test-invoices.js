@@ -122,6 +122,15 @@ test('public view hides internal fields and unknown tokens', async () => {
     assert.equal('sessionId' in v.payment, false);
     await assert.rejects(api.byToken(db.data.invoices.q1_deposit.number), e => e.status === 404);
 });
+test('US invoice: card only; Canadian invoice keeps the other ways to pay', async () => {
+    const web = await import(pathToFileURL(path.join(__dirname, '../../invoice-doc.js')));
+    const { api, db, stripe } = setup({ quotes: { q1: usQuote() }, clients: {}, settings: { sales: { paymentInfo: 'Interac : x@y.ca' } } });
+    await api.createFromQuote('q1'); const inv = db.data.invoices.q1_balance; inv.status = 'Sent';
+    const us = await api.publicView({ id: 'x', ...inv }), ca = await api.publicView({ id: 'x', ...inv, currency: 'CAD' });
+    assert.equal(us.paymentInfo, ''); assert.match(web.renderInvoice(us), /by card/);
+    assert.doesNotMatch(web.renderInvoice({ ...us, paymentInfo: 'Interac : x@y.ca' }), /Interac/); assert.match(web.renderInvoice(ca), /Interac/);
+    await api.pay(inv.publicToken); assert.deepEqual(Object.values(stripe.sessions)[0].payment_method_types, ['card']);
+});
 test('browser and server compute the same totals', async () => {
     const web = await import(pathToFileURL(path.join(__dirname, '../../invoice-doc.js')));
     const s = splitQuote({ items: [{ desc: 'x', qty: 3, price: 333.33 }], taxes: QUEBEC }, 345.67);

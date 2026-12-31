@@ -146,7 +146,9 @@ export function renderInvoice(inv, { edit = false, logo = '/logo_google_120.png'
             <td class="n q">${cell('qty', it.qty)}</td><td class="n">${cell('price', it.price)}</td><td class="n" data-line="${i}">${esc(money(r2(num(it.qty) * num(it.price))))}</td></tr>`;
     };
     const lines = `<table class="iv-lines"><thead><tr><th>${W.desc}</th><th class="n">${W.qty}</th><th class="n">${W.price}</th><th class="n">${W.amount}</th></tr></thead><tbody>${items.map(row).join('')}</tbody></table>${edit ? `<button class="iv-add" data-row="add">${lang === 'en' ? 'Add a line' : 'Ajouter une ligne'}</button>` : ''}`;
-    const notes = `<div class="iv-notes">${!isPaid && inv.paymentInfo ? `<section><h2>${W.how}</h2><p>${esc(`${W.online}\n${inv.paymentInfo}`)}</p></section>` : ''}${edit || inv.notes ? `<section><h2>${W.notes}</h2>${edit ? f('notes', inv.notes, P.notes) : `<p>${esc(inv.notes)}</p>`}</section>` : ''}</div>`;
+    // US clients (invoiced in USD) pay by card only: Interac or a Canadian check is no use to them
+    const how = isPaid ? '' : curOf(inv) === 'USD' ? W.online : inv.paymentInfo ? `${W.online}\n${inv.paymentInfo}` : '';
+    const notes = `<div class="iv-notes">${how ? `<section><h2>${W.how}</h2><p>${esc(how)}</p></section>` : ''}${edit || inv.notes ? `<section><h2>${W.notes}</h2>${edit ? f('notes', inv.notes, P.notes) : `<p>${esc(inv.notes)}</p>`}</section>` : ''}</div>`;
     const foot = `<div class="iv-foot">${notes}<div class="iv-tot">${totalsHtml(inv)}</div></div>`;
     const taxIds = (inv.taxes || []).filter(x => x.number).map(x => `<span>${esc(x.name)} ${esc(x.number)}</span>`).join('');
     const tax = taxIds ? `<div class="iv-tax">${taxIds}</div>` : '';

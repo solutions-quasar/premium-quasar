@@ -33,7 +33,7 @@ function fakeStripe(urlOf = (id) => `https://pay.test/${id}`) {
     const sessions = {};
     return {
         sessions, checkout: { sessions: {
-            create: async (p) => { const id = `cs_${Object.keys(sessions).length + 1}`; const pd = p.line_items[0].price_data; return (sessions[id] = { id, url: urlOf(id, p), status: 'open', currency: pd.currency, amount_total: pd.unit_amount, metadata: p.metadata }); },
+            create: async (p) => { const id = `cs_${Object.keys(sessions).length + 1}`; const pd = p.line_items[0].price_data; return (sessions[id] = { id, url: urlOf(id, p), status: 'open', payment_method_types: p.payment_method_types, currency: pd.currency, amount_total: pd.unit_amount, metadata: p.metadata }); },
             retrieve: async (id) => sessions[id], expire: async (id) => { sessions[id].status = 'expired'; }
         } }
     };

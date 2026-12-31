@@ -41,7 +41,7 @@
     <p id="error" role="alert" hidden></p>
     <main id="doc"></main>
     <script type="module">
-        import { renderInvoice, computeInvoice, moneyOf, langOf, paidText, INVOICE_CSS } from '/invoice-doc.js?v=1';
+        import { renderInvoice, computeInvoice, moneyOf, langOf, paidText, INVOICE_CSS } from '/invoice-doc.js?v=2';
         document.head.appendChild(Object.assign(document.createElement('style'), { textContent: INVOICE_CSS }));
         const $ = (id) => document.getElementById(id);
         const params = new URLSearchParams(location.search);

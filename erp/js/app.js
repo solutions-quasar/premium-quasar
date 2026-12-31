@@ -205,7 +205,7 @@ const PAGE_MODULES = {
     seller: () => import('./modules/seller_portal.js?v=23'),
     crm: () => import('./modules/crm.js?v=6'),
     calendar: () => import('./modules/calendar.js?v=39'),
-    sales: () => import('./modules/sales.js?v=24'),
+    sales: () => import('./modules/sales.js?v=25'),
     leads: () => import('./modules/leads.js?v=109'),
     sms: () => import('./modules/sms.js?v=110'),
     leadhunter: () => import('./modules/leadhunter.js?v=46'),

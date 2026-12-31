@@ -167,7 +167,7 @@ function createInvoices({ db, stripe = null, sendMail, renderPdf }) {
         const pick = {};
         for (const k of ['kind', 'number', 'status', 'currency', 'clientLanguage', 'clientName', 'clientCompany', 'clientAddress', 'clientCity', 'clientEmail', 'clientPhone', 'items', 'taxes', 'credit', 'fixedTotals', 'subtotal', 'total', 'projectTotal', 'quoteNumber', 'notes', 'createdAt', 'issuedAt', 'dueDate', 'paidAt']) if (inv[k] !== undefined) pick[k] = inv[k];
         if (inv.payment) pick.payment = { method: inv.payment.method, at: inv.payment.at, amount: inv.payment.amount };
-        return { ...pick, currency: curOf(inv), paymentInfo: str(s.paymentInfo, 1000), canPay: !!stripe && inv.status !== 'Paid' && inv.status !== 'Draft' && inv.status !== 'Cancelled' && computeInvoice(inv).total >= 0.5 };
+        return { ...pick, currency: curOf(inv), paymentInfo: curOf(inv) === 'USD' ? '' : str(s.paymentInfo, 1000), canPay: !!stripe && inv.status !== 'Paid' && inv.status !== 'Draft' && inv.status !== 'Cancelled' && computeInvoice(inv).total >= 0.5 };
     }
 
     async function pay(token) {
@@ -190,6 +190,7 @@ function createInvoices({ db, stripe = null, sendMail, renderPdf }) {
         const back = `${PUBLIC_BASE}/i/${inv.publicToken}`;
         const session = await stripe.checkout.sessions.create({
             mode: 'payment', locale: lang,
+            ...(cur === 'USD' ? { payment_method_types: ['card'] } : {}), // US clients pay by card
             ...(EMAIL_RE.test(inv.clientEmail || '') ? { customer_email: inv.clientEmail } : {}),
             line_items: [{ quantity: 1, price_data: { currency: cur.toLowerCase(), unit_amount: amount, product_data: { name: `${T(lang, 'Facture', 'Invoice')} ${inv.number || ''} · Solutions Quasar Inc.` } } }],
             metadata: { type: 'invoice_payment', invoiceId: inv.id },

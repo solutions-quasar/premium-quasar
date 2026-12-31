@@ -692,7 +692,7 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         (async () => {
-            const { openInvoiceEditor } = await import('./invoice_editor.js?v=1');
+            const { openInvoiceEditor } = await import('./invoice_editor.js?v=2');
             let item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
             if (item?.id) {
                 // The list may be a few minutes old: always open the invoice as it is now

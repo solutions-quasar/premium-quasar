@@ -5,7 +5,7 @@
 import { db } from '../firebase-config.js';
 import { collection, getDocs, doc, addDoc, updateDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { erpConfirm } from '../services/uiService.js';
-import { renderInvoice, totalsHtml, computeInvoice, moneyOf, INVOICE_CSS } from '../../../invoice-doc.js?v=1';
+import { renderInvoice, totalsHtml, computeInvoice, moneyOf, INVOICE_CSS } from '../../../invoice-doc.js?v=2';
 import { L, esc, num, r2, day, today, api, dialog, ensureStyles, methodOptions, parseAmount, STATUS } from './invoice_ui.js?v=1';
 
 // Written by the server or Stripe: followed live, never sent back by the auto-save
