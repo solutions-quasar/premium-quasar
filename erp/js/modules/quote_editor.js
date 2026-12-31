@@ -58,7 +58,7 @@ function rememberOpen(q) {
 }
 function forgetOpen() { try { sessionStorage.removeItem(OPEN_KEY); } catch (_) { } }
 // Fields written by the server or the client page: never overwritten by the editor's auto-save
-const SERVER_FIELDS = ['publicToken', 'sentAt', 'validUntil', 'views', 'acceptance', 'acceptedAt', 'declined', 'depositPaidAt', 'depositAmount', 'depositSessionId', 'followup', 'followupsSent', 'lastEmailedAt', 'sentBy', 'lastSend', 'convertedTo', 'projectPlan', 'planPending'];
+const SERVER_FIELDS = ['publicToken', 'sentAt', 'validUntil', 'views', 'acceptance', 'acceptedAt', 'declined', 'depositPaidAt', 'depositAmount', 'depositSessionId', 'depositMethod', 'followup', 'followupsSent', 'lastEmailedAt', 'sentBy', 'lastSend', 'convertedTo', 'projectPlan', 'planPending'];
 
 const STYLES = `
 .qe { position:fixed; inset:0; z-index:10000; background:var(--bg-dark, #0d0f12); color:var(--text-main, #fff); display:flex; flex-direction:column; }
@@ -298,7 +298,7 @@ export function openQuoteEditor(item, ctx) {
             dossier: q.dossier || null,
             taxes: (q.taxes || []).map(x => ({ name: x.name, rate: num(x.rate), ...(x.number ? { number: x.number } : {}) })), taxProvince: q.taxProvince || '',
             subtotal: t.subtotal, total: t.total, depositPercent: num(q.depositPercent), paymentPlans: !!q.paymentPlans, validDays: Math.max(1, Math.round(num(q.validDays) || 30)),
-            followupsEnabled: q.followupsEnabled !== false, ...(q.leadId ? { leadId: q.leadId } : {}), ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
+            followupsEnabled: q.followupsEnabled !== false, ...(q.clientId !== undefined ? { clientId: q.clientId } : {}), ...(q.leadId ? { leadId: q.leadId } : {}), ...(q.demoId ? { demoId: q.demoId, demoLink: q.demoLink || null } : {}), commitmentMonths: Math.max(0, Math.round(num(q.commitmentMonths))), aiChat: (q.aiChat || []).slice(-60), analysis: q.analysis || null, ai: q.ai || {},
             updatedAt: new Date().toISOString()
         };
         return out;
@@ -367,10 +367,10 @@ export function openQuoteEditor(item, ctx) {
         const s = stage();
         // « Accepted » / « Paid » set by hand in the settings counts too
         const plan = q.id && !q.declined && (s === 'accepted' || s === 'paid' || ['Accepted', 'Paid'].includes(q.status))
-            ? `<button class="qe-btn ${s === 'accepted' || s === 'paid' ? 'main' : ''}" data-act="plan" title="${L('Tout ce que le client a accepté, planifié dans un prompt pour Claude Code ou Antigravity', 'Everything the client accepted, planned in a prompt for Claude Code or Antigravity')}"><span class="material-icons">terminal</span><span class="lbl">${L('Prompt de projet', 'Project prompt')}</span></button>` : '';
+            ? `<button class="qe-btn ${(s === 'accepted' || s === 'paid') && q.convertedTo ? 'main' : ''}" data-act="plan" title="${L('Tout ce que le client a accepté, planifié dans un prompt pour Claude Code ou Antigravity', 'Everything the client accepted, planned in a prompt for Claude Code or Antigravity')}"><span class="material-icons">terminal</span><span class="lbl">${L('Prompt de projet', 'Project prompt')}</span></button>` : '';
         if (s === 'accepted' || s === 'paid') return plan + (q.convertedTo
-            ? `<button class="qe-btn" data-act="openInvoice"><span class="material-icons">receipt</span><span class="lbl">${L('Voir la facture', 'View invoice')}</span></button>`
-            : `<button class="qe-btn ok" data-act="convert"><span class="material-icons">receipt_long</span><span class="lbl">${L('Convertir en facture', 'Convert to invoice')}</span></button>`);
+            ? `<button class="qe-btn" data-act="invoice"><span class="material-icons">receipt</span><span class="lbl">${L('Factures', 'Invoices')}</span></button>`
+            : `<button class="qe-btn main" data-act="invoice"><span class="material-icons">receipt_long</span><span class="lbl">${L('Facturer', 'Invoice')}</span></button>`);
         if (s === 'draft') return plan + `<button class="qe-btn main" data-act="send"><span class="material-icons">send</span><span class="lbl">${L('Envoyer au client', 'Send to client')}</span></button>`;
         return plan + `<button class="qe-btn main" data-act="send"><span class="material-icons">forward_to_inbox</span><span class="lbl">${L('Renvoyer', 'Send again')}</span></button>`;
     }
@@ -792,22 +792,26 @@ export function openQuoteEditor(item, ctx) {
         } catch (e) { failedDialog(e.message); }
         paintTop();
     }
-    async function convert() {
-        if (!await erpConfirm(L('Créer une facture à partir de cette soumission ?', 'Create an invoice from this quote?'))) return;
+    /** Invoices of this quote: the deposit already paid and the balance, or the ones that exist (invoice_from_quote.js). */
+    async function invoice() {
         await flush();
-        const { id, aiChat, analysis, ai, publicToken, views, followup, followupsSent, dossier, ...rest } = { ...q, ...payload() };
-        // Options: only the ones the client kept on the quote page
-        const keep = new Set(q.acceptance?.selected || []);
-        const items = q.items.map((it, idx) => ({ it, idx })).filter(({ it, idx }) => !it.optional || keep.has(idx)).map(({ it }) => { const { optional, benefit, phase, listPrice, ...line } = it; return line; });
-        const inv = { ...rest, items, number: `INV-${Date.now().toString().slice(-6)}`, status: 'Draft', createdAt: new Date().toISOString(), convertedFrom: q.id };
-        // Totals with the options the client kept
-        const sub = r2(inv.items.reduce((n, i) => n + num(i.qty) * num(i.price), 0));
-        inv.subtotal = sub; inv.total = r2(sub + (inv.taxes || []).reduce((n, t) => n + r2(sub * num(t.rate) / 100), 0));
-        Object.keys(inv).forEach(k => inv[k] === undefined && delete inv[k]);
-        const ref = await addDoc(collection(db, 'invoices'), inv);
-        await updateDoc(doc(db, 'quotes', q.id), { convertedTo: ref.id });
-        window.showToast?.(L('Facture créée.', 'Invoice created.'), 'success');
-        dispose(); ctx.onOpenInvoice?.({ ...inv, id: ref.id });
+        if (saveState === 'error' || !q.id) return window.showToast?.(L('La soumission n\'est pas enregistrée. Réessayez.', 'The quote is not saved. Try again.'), 'error');
+        const { openInvoiceFromQuote } = await import('./invoice_from_quote.js?v=1');
+        openInvoiceFromQuote(q.id, {
+            onDone: (r) => { q.clientId = r.clientId || q.clientId; },
+            onOpen: (id) => {
+                dispose();
+                if (ctx.onOpenInvoice) return ctx.onOpenInvoice({ id });
+                // Quote opened from another page (Demos): go to Sales, then open the invoice there
+                ctx.onClose?.(); location.hash = '#sales';
+                let n = 0;
+                const tick = () => {
+                    if (typeof window.openSalesEditor === 'function' && document.querySelector('#view-sales.active #btn-sales-main-action')) { window.switchSalesTab('invoices'); window.openSalesEditor(encodeURIComponent(JSON.stringify({ id }))); }
+                    else if (n++ < 40) setTimeout(tick, 100);
+                };
+                tick();
+            }
+        });
     }
     async function duplicate() {
         await flush();
@@ -934,7 +938,7 @@ export function openQuoteEditor(item, ctx) {
             '-',
             { k: 'dup', icon: 'content_copy', label: L('Dupliquer la soumission', 'Duplicate the quote'), run: duplicate },
             { k: 'tpl', icon: 'library_add', label: L('Enregistrer comme modèle', 'Save as template'), run: saveTemplate },
-            ...(stage() !== 'accepted' && stage() !== 'paid' && !q.convertedTo && q.id ? [{ k: 'conv', icon: 'receipt_long', label: L('Convertir en facture', 'Convert to invoice'), run: convert }] : []),
+            ...(stage() !== 'accepted' && stage() !== 'paid' && q.id ? [{ k: 'conv', icon: 'receipt_long', label: q.convertedTo ? L('Factures', 'Invoices') : L('Facturer', 'Invoice'), run: invoice }] : []),
             '-',
             { k: 'del', icon: 'delete_outline', label: L('Supprimer', 'Delete'), danger: true, run: remove }
         ]);
@@ -978,8 +982,7 @@ export function openQuoteEditor(item, ctx) {
             case 'clientView': return clientView();
             case 'plan': return projectPlan();
             case 'send': return send();
-            case 'convert': return convert();
-            case 'openInvoice': dispose(); return ctx.onOpenInvoice?.({ id: q.convertedTo });
+            case 'invoice': return invoice();
             case 'editClient': editingClient = true; paintDoc(); return root.querySelector('#qe-find')?.focus();
             case 'clientDone': editingClient = false; paintTop(); return paintDoc();
             case 'addLine': q.items.push({ desc: '', qty: 1, price: 0 }); relines(); return root.querySelector(`.qe-line[data-i="${q.items.length - 1}"] [data-f=title]`)?.focus();
@@ -1031,7 +1034,12 @@ export function openQuoteEditor(item, ctx) {
             else SECTIONS().find(s => s[0] === el.dataset.s)?.[3](el.value);
             return changed();
         }
-        if (el.dataset.c) { q[el.dataset.c] = el.value; return changed(); }
+        if (el.dataset.c) {
+            q[el.dataset.c] = el.value;
+            // Another name or email typed in: no longer the linked client file (found again by email or phone when invoicing)
+            if (q.clientId && ['clientName', 'clientEmail'].includes(el.dataset.c)) q.clientId = null;
+            return changed();
+        }
         if (el.id === 'qe-dep-pct') {
             q.depositPercent = Math.min(100, Math.max(0, num(el.value)));
             const t = totals(), out = el.closest('.qe-dep')?.querySelector('[data-dep]');

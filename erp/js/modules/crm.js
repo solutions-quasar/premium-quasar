@@ -200,7 +200,7 @@ function goThen(hash, ready, run) {
 async function openQuoteFor(client, quote) {
     let host = document.getElementById('global-sales-modal-host');
     if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
-    const { openQuoteEditor } = await import('./quote_editor.js?v=20261203p');
+    const { openQuoteEditor } = await import('./quote_editor.js?v=20261230a');
     const reopen = () => window.openCRMDetail(encodeURIComponent(JSON.stringify(client)));
     const ctx = {
         host,
@@ -245,8 +245,8 @@ window.openCRMDetail = async (json) => {
     `;
 
     const [quotes, invoices, { openClientSheet }] = await Promise.all([
-        fetchClientDocs('quotes', client.name),
-        fetchClientDocs('invoices', client.name),
+        fetchClientDocs('quotes', client),
+        fetchClientDocs('invoices', client),
         import('./crm_client_sheet.js?v=4'),
         ensureTaxRules()
     ]);
@@ -362,14 +362,18 @@ window.handleNewClientSubmit = async (e) => {
     }
 };
 
-async function fetchClientDocs(collectionName, clientName) {
-    if (!clientName) return [];
+// Linked by the client file (clientId); documents made before that link existed are found by exact name
+async function fetchClientDocs(collectionName, client) {
     try {
-        const q = query(collection(db, collectionName), where("clientName", "==", clientName), orderBy("createdAt", "desc"));
-        const snap = await getDocs(q);
-        const docs = [];
-        snap.forEach(d => docs.push({ ...d.data(), id: d.id }));
-        return docs;
+        const col = collection(db, collectionName);
+        const snaps = await Promise.all([
+            getDocs(query(col, where("clientId", "==", client.id))),
+            ...(client.name ? [getDocs(query(col, where("clientName", "==", client.name)))] : [])
+        ]);
+        const docs = new Map();
+        // Same name but linked to another file: not this client's
+        snaps.forEach(s => s.forEach(d => { const x = { ...d.data(), id: d.id }; if (!x.clientId || x.clientId === client.id) docs.set(d.id, x); }));
+        return [...docs.values()].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
     } catch (e) {
         console.error(`Error fetching ${collectionName}:`, e);
         return [];

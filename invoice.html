@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>Facture | Solutions Quasar</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;650;700&display=swap" rel="stylesheet">
+    <style>
+        /* Same look as the quote page: these rules come from quote.html, keep both alike */
+        :root { --bg: #08090a; --card: #121418; --card2: #171a1f; --border: #2d3139; --gold: #dfa53a; --text: #fff; --dim: #94a3b8; --ok: #3ecf8e; --err: #ef4444; }
+        * { box-sizing: border-box; }
+        header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; background: rgba(8, 9, 10, .92); backdrop-filter: blur(8px); }
+        .brand { font-weight: 800; letter-spacing: -.5px; font-size: 1.15rem; color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+        .brand img { width: 26px; height: 26px; }
+        .brand span { color: var(--gold); }
+        .print { background: none; border: 1px solid var(--border); color: var(--dim); border-radius: 10px; padding: 6px 10px; font-size: .8rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+        .print .material-icons { font-size: 1rem; }
+        main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 60px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 20px; }
+        .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+        .eyebrow { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+        h1 { margin: 6px 0 4px; font-size: clamp(1.4rem, 4vw, 1.9rem); letter-spacing: -.5px; }
+        h2 { margin: 0 0 12px; font-size: 1.05rem; }
+        .dim { color: var(--dim); }
+        .meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .85rem; color: var(--dim); margin-top: 8px; }
+        .item { padding: 16px 0; border-top: 1px solid var(--border); display: flex; gap: 14px; }
+        .item:first-of-type { border-top: 0; padding-top: 4px; }
+        .item-main { flex: 1; min-width: 0; }
+        .item-title { font-weight: 700; font-size: .98rem; }
+        .item ul { margin: 8px 0 0; padding-left: 18px; color: var(--dim); font-size: .86rem; line-height: 1.55; }
+        .item p { margin: 6px 0 0; color: var(--dim); font-size: .86rem; line-height: 1.55; white-space: pre-line; }
+        .item-price { text-align: right; white-space: nowrap; }
+        .item-price strong { display: block; font-size: 1rem; }
+        .item-price small { color: var(--dim); font-size: .75rem; }
+        .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+        .block h3 { margin: 0 0 6px; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+        .block div { white-space: pre-line; font-size: .88rem; line-height: 1.6; }
+        .sum { position: sticky; top: 16px; }
+        .line { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; padding: 4px 0; }
+        .line.dim { color: var(--dim); }
+        .total { display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; }
+        .total strong { font-size: 1.6rem; color: var(--gold); }
+        .deposit { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(223, 165, 58, .08); border: 1px solid rgba(223, 165, 58, .3); font-size: .86rem; display: flex; justify-content: space-between; gap: 10px; }
+        .btn { width: 100%; border: 0; border-radius: 14px; min-height: 52px; font-weight: 800; font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--gold); color: #000; text-decoration: none; }
+        .btn:disabled { opacity: .5; cursor: default; }
+        .note { border-radius: 14px; padding: 14px; font-size: .9rem; line-height: 1.5; display: flex; gap: 10px; align-items: flex-start; }
+        .note .material-icons { font-size: 1.3rem; }
+        .note.ok { background: rgba(62, 207, 142, .1); border: 1px solid rgba(62, 207, 142, .4); color: #b7f5d8; }
+        .note.ok .material-icons { color: var(--ok); }
+        .note.err { background: rgba(239, 68, 68, .1); border: 1px solid rgba(239, 68, 68, .4); color: #fecaca; }
+        .note.warn { background: rgba(245, 165, 36, .1); border: 1px solid rgba(245, 165, 36, .4); color: #fde4b8; }
+        .q { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--dim); font-size: .85rem; text-decoration: none; margin-top: 14px; }
+        .secure { text-align: center; color: var(--dim); font-size: .74rem; margin-top: 12px; }
+        .loading { grid-column: 1 / -1; text-align: center; color: var(--dim); padding: 80px 0; }
+        footer { text-align: center; color: var(--dim); font-size: .75rem; padding: 20px; }
+        footer a { color: var(--dim); }
+        .d-btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 13px 22px; font-weight: 700; font-size: .95rem; text-decoration: none; border: 1px solid var(--border); color: #fff; background: rgba(255, 255, 255, .04); cursor: pointer; font-family: inherit; }
+        .d-btn.gold { background: linear-gradient(135deg, #dfa53a, #f0c468); color: #0b0d10; border: 0; box-shadow: 0 18px 40px -18px rgba(223, 165, 58, .7); }
+        .d-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: none; align-items: center; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(8, 9, 10, .94); backdrop-filter: blur(10px); border-top: 1px solid var(--border); }
+        .d-bar div { flex: 1; min-width: 0; font-size: .8rem; color: var(--dim); }
+        .d-bar div b { display: block; color: #fff; font-size: 1.05rem; }
+        .d-bar .d-btn { padding: 11px 18px; }
+        /* Invoice only */
+        html, body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+        [hidden] { display: none !important; }
+        main > * { min-width: 0; }
+        .item-title, .block div, h1 { overflow-wrap: anywhere; }
+        .sum { top: 72px; }
+        .line span:last-child, .total strong { white-space: nowrap; }
+        .line small { display: block; color: var(--dim); font-size: .76rem; margin-top: 2px; }
+        .total { gap: 12px; }
+        .item:last-child { padding-bottom: 0; }
+        .btn, .d-btn, .print { font-family: inherit; }
+        .print { min-height: 40px; }
+        :is(button, a):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+        #act > * + * { margin-top: 12px; }
+        #paper { display: none; }
+        body.paper { background: #fff; }
+        body.paper > :not(#paper) { display: none !important; }
+        body.paper #paper { display: block; }
+        @media (max-width: 900px) {
+            main { grid-template-columns: minmax(0, 1fr); }
+            .sum { position: static; }
+            .d-bar.on { display: flex; }
+            body.has-bar footer { padding-bottom: 100px; }
+        }
+        @media (max-width: 640px) {
+            main { padding: 16px 12px 40px; }
+            .card { padding: 16px 14px; }
+            .print { min-height: 44px; }
+        }
+        /* Printed or saved as PDF: the white document, not the page */
+        @media print { body { background: #fff; } body > :not(#paper) { display: none !important; } #paper { display: block; } }
+    </style>
+</head>
+
+<body>
+    <header>
+        <a class="brand" href="/"><img src="/favicon.svg" alt="">Solutions <span>Quasar</span></a>
+        <button class="print" id="pdf" type="button" hidden><span class="material-icons" aria-hidden="true">picture_as_pdf</span><span id="pdf-t"></span></button>
+    </header>
+    <main id="app"><div class="loading">…</div></main>
+    <footer>Solutions Quasar Inc. · <a href="/privacy.html">Confidentialité / Privacy</a> · <a href="/terms.html">Conditions / Terms</a></footer>
+    <div class="d-bar" id="bar"></div>
+    <div id="paper"></div>
+    <script type="module">
+        import { renderInvoice, computeInvoice, moneyOf, langOf, dateText, paidText, COMPANY, INVOICE_CSS } from '/invoice-doc.js?v=2';
+        document.head.appendChild(Object.assign(document.createElement('style'), { textContent: INVOICE_CSS }));
+        const $ = (id) => document.getElementById(id);
+        const params = new URLSearchParams(location.search);
+        const token = location.pathname.split('/').filter(Boolean).pop() || '';
+        // In the ERP preview servers the API runs on port 5000, like the other pages
+        const api = `${/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'http://localhost:5000' : ''}/api/invoices/public/${encodeURIComponent(token)}`;
+        let inv = null, error = '', slow = false, busy = false;
+        // Back from Stripe: the payment is confirmed by its message to our server, a few seconds later
+        let waiting = params.get('paid') === '1';
+        const L = (fr, en) => ((inv ? langOf(inv) === 'en' : navigator.language.startsWith('en')) ? en : fr);
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const icon = (n) => `<span class="material-icons" aria-hidden="true">${n}</span>`;
+        const note = (kind, ic, text) => `<div class="note ${kind}">${icon(ic)}<div>${text}</div></div>`;
+
+        async function load() {
+            const res = await fetch(api);
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || !j.success) throw Object.assign(new Error(j.error || ''), { status: res.status });
+            inv = j.invoice;
+            paint();
+        }
+        // "- point" lines become a list, other lines stay as text (same as the quote page)
+        function details(text) {
+            const lines = String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
+            if (!lines.length) return '';
+            const point = /^[-•·*]\s+/;
+            if (lines.filter(l => point.test(l)).length >= lines.length / 2) return `<ul>${lines.map(l => `<li>${esc(l.replace(point, ''))}</li>`).join('')}</ul>`;
+            return `<p>${esc(lines.join('\n'))}</p>`;
+        }
+        function itemHtml(it) {
+            const money = moneyOf(inv), qty = Number(it.qty) || 0;
+            const [title, ...rest] = String(it.desc || '').split('\n');
+            return `<div class="item"><div class="item-main"><div class="item-title">${esc(title)}</div>${details([rest.join('\n'), it.notes || ''].filter(Boolean).join('\n'))}</div>
+                <div class="item-price"><strong>${money(Math.round((qty * (Number(it.price) || 0) + Number.EPSILON) * 100) / 100)}</strong>${qty !== 1 ? `<small>${qty} × ${money(it.price)}</small>` : ''}</div></div>`;
+        }
+        const payLabel = () => L(`Payer ${moneyOf(inv)(computeInvoice(inv).total)}`, `Pay ${moneyOf(inv)(computeInvoice(inv).total)}`);
+        const canPay = () => inv.canPay && !waiting;
+        function actionHtml() {
+            const secure = `<div class="secure"><span class="material-icons" aria-hidden="true" style="font-size:.9rem; vertical-align:text-bottom;">verified_user</span> ${L('Paiement sécurisé par Stripe.', 'Secure payment by Stripe.')}</div>`;
+            const button = (off) => `<button class="btn" type="button" ${off ? 'disabled' : 'id="pay" data-pay'} ${busy ? 'disabled' : ''}>${icon('lock')}${payLabel()}</button>`;
+            const err = error ? `<div class="note err" role="alert">${esc(error)}</div>` : '';
+            if (inv.status === 'Paid') return note('ok', 'verified', `${esc(paidText(inv))}. ${L('Merci !', 'Thank you!')}`) + err;
+            if (inv.status === 'Cancelled') return note('err', 'block', L('Cette facture est annulée.', 'This invoice is cancelled.')) + err;
+            if (waiting) return note('ok', 'payments', slow ? L('Paiement transmis. La confirmation prend plus de temps que prévu : ne payez pas de nouveau, écrivez-nous si besoin.', 'Payment sent. The confirmation is taking longer than expected: do not pay again, write to us if needed.') : L('Paiement reçu, confirmation en cours…', 'Payment received, confirming…')) + err;
+            if (!inv.status || inv.status === 'Draft') return note('warn', 'visibility', L('<b>Aperçu · brouillon.</b> Le client pourra payer ici une fois la facture envoyée.', '<b>Preview · draft.</b> The client can pay here once the invoice is sent.')) + button(true) + secure + err;
+            return (inv.canPay ? button(false) + secure : '') + err;
+        }
+        function summaryHtml() {
+            const t = computeInvoice(inv), money = moneyOf(inv), en = langOf(inv) === 'en', paid = inv.status === 'Paid';
+            const line = (a, b, cls = '') => `<div class="line ${cls}"><span>${a}</span><span>${b}</span></div>`;
+            const rate = (x) => `${esc(x.name)} (${String(x.rate).replace('.', en ? '.' : ',')}${en ? '' : '\u00a0'}%)`;
+            const rest = inv.kind === 'deposit' ? Math.round((Number(inv.projectTotal || 0) - t.total) * 100) / 100 : 0;
+            const other = !paid && inv.status !== 'Cancelled' && inv.paymentInfo;
+            return `<div class="card sum"><h2>${L('Récapitulatif', 'Summary')}</h2>
+                ${t.gross.taxes.length ? line(L('Sous-total', 'Subtotal'), money(t.gross.subtotal)) + t.gross.taxes.map(x => line(rate(x), money(x.amount), 'dim')).join('') : ''}
+                ${t.credit ? line(L('Total du projet', 'Project total'), money(t.gross.total)) + line(`${L('Acompte déjà payé', 'Deposit already paid')}<small>${esc(dateText(t.credit.paidAt, langOf(inv)))}, ${L('facture', 'invoice')} ${esc(t.credit.number)}</small>`, `−${money(t.credit.total)}`) : ''}
+                <div class="total"><span>${paid ? L('Montant payé', 'Amount paid') : L('Montant à payer', 'Amount due')} (${inv.currency})</span><strong>${money(t.total)}</strong></div>
+                ${rest > 0 ? line(L('Reste à facturer sur le projet', 'Left to bill on the project'), money(rest), 'dim') : ''}
+                <div id="act" role="status" style="margin-top:16px;">${actionHtml()}</div>
+                ${other ? `<div class="block" style="margin-top:18px;"><h3>${L('Autres modes de paiement', 'Other ways to pay')}</h3><div>${esc(inv.paymentInfo)}</div></div>` : ''}
+                <a class="q" href="mailto:${COMPANY.email}?subject=${encodeURIComponent(`${L('Question sur la facture', 'Question about invoice')} ${inv.number || ''}`)}"><span class="material-icons" aria-hidden="true" style="font-size:1.1rem;">help_outline</span>${L('Une question ? Écrivez-nous', 'A question? Write to us')}</a>
+            </div>`;
+        }
+        function paint() {
+            const lang = langOf(inv), paid = inv.status === 'Paid';
+            document.documentElement.lang = lang;
+            document.title = `${L('Facture', 'Invoice')} ${inv.number || ''} | Solutions Quasar`;
+            $('paper').innerHTML = renderInvoice(inv);
+            document.body.classList.toggle('paper', params.get('print') === '1');
+            const name = inv.clientCompany || inv.clientName || '';
+            const to = [inv.clientName !== name ? inv.clientName : '', inv.clientAddress, inv.clientCity, inv.clientEmail, inv.clientPhone].filter(Boolean);
+            const issued = dateText(inv.issuedAt || (paid && inv.paidAt) || inv.createdAt, lang);
+            $('app').innerHTML = `<div class="stack">
+                <div class="card"><div class="eyebrow">${L('Facture', 'Invoice')} ${esc(inv.number)}</div><h1>${esc(name)}</h1>
+                    <div class="meta"><span>${L('Date :', 'Date:')} ${esc(issued)}</span>${paid ? '' : `<span>${L('Échéance :', 'Due:')} ${inv.dueDate ? esc(dateText(inv.dueDate, lang)) : L('à la réception', 'on receipt')}</span>`}${inv.quoteNumber ? `<span>${L('Soumission', 'Quote')} ${esc(inv.quoteNumber)}</span>` : ''}<span>${COMPANY.name}</span></div></div>
+                <div class="card"><h2>${inv.kind === 'deposit' ? L('Acompte', 'Deposit') : L('Le projet', 'The project')}</h2>${(inv.items || []).map(itemHtml).join('')}</div>
+                ${to.length || inv.notes ? `<div class="card"><div class="cols">${to.length ? `<div class="block"><h3>${L('Facturé à', 'Billed to')}</h3><div>${esc([name, ...to].join('\n'))}</div></div>` : ''}${inv.notes ? `<div class="block"><h3>${L('Notes', 'Notes')}</h3><div>${esc(inv.notes)}</div></div>` : ''}</div></div>` : ''}
+                <div class="dim" style="font-size:.75rem; line-height:1.6;">${COMPANY.name} · ${COMPANY.address}, ${COMPANY.city} · ${COMPANY.email}${(inv.taxes || []).filter(x => x.number).map(x => ` · ${esc(x.name)} ${esc(x.number)}`).join('')}</div>
+            </div>${summaryHtml()}`;
+            $('pdf-t').textContent = L('Télécharger le PDF', 'Download PDF'); $('pdf').hidden = false;
+            paintBar();
+        }
+        /** Only the payment part changes: the rest keeps its scroll position. */
+        function paintAction() { $('act').innerHTML = actionHtml(); paintBar(); }
+        // Phone: amount and button at the bottom, only while the button of the summary is off screen
+        let watch = null;
+        function paintBar() {
+            watch?.disconnect();
+            $('bar').classList.remove('on'); document.body.classList.toggle('has-bar', !!canPay());
+            if (!canPay()) return;
+            $('bar').innerHTML = `<div>${L('Montant à payer', 'Amount due')}<b>${moneyOf(inv)(computeInvoice(inv).total)}</b></div><button class="d-btn gold" type="button" data-pay ${busy ? 'disabled' : ''}>${icon('lock')}${L('Payer', 'Pay')}</button>`;
+            watch = new IntersectionObserver(([e]) => $('bar').classList.toggle('on', !e.isIntersecting));
+            watch.observe($('pay'));
+        }
+        async function confirmPaid() {
+            for (let i = 0; i < 15 && inv.status !== 'Paid'; i++) { await new Promise(r => setTimeout(r, 2000)); await load().catch(() => { }); }
+            if (inv.status !== 'Paid') { slow = true; paintAction(); }
+        }
+        document.addEventListener('click', async (e) => {
+            if (!e.target.closest('[data-pay]') || busy) return;
+            busy = true; error = ''; paintAction();
+            try {
+                const res = await fetch(`${api}/pay`, { method: 'POST' });
+                const j = await res.json().catch(() => ({}));
+                if (!res.ok || !j.url) { if (res.status === 409) await load(); throw new Error(j.error || L('Le paiement n’a pas pu s’ouvrir. Réessayez.', 'The payment page could not open. Please try again.')); }
+                location.href = j.url;
+            } catch (err) { busy = false; error = err.message; paintAction(); $('act').scrollIntoView({ block: 'center' }); }
+        });
+        $('pdf').addEventListener('click', async () => {
+            $('pdf').disabled = true;
+            try {
+                const res = await fetch(`${api}/pdf`);
+                if (!res.ok) throw new Error();
+                const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await res.blob()), download: `${inv.number || 'invoice'}.pdf` });
+                a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            } catch (_) { window.print(); } // the browser's own "Save as PDF"
+            $('pdf').disabled = false;
+        });
+        addEventListener('pageshow', (e) => { if (e.persisted) { busy = false; load().catch(() => { }); } });
+        try {
+            await load();
+            await document.fonts.ready;
+            document.body.dataset.ready = '1';
+            if (waiting && inv.status !== 'Paid') confirmPaid();
+        } catch (e) {
+            const gone = e.status === 404;
+            $('app').innerHTML = `<div class="loading">${gone ? L('Cette facture est introuvable. Vérifiez le lien reçu par courriel ou écrivez à info@solutionsquasar.ca.', 'This invoice was not found. Check the link in your email or write to info@solutionsquasar.ca.') : L('La facture ne s’affiche pas pour l’instant. Rechargez la page dans un moment.', 'The invoice cannot be shown right now. Reload the page in a moment.')}</div>`;
+        }
+    </script>
+</body>
+
+</html>

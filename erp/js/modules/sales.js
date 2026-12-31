@@ -159,7 +159,7 @@ export async function initSales() {
 /** After a page refresh, reopen the quote that was open in the editor (sessionStorage, set by quote_editor.js). */
 async function reopenLastQuote() {
     try {
-        const { lastOpenQuote } = await import('./quote_editor.js?v=20261203p');
+        const { lastOpenQuote } = await import('./quote_editor.js?v=20261230a');
         const last = lastOpenQuote();
         if (!last?.id || last.view !== '#sales' || document.querySelector('.qe')) return;
         const snap = await getDoc(doc(db, 'quotes', last.id));
@@ -507,7 +507,7 @@ async function loadSalesList() {
                         </div>
                         <div>
                             <div class="text-h" style="font-size:1rem; margin:0;">${data.clientName || 'Unknown Client'}</div>
-                            <div class="text-sm text-muted">#${data.number || id.substr(0, 6).toUpperCase()} • ${date}</div>
+                            <div class="text-sm text-muted">#${data.number || id.substr(0, 6).toUpperCase()} • ${date}${currentTab === 'invoices' && data.kind === 'deposit' ? ` • ${QL('Acompte', 'Deposit')}` : currentTab === 'invoices' && data.kind === 'balance' ? ` • ${QL('Solde', 'Balance')}` : ''}</div>
                         </div>
                     </div>
                     
@@ -526,7 +526,7 @@ async function loadSalesList() {
                             // Sent quotes: the badge opens "who opened it" (device, time spent, team opens not counted)
                             const who = data.sentAt ? ` onclick="event.stopPropagation(); openQuoteOpens('${id}', { title: this.dataset.qoTitle, onChange: () => window.switchSalesTab && window.switchSalesTab('quotes') })" data-qo-title="${esc(`#${data.number || ''} · ${data.clientName || ''}`)}" title="${QL('Qui a ouvert la soumission', 'Who opened the quote')}" style="cursor:pointer;"` : '';
                             return `<span class="badge-status status-${cls}"${who}>${label}${data.sentAt ? ' <span class="material-icons" style="font-size:.85rem;vertical-align:-2px;">visibility</span>' : ''}</span>`;
-                        })() : `<span class="badge-status status-${String(data.status || 'Draft').toLowerCase()}">${data.status || 'Draft'}</span>`}
+                        })() : `<span class="badge-status status-${String(data.status || 'Draft').toLowerCase()}">${{ Draft: QL('Brouillon', 'Draft'), Sent: QL('Envoyée', 'Sent'), Paid: QL('Payée', 'Paid'), Overdue: QL('En retard', 'Overdue'), Cancelled: QL('Annulée', 'Cancelled') }[data.status || 'Draft'] || data.status}</span>`}
                     </div>
                 </div>
             `;
@@ -676,17 +676,32 @@ window.openSalesEditor = (data) => {
         let host = document.getElementById('global-sales-modal-host');
         if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
         const item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
-        import('./quote_editor.js?v=20261203p').then(({ openQuoteEditor }) => openQuoteEditor(item, {
+        import('./quote_editor.js?v=20261230a').then(({ openQuoteEditor }) => openQuoteEditor(item, {
             host,
             onClose: () => { host.innerHTML = ''; loadSalesList(); },
             onOpenInvoice: async (inv) => {
                 host.innerHTML = '';
                 window.switchSalesTab('invoices');
-                let data = inv;
-                if (!inv.number) { const snap = await getDoc(doc(db, 'invoices', inv.id)); if (!snap.exists()) return; data = { ...snap.data(), id: inv.id }; }
-                window.openSalesEditor(encodeURIComponent(JSON.stringify(data)).replace(/'/g, "%27"));
+                window.openSalesEditor(encodeURIComponent(JSON.stringify(inv)).replace(/'/g, "%27"));
             }
         }));
+        return;
+    }
+    // Invoices: typed in directly on the document. Opened from elsewhere with only an id, it is read first.
+    if (currentTab === 'invoices') {
+        let host = document.getElementById('global-sales-modal-host');
+        if (!host) { host = document.createElement('div'); host.id = 'global-sales-modal-host'; document.body.appendChild(host); }
+        (async () => {
+            const { openInvoiceEditor } = await import('./invoice_editor.js?v=2');
+            let item = data === 'new' ? null : JSON.parse(decodeURIComponent(data));
+            if (item?.id) {
+                // The list may be a few minutes old: always open the invoice as it is now
+                const snap = await getDoc(doc(db, 'invoices', item.id));
+                if (!snap.exists()) { window.showToast(QL('Cette facture n’existe plus.', 'This invoice no longer exists.'), 'error'); return loadSalesList(); }
+                item = { ...snap.data(), id: snap.id };
+            }
+            openInvoiceEditor(item, { host, onClose: () => { host.innerHTML = ''; if (currentTab === 'invoices') loadSalesList(); } });
+        })().catch(e => { console.error(e); window.showToast(e.message, 'error'); });
         return;
     }
     let item = {};
